@@ -30,6 +30,18 @@ the page nothing of it. *Now:* `alive` in `stream.rs` sends an event with one le
 **A command of an agent is gone without a word.** It has asked for something that macOS has to allow, and the app has no words for that in
 its `Info.plist`. *Now:* they are there, see [how-to/macos-permission.md](how-to/macos-permission.md).
 
+**After a full disk everything was gone with the end of the app, up to 0.15.0.** When a larger write finds no room, SQLite takes all of it
+back by itself, forgets the savepoint and may leave a transaction open. Nobody looked whether going back had worked, and whatever was said
+later went into that transaction: every page showed it, and no file had it. A trigger that says no leaves the savepoint alone, so the tests
+were green. *Now:* `go_back_to` in `store.rs`, and units that fill a database up with `max_page_count`.
+
+**Somebody was at work for ever.** A program had ended with an address right behind an arrow. `clean` in `log.rs` cut that letter in two and
+fell over, and with it went the task that had to say that the program was gone. *Now:* that is said before anything is written down, and
+whoever hears nothing more of a program takes it for gone (`member.rs`).
+
+**git had not answered, and that passed for "there is nothing".** With its working copy went a `.env` that was nowhere else. *Now:* `unsure`
+in `worktrees.rs`. An `unwrap_or_default` behind a question about what may be deleted is a mistake.
+
 ## Two things in the wrong order
 
 **A question of somebody who was not waiting.** The ask was pushed before the state of its member. A Mac was always quick enough; the first
@@ -56,6 +68,18 @@ writes three digits. Order is `seq` and `rev`, never a time.
 **On a slow line the button still meant the folder before.** The person had gone into a folder and pressed “Add”, and the whole home folder
 became a project. *Now:* `ahead` in `web/src/folders/walk.ts`. Look at every button once with a Mac that is slow to answer: `core.hold` does
 that in a test.
+
+**A stop that came as the answer ended hit the next one.** The press was on its way, and the program held it for the answer after that, or was
+ended for not hearing. *Now:* `is_answering` in `agent.rs`.
+
+**A question stood in the middle of a sentence.** The words of a program come over its output and its question over its gate, and on a busy
+Mac the question was here first. *Now:* it waits until all is read that was said before it (`Knocks` in `agent.rs`).
+
+**A phone lost its line, and half of the files were back.** The work of a request ends where it is as soon as nobody waits for the answer.
+*Now:* what changes something, waits, and changes more goes through `to_the_end` in `once.rs`.
+
+**It was in the file, and nobody was told.** The step after it had found no room, and the page sent the message once more. *Now:* what belongs
+together is one write (`all_or_nothing`), and what is only noted does not keep the news from anybody.
 
 ## The programs of the agents
 

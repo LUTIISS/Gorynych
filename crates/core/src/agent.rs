@@ -2,6 +2,7 @@
 //! mean, and it knows what to write for what the core wants. The loop here does the waiting, the writing and the
 //! ending, so that a protocol can be tested on recorded messages alone.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -254,6 +255,64 @@ pub fn start(launch: Launch) -> Agent {
     Agent { input, output }
 }
 
+/// What a program says and what it asks at its gate come by two ways, and on a busy Mac the question was here first: half of a sentence
+/// stood before the card and the rest behind it. So a question waits until its call was told, which comes after the words. Codex may ask
+/// before it tells: then until all is read that was said before the question, and nothing more has come for a moment.
+#[derive(Default)]
+struct Knocks {
+    waiting: Vec<(String, Value)>,
+    /// When the first of them came.
+    since: Option<Instant>,
+    /// So many times it has not been read yet to where the program was when somebody knocked.
+    behind: usize,
+    /// Since when it has said nothing.
+    quiet: Option<Instant>,
+    /// The calls that it is at, by their names.
+    told: HashSet<String>,
+}
+
+const A_MOMENT: Duration = Duration::from_millis(25);
+/// Somebody may talk all the time, like its helpers. They are not waited for.
+const AT_MOST: Duration = Duration::from_millis(300);
+
+impl Knocks {
+    fn comes(&mut self, name: String, asked: Value) {
+        self.waiting.push((name, asked));
+        self.since.get_or_insert_with(Instant::now);
+        (self.behind, self.quiet) = (self.behind + 1, None);
+    }
+
+    /// Something was read, or all that was said before a question (`Program::mark`).
+    fn hears(&mut self, is_mark: bool) {
+        self.behind = self.behind.saturating_sub(usize::from(is_mark));
+        self.quiet = (self.behind == 0).then(Instant::now);
+    }
+
+    /// One that has nothing to wait for any more.
+    fn told(&mut self) -> Option<(String, Value)> {
+        let is_told = |asked: &Value| asked["tool_use_id"].as_str().is_some_and(|call| self.told.contains(call));
+        let place = self.waiting.iter().position(|(_, asked)| is_told(asked))?;
+        let one = self.waiting.remove(place);
+        self.since = self.since.filter(|_| !self.waiting.is_empty());
+        Some(one)
+    }
+
+    /// Until then the others wait.
+    fn until(&self) -> Option<Instant> {
+        let latest = self.since? + AT_MOST;
+        Some(self.quiet.map_or(latest, |quiet| latest.min(quiet + A_MOMENT)))
+    }
+
+    fn is_late(&self) -> bool {
+        self.since.is_some_and(|since| since.elapsed() >= AT_MOST)
+    }
+
+    fn all(&mut self) -> Vec<(String, Value)> {
+        self.since = None;
+        std::mem::take(&mut self.waiting)
+    }
+}
+
 async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: mpsc::UnboundedSender<Out>) {
     let member = launch.member();
     let place = log::about(launch.provider.program(), member.as_deref());
@@ -287,6 +346,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
     let mut give_up: Option<Instant> = None;
     // From a message until the end of the answer. It may also begin one by itself.
     let mut is_answering = false;
+    let mut knocks = Knocks::default();
     protocol.hello(&launch, &mut io);
     loop {
         for message in io.write.drain(..) {
@@ -298,12 +358,19 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
             }
         }
         for out in io.out.drain(..) {
-            match out {
+            match &out {
                 Out::Turn(..) => {
                     (give_up, is_answering) = (None, false);
                     gate.iter_mut().for_each(Gate::turn_away);
+                    knocks.all();
+                    knocks.told.clear();
                 }
-                Out::Text(_) | Out::ToolStart { .. } | Out::Ask { .. } | Out::Taken(_) => is_answering = true,
+                Out::ToolStart { id, .. } => {
+                    is_answering = true;
+                    knocks.told.insert(id.clone());
+                }
+                Out::ToolEnd { id, .. } => _ = knocks.told.remove(id),
+                Out::Text(_) | Out::Ask { .. } | Out::Taken(_) => is_answering = true,
                 Out::Unguarded => gate::forget(),
                 _ => {}
             }
@@ -312,12 +379,19 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 return;
             }
         }
+        if let Some((name, asked)) = knocks.told() {
+            protocol.before(name, &asked, &mut io);
+            continue;
+        }
         tokio::select! {
             line = program.line() => match line {
-                // Programs also print plain words now and then.
-                Some(line) => if let Ok(message) = serde_json::from_str::<Value>(&line) {
-                    protocol.read(&message, &mut io);
-                },
+                Some(line) => {
+                    knocks.hears(line.is_empty());
+                    // Programs also print plain words now and then.
+                    if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                        protocol.read(&message, &mut io);
+                    }
+                }
                 None => {
                     let words = program.last_words().await;
                     let how = format!("has ended by itself, {}", program.status().await);
@@ -327,7 +401,16 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                     return;
                 }
             },
-            (name, asked) = knocks(&mut gate) => protocol.before(name, &asked, &mut io),
+            (name, asked) = knock(&mut gate) => {
+                knocks.comes(name, asked);
+                program.mark();
+            }
+            () = tokio::time::sleep_until(knocks.until().unwrap_or_else(Instant::now)), if knocks.until().is_some() => {
+                // What has come in the same moment goes first.
+                if program.is_quiet() || knocks.is_late() {
+                    knocks.all().iter().for_each(|(name, asked)| protocol.before(name.clone(), asked, &mut io));
+                }
+            }
             order = orders.recv() => match order {
                 Some(In::Say(message)) => {
                     (give_up, is_answering) = (None, true);
@@ -366,9 +449,36 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
     }
 }
 
-async fn knocks(gate: &mut Option<Gate>) -> (String, Value) {
+async fn knock(gate: &mut Option<Gate>) -> (String, Value) {
     match gate {
         Some(gate) => gate.next().await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_question_waits_for_the_words_before_it_unless_its_call_was_told() {
+        let mut knocks = Knocks::default();
+        assert!(knocks.until().is_none(), "nobody waits");
+        knocks.told.insert("call-1".into());
+        for call in ["call-1", "call-2"] {
+            knocks.comes(format!("about {call}"), json!({ "tool_use_id": call }));
+        }
+        assert_eq!(knocks.told().unwrap().0, "about call-1");
+        assert!(knocks.told().is_none());
+        let latest = knocks.until().unwrap();
+        knocks.hears(false);
+        knocks.hears(true);
+        assert_eq!(knocks.until(), Some(latest), "it is not read yet to where the second of them has come");
+        knocks.hears(true);
+        assert!(knocks.until().unwrap() < latest, "from now on a moment of silence is enough");
+        assert!(!knocks.is_late() && knocks.all().len() == 1);
+        assert!(knocks.until().is_none());
     }
 }

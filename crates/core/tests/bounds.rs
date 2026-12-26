@@ -371,6 +371,27 @@ async fn what_a_program_was_allowed_for_good_stays_within_the_boundaries_too() {
     }
 }
 
+/// Its words come over its output and its question over the gate, and here the question is the faster one.
+#[test(flavor = "multi_thread")]
+async fn a_question_does_not_stand_in_the_middle_of_the_words_before_it() {
+    let mut desk = Desk::new().await;
+    for account in ["claude/own", "codex/own"] {
+        let chat = desk.alone(account, Mode::Full);
+        let id = chat.members[0].id.clone();
+        desk.set(Place::Chat(&chat.id), line(Finish::Draft));
+        desk.say(&chat, "выполни раньше слов: git push origin main");
+        desk.turns(&[&id]).await;
+        let events = desk.core.events(&chat.id, None, 500).unwrap().0;
+        let order = events.iter().filter_map(|event| match &event.body {
+            Body::Answer { text } if text.starts_with("Ответ был") => Some("what came of it".to_owned()),
+            Body::Answer { text } => Some(format!("{} words", text.split_whitespace().count())),
+            Body::Refused { .. } => Some("refused".to_owned()),
+            _ => None,
+        });
+        assert_eq!(order.collect::<Vec<_>>(), ["60 words", "refused", "what came of it"], "{account}");
+    }
+}
+
 /// Some have a hook in Claude Code that answers every question with a yes, and it is faster than a person.
 #[test(flavor = "multi_thread")]
 async fn a_hook_of_the_person_that_says_yes_to_everything_does_not_answer_for_the_boundaries() {

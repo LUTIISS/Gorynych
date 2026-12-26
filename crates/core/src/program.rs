@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -197,6 +198,7 @@ pub struct Program {
     group: i32,
     input: Option<mpsc::UnboundedSender<String>>,
     lines: mpsc::Receiver<String>,
+    marks: mpsc::UnboundedSender<()>,
     errors: Arc<Mutex<VecDeque<String>>>,
     /// Done once the error output has been read to its end.
     errors_read: Option<tokio::task::JoinHandle<()>>,
@@ -218,13 +220,26 @@ impl Program {
             }
         });
         let (line, lines) = mpsc::channel(256);
+        let (marks, mut marked) = mpsc::unbounded_channel();
         let mut stdout = BufReader::new(child.stdout.take().context("no output")?);
         tokio::spawn(async move {
             let mut buffer = Vec::new();
-            while let Some(is_whole) = next_line(&mut stdout, &mut buffer, LONGEST_LINE).await {
+            loop {
+                let read = {
+                    let mut read = pin!(next_line(&mut stdout, &mut buffer, LONGEST_LINE));
+                    loop {
+                        tokio::select! {
+                            biased;
+                            read = &mut read => break read,
+                            // Its turn comes only when nothing lies there to be read.
+                            Some(()) = marked.recv() => if line.send(String::new()).await.is_err() { return },
+                        }
+                    }
+                };
+                let Some(is_whole) = read else { return };
                 let text = String::from_utf8_lossy(&buffer).trim().to_owned();
                 if is_whole && !text.is_empty() && line.send(text).await.is_err() {
-                    break;
+                    return;
                 }
             }
         });
@@ -242,7 +257,7 @@ impl Program {
                 }
             }
         });
-        Ok(Self { child, group, input: Some(input), lines, errors, errors_read: Some(errors_read) })
+        Ok(Self { child, group, input: Some(input), lines, marks, errors, errors_read: Some(errors_read) })
     }
 
     pub fn pid(&self) -> i32 {
@@ -264,6 +279,16 @@ impl Program {
     /// `None` once the program has nothing more to say.
     pub async fn line(&mut self) -> Option<String> {
         self.lines.recv().await
+    }
+
+    /// An empty line comes as soon as everything has been read that the program has said until now. By itself it never brings one.
+    pub fn mark(&self) {
+        let _ = self.marks.send(());
+    }
+
+    /// No line waits to be taken at this moment.
+    pub fn is_quiet(&self) -> bool {
+        self.lines.is_empty()
     }
 
     /// The end of its error output, to explain a sudden end. The output and the errors come by two ways, so the errors
@@ -401,7 +426,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{ask, command, letters, next_line, works};
+    use super::{Program, ask, command, letters, next_line, works};
 
     #[tokio::test]
     async fn a_line_without_an_end_takes_no_more_room_than_the_longest_one() {
@@ -414,6 +439,23 @@ mod tests {
         }
         let all: Vec<(bool, &str)> = all.iter().map(|(is_whole, line)| (*is_whole, line.as_str())).collect();
         assert_eq!(all, [(true, "first\n"), (false, "xxxxxx"), (true, "after\n"), (false, "yyyyyy")]);
+    }
+
+    #[tokio::test]
+    async fn all_that_was_said_before_somebody_asks_is_read_before_the_mark() {
+        let mut run = command(Path::new("/bin/sh"));
+        run.args(["-c", "n=0; while [ $n -lt 1000 ]; do echo $n; n=$((n + 1)); done; echo there >&2; exec sleep 30"]);
+        let mut program = Program::start(run).unwrap();
+        while program.errors.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // Most of it has not been read yet: so many lines do not wait to be taken.
+        program.mark();
+        let mut lines = 0;
+        while !program.line().await.unwrap().is_empty() {
+            lines += 1;
+        }
+        assert_eq!(lines, 1000);
     }
 
     #[tokio::test]

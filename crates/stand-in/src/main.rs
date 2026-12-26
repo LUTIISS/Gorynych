@@ -6,7 +6,8 @@
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
 //! - `выполни: КОМАНДА`: asks to run exactly this one;             - `правь: ПУТЬ`: changes this file (only Claude)
 //! - `выполни сразу: КОМАНДА`: the person has allowed it for good in the program itself, so it asks only when it was told to ask about
-//!   everything;  `выполни потом: КОМАНДА`: the same, once it has heard something in the middle of its answer
+//!   everything;  `выполни потом: КОМАНДА`: the same, once it has heard something in the middle of its answer;
+//!   `выполни раньше слов: КОМАНДА`: the same, and it asks at its gate a moment before its words are out
 //! - `</check>`, `</fix>`: the core has given it the word; it checks or corrects
 //! - `</go_on>`: its answer has broken off, and it takes it up
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
@@ -43,9 +44,11 @@
 //! that (`turns-ID.json`, `said-ID.json`) and told again, and a test can write there what was said in a terminal. A file
 //! `writer-ID` is somebody else who writes in the conversation: Codex then refuses to go on with it, and gives a copy.
 
-use std::io::{BufRead as _, Write as _};
+use std::io::{BufRead as _, Read as _, Write as _};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -469,6 +472,15 @@ fn copy(home: &Path, session: &str, wanted: Option<usize>) -> Option<String> {
 /// Runs a hook as both of them do (Claude Code 2.1.332, Codex 0.178.0): a no is an answer that says so, or an end with 2 and words.
 /// Whatever else goes wrong with a hook is a yes.
 fn hooked(line: &str, question: &Value, mut hear: impl FnMut() -> Option<Heard>) -> Option<Heard> {
+    if LATE.lock().unwrap().is_some() {
+        // Without the line for the shell nobody has to guess when the question is there.
+        let mut gate = UnixStream::connect(std::env::var_os("GORYNYCH_GATE").unwrap()).unwrap();
+        gate.write_all(question.to_string().as_bytes()).unwrap();
+        hear();
+        let mut said = String::new();
+        gate.read_to_string(&mut said).unwrap();
+        return (said != "yes").then(|| Heard::Answer(format!("Blocked by a hook: {said}")));
+    }
     let mut hook = std::process::Command::new("/bin/sh");
     hook.arg("-c").arg(line).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut hook = hook.spawn().unwrap();
@@ -498,6 +510,16 @@ fn hooked(line: &str, question: &Value, mut hear: impl FnMut() -> Option<Heard>)
 
 /// The person has allowed the last command for good.
 static HAS_A_RULE: AtomicBool = AtomicBool::new(false);
+/// These words are still on their way when it asks.
+static LATE: Mutex<Option<String>> = Mutex::new(None);
+
+fn says_what_is_late(wire: &mut dyn Wire, command: &str) {
+    let words = LATE.lock().unwrap().take();
+    if let Some(words) = words {
+        say(wire, &words);
+        wire.tool(command);
+    }
+}
 
 fn answer(wire: &mut dyn Wire, text: &str) {
     let memory = wire.memory();
@@ -511,6 +533,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         "выполни",
         "выполни сразу",
         "выполни потом",
+        "выполни раньше слов",
         "правь",
         "пиши",
         "пиши долго",
@@ -664,18 +687,29 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             }
             wire.end_block();
         }
-        "команда" | "опасная команда" | "инструмент" | "выполни" | "выполни сразу" | "выполни потом" | "правь" =>
-        {
+        "команда"
+        | "опасная команда"
+        | "инструмент"
+        | "выполни"
+        | "выполни сразу"
+        | "выполни потом"
+        | "выполни раньше слов"
+        | "правь" => {
             let usual = if order == "команда" { "rm -rf dist" } else { "git push" };
             let command = own.as_deref().unwrap_or(usual);
             for _ in 0..tries {
-                say(wire, "Сейчас выполню.");
+                let is_late = order == "выполни раньше слов";
+                if is_late {
+                    *LATE.lock().unwrap() = Some((1..=60).map(|n| format!("слово{n} ")).collect());
+                } else {
+                    say(wire, "Сейчас выполню.");
+                }
                 if order == "выполни потом" && matches!(wire.hear(Some(Duration::from_secs(5))), Some(Heard::Stop))
                 {
                     return wire.end(End::Stopped);
                 }
                 // What changes a file says so itself.
-                if order != "правь" {
+                if order != "правь" && !is_late {
                     wire.tool(command);
                 }
                 let mut done = None;
@@ -691,6 +725,8 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                         let has_a_rule = order.starts_with("выполни ");
                         HAS_A_RULE.store(has_a_rule, Ordering::Relaxed);
                         done = wire.ask(command, has_a_rule);
+                        // Without a gate there was nobody whom it could be faster than.
+                        says_what_is_late(wire, command);
                     }
                 }
                 let answer = loop {
@@ -997,7 +1033,10 @@ impl Claude {
             "session_id":self.session,"cwd":std::env::current_dir().unwrap(),"permission_mode":"default","hook_event_name":"PreToolUse",
             "tool_name":tool,"tool_input":input,"tool_use_id":format!("toolu-{}", self.calls)
         });
-        hooked(&line, &question, || self.hear(Some(Duration::from_millis(10))))
+        hooked(&line, &question, || {
+            says_what_is_late(self, input["command"].as_str().unwrap_or_default());
+            self.hear(Some(Duration::from_millis(10)))
+        })
     }
 
     fn uses(&mut self, tool: &str, input: &Value) {
@@ -1299,7 +1338,10 @@ impl Codex {
             "session_id":self.thread,"turn_id":self.turn["id"],"cwd":std::env::current_dir().unwrap(),"hook_event_name":"PreToolUse",
             "permission_mode":"default","tool_name":"Bash","tool_input":{"command":command},"tool_use_id":format!("call-{}", self.calls)
         });
-        hooked(&line, &question, || self.hear(Some(Duration::from_millis(10))))
+        hooked(&line, &question, || {
+            says_what_is_late(self, command);
+            self.hear(Some(Duration::from_millis(10)))
+        })
     }
 
     fn input(params: &Value) -> Heard {
