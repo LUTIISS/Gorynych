@@ -415,6 +415,13 @@ fn paged(name: &str, params: &Value) -> String {
     params["cursor"].as_str().map_or(name.to_owned(), |cursor| format!("{name}-{cursor}"))
 }
 
+/// Nobody does anything in the very moment in which they are asked, and the core looks at the files meanwhile. On the small Macs of GitHub
+/// it takes longer for that, and then it says that it came too late.
+fn think() {
+    let pace = std::env::var("STAND_IN_PACE").ok().and_then(|pace| pace.parse().ok()).unwrap_or(1);
+    std::thread::sleep(Duration::from_millis(900) * pace);
+}
+
 fn takes_in(wire: &mut dyn Wire, more: &[String]) {
     if !more.is_empty() {
         wire.reads();
@@ -743,8 +750,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         }
         "пиши" | "пиши долго" | "пиши с разрешения" | "командой" => {
             let what = own.expect("the path of a file");
-            // Nobody does anything in the very moment in which they are asked, and the core looks at the files meanwhile.
-            std::thread::sleep(Duration::from_millis(900));
+            think();
             let (path, text) = what.split_once(' ').unwrap_or((&what, ""));
             let text = text.replace("\\n", "\n");
             if order == "командой" {
@@ -766,7 +772,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                     wire.tool_done(&answer, true);
                     return wire.end(End::Done);
                 }
-                std::thread::sleep(Duration::from_millis(900));
+                think();
             }
             if text.is_empty() {
                 std::fs::remove_file(path).unwrap();
