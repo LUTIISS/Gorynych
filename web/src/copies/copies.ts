@@ -36,7 +36,7 @@ let last = data.get().copies;
 data.subscribe(() => {
   const { copies } = data.get();
   if (copies === last) return;
-  if (hasReturned(last, copies)) showNotice(text.copies.returned(copies?.returned?.chats ?? 0));
+  if (hasReturned(last, copies)) showNotice(text.copies.returned(copies?.returned?.chats ?? 0, copies?.returned?.asksAgain ?? false));
   last = copies;
 });
 

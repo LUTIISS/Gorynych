@@ -693,7 +693,7 @@ export interface FileBefore {
   /** Who else has had it in hand. It goes back only when the person says so. */
   by?: FileHand[];
   /** Why it cannot go back. */
-  but?: "large" | "link" | "filter" | "order" | "lost";
+  but?: "large" | "link" | "filter" | "order" | "key" | "lost";
   /** How it stands there now. */
   version: string;
 }
@@ -1723,7 +1723,7 @@ export interface Copies {
   /** Why the last one was not made, or nothing came back. */
   problem?: string;
   /** What has come back since the app was started, and when that copy was made. */
-  returned?: { at: string; chats: number; ended: string };
+  returned?: { at: string; chats: number; ended: string; asksAgain?: boolean };
 }
 
 /** Whom the person takes most often for a chat, and with which model. Without an account: it comes from another Mac. */

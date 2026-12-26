@@ -47,6 +47,8 @@ const PATHS: [(&str, &str); 5] = [
 /// replies nobody wants to see again, what was begun and not sent, and how far agents go.
 const NOTED: [&str; 5] = ["session ", "terminal ", REPLIES, begun::KEPT, bounds::KEPT];
 const REPLIES: &str = "replies";
+/// Settings with which agents do more without asking: a new chat that never asks, and tools that were allowed for good.
+const FREER: &str = "name = 'mode' AND value = '\"full\"' OR name = 'allowed' AND value NOT IN ('[]', 'null')";
 
 /// Writes a store of its own with everything that belongs into a copy, and says how many chats that are. `live` may be in use.
 pub fn write(live: &Path, to: &Path) -> Result<i64> {
@@ -163,7 +165,9 @@ impl Store {
 
     /// Everything around the chats. Somebody who has nothing yet gets all of it. Otherwise what is here stays as it is, and only
     /// what the chats that come back need comes with them.
-    pub fn take_surroundings(&self, is_empty: bool) -> Result<()> {
+    /// Says whether something was left out that would let agents go further: that is asked about in a profile, one by one, and a copy may be
+    /// made by anybody as well.
+    pub fn take_surroundings(&self, is_empty: bool) -> Result<bool> {
         const NEW: &str = "SELECT id FROM copy.chat WHERE deleted IS NULL AND id NOT IN (SELECT id FROM main.chat)";
         self.all_or_nothing(|| {
             self.db.execute_batch(
@@ -195,10 +199,15 @@ impl Store {
                     WHERE ? OR id IN (SELECT role FROM copy.member WHERE chat IN ({NEW})) ORDER BY place"
             );
             self.db.execute(&sql, [is_empty])?;
+            let mut is_less = false;
             if is_empty {
+                let sql = format!("SELECT EXISTS(SELECT 1 FROM copy.setting WHERE {FREER})");
+                is_less = self.db.query_row(&sql, [], |row| row.get(0))?;
+                self.db.execute_batch(&format!(
+                    "INSERT OR REPLACE INTO main.setting(name, value) SELECT name, value FROM copy.setting WHERE NOT ({FREER});"
+                ))?;
                 self.db.execute_batch(
-                    "INSERT OR REPLACE INTO main.setting(name, value) SELECT name, value FROM copy.setting;
-                     INSERT OR IGNORE INTO main.shared_source(path) SELECT path FROM copy.shared_source ORDER BY rowid;
+                    "INSERT OR IGNORE INTO main.shared_source(path) SELECT path FROM copy.shared_source ORDER BY rowid;
                      INSERT INTO main.spent SELECT account, key, used, resets, at FROM copy.spent
                         WHERE NOT EXISTS (SELECT 1 FROM main.spent);",
                 )?;
@@ -219,7 +228,7 @@ impl Store {
             if is_empty {
                 self.take_begun(None)?;
             }
-            Ok(())
+            Ok(is_less)
         })
     }
 

@@ -621,6 +621,12 @@ async fn a_mac_gets_no_page_and_with_it_nothing_of_what_was_put_away() {
     let said = json!({ "key": "k", "text": "x", "to": [member.id] });
     let said = taken.asks(Method::POST, &format!("/api/chats/{away}/messages"), said).await;
     assert_eq!(said.status, StatusCode::FORBIDDEN, "{}", said.json());
+    // Also under the same name in other letters: whoever answers reads `%63` as a `c`.
+    let spelled: String = away.bytes().map(|letter| format!("%{letter:02x}")).collect();
+    for name in [spelled.as_str(), "%zz"] {
+        let said = taken.asks(Method::GET, &format!("/api/chats/{name}/events"), Value::Null).await;
+        assert_eq!(said.status, StatusCode::FORBIDDEN, "{name}");
+    }
     let back = ChatChange { archived: Some(false), ..ChatChange::default() };
     mac.core().change_chat(&away, &back).unwrap();
     assert_eq!(taken.asks(Method::GET, &events, Value::Null).await.status, StatusCode::OK);

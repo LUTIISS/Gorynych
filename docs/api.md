@@ -661,8 +661,9 @@ yesterday.
 
 `GET /api/copies` is `Copies`: `{ data, folder, isUsual, list: { name, at, size }[], files, doing?, problem?, returned? }`, the newest first.
 `data` is where the chats themselves are, `files` how many bytes the files from chats take beside the copies, where each lies once. `doing` is
-`{ kind: "copying" }` or `{ kind: "returning", done, total }`, `problem` why the last one was not made, `returned` is `{ at, chats, ended }`: what
-has come back since the app was started, from when that copy was, and when that was over. Every change comes as `{ type: "copies", copies }`.
+`{ kind: "copying" }` or `{ kind: "returning", done, total }`, `problem` why the last one was not made, `returned` is `{ at, chats, ended, asksAgain? }`: what
+has come back since the app was started, from when that copy was, and when that was over. With `asksAgain` a new chat that never asks, or tools
+that were allowed for good, were left out of it. Every change comes as `{ type: "copies", copies }`.
 
 | Request | Body | Answer |
 | --- | --- | --- |
@@ -676,7 +677,8 @@ has come back since the app was started, from when that copy was, and when that 
 What comes back joins what is here, and nothing that is here changes: chats that are missing, with all their events, versions and files,
 and with the projects and parts that they need. Before that, what is here is copied as well. Where there is no chat yet, as on a new Mac, everything
 comes: the settings, all parts and folders with context, what is not to be offered again, and what was begun for a chat that is not there
-yet. How far agents go comes along with the chat or the project it is set for, or an agent would go further here than it was let there.
+yet. Only what lets agents go further in every chat is said anew: `mode: full` and `allowed`. Anybody can make a copy, and a profile asks about
+the same two. How far agents go comes along with the chat or the project it is set for, or an agent would go further here than it was let there.
 Paths into the home folder follow it when it has another name here. A repeat comes back switched off, and a subscription that is not on
 this Mac appears signed out. The conversations of the programs are not in a copy: an agent whose program has lost its own is told in words
 what was said.
@@ -879,8 +881,8 @@ as before the message `seq`. With `way` it is about that version of the chat, an
 - `ours` is true when nobody else has had it in hand since then. All others are only offered: `by` says who it was, `{ who: "you" }` for the
   person and their programs, `{ who: "member", memberId }` for an answer that stays, `{ who: "chat", chatId, title }`.
 - `byCommand`: no agent has named it. It was touched while a command of one ran, and that may have been somebody else all the same.
-- `but` is why it cannot go back: `large` (over 5 MB), `link`, `filter` (Git LFS and the like), `order` (it tells programs what to do), `lost`
-  (nobody knows what stood in it).
+- `but` is why it cannot go back: `large` (over 5 MB), `link`, `filter` (Git LFS and the like), `order` (it tells programs what to do), `key`
+  (there is a key in it, and such a file is kept nowhere), `lost` (nobody knows what stood in it).
 - `others` counts the files that are not as they were either, and not because of these answers. `commits` were made since then, and stay.
 - `no` is why there is no list: `off` (the setting `filesBack: false`), `never` (nobody has looked then: an older chat, no room on the disk, more
   than 30 days ago), `late` (the agent was quicker than the look), `moved`, `gone` (the folder is not there), `branch` (another one is there now),
@@ -1228,8 +1230,9 @@ door: its lines pass there with these three and with such a token, and with noth
 
 A device that is a Mac (`Device.mac`) has no passkey and never passes for a face. It may do what `MAY` in `mac.rs` names, everything else is
 `403 {"code":"not_for_a_mac"}`. It hears `GET /api/mac/stream` instead of `/api/stream`, and that tells of chats that are not put away, of
-names of projects and roles, and of nothing else. Of a chat it hears no other versions ("Going back"): one goes back where the chat lives,
-and here its events are read anew when `turned` changes. `POST /api/mac/leave` takes it off the list.
+names of projects and roles, of the names that the person has given to the subscriptions in them, and of nothing else: no mail, no limits. Of
+a chat it hears no other versions ("Going back"): one goes back where the chat lives, and here its events are read anew when `turned`
+changes. `POST /api/mac/leave` takes it off the list.
 
 What comes from there may be the words of somebody who has taken that Mac over. It is read into our own shapes, within limits, and what does
 not fit is dropped: names, numbers, days that there are not (`marks.rs`, `way.rs`). One that talks without end has to wait, and rings no more

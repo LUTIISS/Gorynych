@@ -95,6 +95,9 @@ pub struct Returned {
     pub chats: usize,
     /// When they were back. A page that has not looked for a moment sees by it that it was another time.
     pub ended: String,
+    /// With the copy agents would have gone further without asking. That does not come along, the person says it anew.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asks_again: bool,
 }
 
 /// What a copy has, before anything comes back from it.
@@ -640,11 +643,11 @@ impl Core {
         let wanted = about.files.clone();
         tokio::task::spawn_blocking(move || copy_files(&folder.join(FILES), &files, &wanted)).await??;
 
-        let missing = {
+        let (missing, asks_again) = {
             let mut heard = self.memory();
             let inner = self.lock();
             inner.store.attach(&work.path().join("chats.db"))?;
-            inner.store.take_surroundings(is_empty)?;
+            let asks_again = inner.store.take_surroundings(is_empty)?;
             if is_empty {
                 // It goes on where that one has ended, and its copies are ours again.
                 let kept = Kept::of(&inner.store)?;
@@ -652,7 +655,7 @@ impl Core {
                 *heard = replies::Memory::default();
             }
             inner.tell_surroundings(self)?;
-            inner.store.missing_from_copy()?
+            (inner.store.missing_from_copy()?, asks_again)
         };
         let total = missing.len();
         let (mut told, mut done, mut came) = (Instant::now(), 0, Ok(()));
@@ -689,7 +692,7 @@ impl Core {
             tokio::task::spawn_blocking(move || core.take_library_back(&library)).await??;
             drop(work);
         }
-        Ok(Returned { at: about.at, chats: done, ended: store::now() })
+        Ok(Returned { at: about.at, chats: done, ended: store::now(), asks_again })
     }
 
     fn take_chat_back(self: &Arc<Self>, id: &str) -> Result<()> {

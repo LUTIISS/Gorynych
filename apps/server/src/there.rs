@@ -1054,6 +1054,16 @@ impl Neighbour {
     }
 }
 
+/// A notice has one line, and which Mac asks must not fall off its end behind a long title.
+fn titled(title: &str, mac: &str) -> String {
+    const ROOM: usize = 36;
+    if title.chars().count() <= ROOM {
+        return format!("{title}, {mac}");
+    }
+    let cut: String = title.chars().take(ROOM - 1).collect();
+    format!("{}…, {mac}", cut.trim_end())
+}
+
 impl Everything {
     /// As from the core itself (`subscribe`): whoever has missed something hears of that.
     pub async fn recv(&mut self) -> Result<Arc<Push>, broadcast::error::RecvError> {
@@ -1070,7 +1080,7 @@ impl Everything {
 
     fn take(&mut self, heard: &Heard) {
         let mut tell = |push: Push| self.waiting.push_back(push);
-        let named = |chat: &Chat, name: &str| Chat { title: format!("{}, {name}", chat.title), ..chat.clone() };
+        let named = |chat: &Chat, name: &str| Chat { title: titled(&chat.title, name), ..chat.clone() };
         match heard {
             Heard::Mac { mac } => {
                 let now: HashSet<String> = mac.chats.iter().map(|chat| chat.id.clone()).collect();
@@ -1442,6 +1452,13 @@ mod tests {
             pace.after(300).await;
         }
         assert!(begun.elapsed() > Duration::from_secs(90), "{:?}", begun.elapsed());
+    }
+
+    #[test]
+    fn a_long_title_leaves_room_for_the_name_of_the_mac_that_asks() {
+        assert_eq!(titled("Корзина теряет товары", "Mac mini"), "Корзина теряет товары, Mac mini");
+        let long = titled("Почему корзина теряет товары после обновления страницы у гостя", "Mac mini");
+        assert_eq!(long, "Почему корзина теряет товары после…, Mac mini");
     }
 
     #[tokio::test(start_paused = true)]

@@ -244,6 +244,8 @@ pub enum But {
     Filter,
     /// It tells programs what to do.
     Order,
+    /// There is a key in it.
+    Key,
     /// Nobody knows what stood in it.
     Lost,
 }
@@ -255,6 +257,7 @@ impl From<Closed> for But {
             Closed::Link => Self::Link,
             Closed::Filter => Self::Filter,
             Closed::Order => Self::Order,
+            Closed::Key => Self::Key,
             Closed::Unseen => Self::Lost,
         }
     }

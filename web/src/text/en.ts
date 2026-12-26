@@ -1019,7 +1019,10 @@ export const en: Words = {
       allHere: (chats) => (chats === 1 ? "The chat from this copy is here already." : `All ${chats} from this copy are here already.`),
       bringBack: (n) => `Restore ${count(n, "chat")}`,
       returning: (done, total) => (total === 0 ? "Restoring your chats" : `Restoring your chats: ${done} of ${total}`),
-      returned: (n) => (n === 0 ? "Everything from this copy was here already" : `${count(n, "chat")} restored`),
+      returned: (n, asksAgain) =>
+        n === 0
+          ? "Everything from this copy was here already"
+          : `${count(n, "chat")} restored${asksAgain ? ". New chats ask again: “Never asks” and tools allowed for good are not taken from a copy" : ""}`,
       problem: (problem) => `That did not work. ${problem}`,
 
       found: "Found a copy of your chats",
@@ -2032,6 +2035,7 @@ export const en: Words = {
         link: "a link",
         filter: "kept in Git LFS or encrypted",
         order: "a setting for programs",
+        key: "there is a key in it, and those are not remembered",
         lost: "nobody knows what was in it",
       },
       beside: (n) => `${count(n, "more file")} changed without these answers and will stay as ${n === 1 ? "it is" : "they are"}.`,

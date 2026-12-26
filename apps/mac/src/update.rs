@@ -474,13 +474,22 @@ fn version_of(app: &Path) -> Result<Version> {
     Version::read(&says(app, "CFBundleShortVersionString")?).context("a version nobody can read")
 }
 
+/// The program that the signature speaks of, and nobody beside it. A signature leaves out what the Finder puts everywhere, `.DS_Store`: a
+/// program under that name lies in a genuine app and nothing complains.
+fn program_of(app: &Path) -> Result<PathBuf> {
+    let (folder, name) = (app.join("Contents/MacOS"), says(app, "CFBundleExecutable")?);
+    let mut lies_there = std::fs::read_dir(&folder)?.flatten().map(|one| one.file_name());
+    let is_alone = lies_there.next().is_some_and(|one| one == *name) && lies_there.next().is_none();
+    ensure!(is_alone, word!("В сборке лишнее", "There is something in the build that does not belong there"));
+    Ok(folder.join(name))
+}
+
 /// The same try that every build has to pass where it is made, on this Mac and with data of its own.
 fn shows_its_page(app: &Path, data: &Path) -> Result<()> {
     const PATIENCE: Duration = Duration::from_secs(60);
-    let program =
-        std::fs::read_dir(app.join("Contents/MacOS"))?.flatten().next().context("an app without a program")?;
+    let program = program_of(app)?;
     ensure!(program.metadata()?.permissions().mode() & 0o100 != 0, "a program that cannot be started");
-    let mut child = Command::new(program.path())
+    let mut child = Command::new(program)
         .arg("--check")
         .env("GORYNYCH_DATA", data)
         .stdin(Stdio::null())
@@ -770,6 +779,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(shows_its_page(&app(dir.path(), "0.3.0", true), dir.path()).is_ok());
         assert!(shows_its_page(&app(dir.path(), "0.3.0", false), dir.path()).is_err());
+    }
+
+    #[test]
+    fn nobody_beside_the_program_of_the_app_is_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path(), "0.3.0", true);
+        assert_eq!(program_of(&app).unwrap(), app.join("Contents/MacOS/Gorynych"));
+        // codesign says nothing about this one, and which of them a folder names first is a matter of luck.
+        let (stranger, sign) = (app.join("Contents/MacOS/.DS_Store"), dir.path().join("was started"));
+        std::fs::write(&stranger, format!("#!/bin/sh\ntouch '{}'\n", sign.display())).unwrap();
+        std::fs::set_permissions(&stranger, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(shows_its_page(&app, dir.path()).is_err());
+        assert!(!sign.exists());
     }
 
     /// `unzip` reads the names in the list at the end of an archive, `ditto` those at the entries themselves. With two names

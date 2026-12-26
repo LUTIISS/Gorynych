@@ -240,7 +240,9 @@ async fn a_new_mac_gets_everything_back_and_goes_on_from_there() {
     desk.core.change_chat(&old.id, &ChatChange { archived: Some(true), ..ChatChange::default() }).unwrap();
     let thrown = desk.chat(&["claude/own"]);
     desk.core.change_chat(&thrown.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
-    desk.core.set(&serde_json::from_value(json!({"theme":"dark"})).unwrap()).unwrap();
+    // How far agents go by themselves is said anew on another Mac: whoever has made a copy must not decide that for whoever opens it.
+    let settings = json!({ "theme": "dark", "mode": "full", "allowed": ["figma/use_figma"] });
+    desk.core.set(&serde_json::from_value(settings).unwrap()).unwrap();
     desk.core.keep_repeat(None, &chat.id, "Утро", &ids, Rule::Every { minutes: 60 }, true).unwrap();
     // A message that was read in the middle of an answer, and an overview that knows everything there is.
     let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
@@ -264,7 +266,8 @@ async fn a_new_mac_gets_everything_back_and_goes_on_from_there() {
     let inside = mac.core.look_into_copy(&found.list[0].name).unwrap();
     assert_eq!((inside.chats, inside.missing), (2, 2));
     let after = mac.takes_back(&found.list[0].name).await;
-    assert_eq!((after.problem, after.returned.unwrap().chats), (None, 2));
+    let returned = after.returned.unwrap();
+    assert_eq!((after.problem, returned.chats, returned.asks_again), (None, 2, true));
 
     let (before, now) = (by_title(&desk.core), by_title(&mac.core));
     assert_eq!(now.len(), 2, "what was in the trash is not wanted back");
@@ -276,6 +279,7 @@ async fn a_new_mac_gets_everything_back_and_goes_on_from_there() {
     assert_eq!(mac.core.find("кодовое").unwrap().hits.len(), desk.core.find("кодовое").unwrap().hits.len());
     let state = mac.core.state().unwrap();
     assert_eq!((state.projects.len(), state.settings["theme"].as_str()), (1, Some("dark")));
+    assert_eq!((state.settings.get("mode"), state.settings.get("allowed")), (None, None));
     assert!(state.repeats.len() == 1 && !state.repeats[0].on, "nothing begins to speak by itself");
     // The subscription is there by its name, and waits for the person to sign in.
     let account = state.accounts.iter().find(|account| account.id == work.id).unwrap();

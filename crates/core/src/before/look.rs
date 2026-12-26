@@ -14,6 +14,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::kept::pressed;
 use crate::folder::is_furniture;
+use crate::keys::holds_a_key;
 use crate::kinds;
 use crate::papers;
 use crate::trees::{feed, git, say as ask_git};
@@ -48,6 +49,8 @@ pub(super) enum But {
     Filter,
     /// It tells programs what to do, or what an agent may do without asking.
     Order,
+    /// There is a key in it, whatever it is called. It lies in its folder and nowhere else.
+    Key,
     /// It lay there already, and nobody has looked at it: git left it out until its rules were changed.
     Unseen,
 }
@@ -63,6 +66,7 @@ impl Stand {
             Self::Closed(But::Link, version) => format!("link {version}"),
             Self::Closed(But::Filter, version) => format!("filter {version}"),
             Self::Closed(But::Order, version) => format!("order {version}"),
+            Self::Closed(But::Key, version) => format!("key {version}"),
             Self::Closed(But::Unseen, version) => format!("unseen {version}"),
         }
     }
@@ -77,6 +81,7 @@ impl Stand {
             "link" => Self::Closed(But::Link, rest),
             "filter" => Self::Closed(But::Filter, rest),
             "order" => Self::Closed(But::Order, rest),
+            "key" => Self::Closed(But::Key, rest),
             "unseen" => Self::Closed(But::Unseen, rest),
             _ => Self::Nothing,
         }
@@ -243,6 +248,9 @@ pub(super) fn read(folder: &Path, path: &str, known: Option<&Row>) -> Result<Opt
     std::fs::File::open(&whole)?.take(LARGEST + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LARGEST {
         return closed(But::Large);
+    }
+    if holds_a_key(path, &bytes) {
+        return closed(But::Key);
     }
     let runs = about.permissions().mode() & 0o100 != 0;
     Ok(Some((Row { stand: Stand::File { sum: sum_of(&bytes), runs }, outside }, Some(bytes))))
@@ -483,9 +491,10 @@ async fn committed(folder: &Path, head: &str, paths: &[String], pieces: &mut Pie
         }
     }
     let mut keep = |way: String, runs: bool, bytes: &[u8]| -> Result<()> {
-        let is_large = bytes.len() as u64 > LARGEST;
-        let stand = if is_large {
+        let stand = if bytes.len() as u64 > LARGEST {
             Stand::Closed(But::Large, String::new())
+        } else if holds_a_key(&way, bytes) {
+            Stand::Closed(But::Key, String::new())
         } else {
             Stand::File { sum: pieces.take(bytes)?, runs }
         };
@@ -718,6 +727,21 @@ mod tests {
             [".claude/settings.json: nothing, Order", "large.bin: nothing, Large", "link: nothing, Link"]
         );
         assert!(second.pieces.all.is_empty());
+    }
+
+    /// Somebody puts it down in their notes, takes it out a minute later, and nobody thinks of us.
+    #[tokio::test]
+    async fn a_key_in_a_file_with_any_name_is_kept_nowhere() {
+        // Put together here, so that nobody who looks for keys in this repository finds one.
+        let key = format!("for the server: glpat-{}", "a1B2c3D4e5F6g7H8i9J0");
+        let here = Folder::new(&[("a.txt", "one"), ("old.md", &key)]);
+        let first = look(&here.path, None).await.unwrap();
+        here.write("notes.txt", &key);
+        here.write("old.md", "nothing any more");
+        let second = here.look(&first).await;
+        assert_eq!(told(&second, &[&first]), ["notes.txt: nothing, Key", r#"old.md: Key, "nothing any more""#]);
+        // What was committed is read out of git and would be kept as well.
+        assert_eq!(second.pieces.all.len(), 1, "only what stands there without the key");
     }
 
     #[tokio::test]

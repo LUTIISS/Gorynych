@@ -25,6 +25,7 @@ use sha2::Sha256;
 use crate::api::{Refused, refuse};
 use crate::entrance::Came;
 use crate::guard::{Visitor, hash, seconds, secret};
+use crate::way::decoded;
 use crate::{Door, NAME, News, Server, face, push};
 
 /// Our own pair of keys, among what the service keeps for itself. No copy takes it along.
@@ -81,8 +82,10 @@ pub fn comes_by_itself(server: &Server, path: &str, headers: &HeaderMap) -> bool
 /// Whether this Mac tells of the chat that a request is about. One that was put away has gone from the list over there, and whoever still
 /// knows its name gets nothing of it.
 pub fn is_about_a_told_one(server: &Server, path: &str) -> bool {
-    let chat = path.trim_start_matches("/api").strip_prefix("/chats/").and_then(|rest| rest.split('/').next());
-    chat.and_then(|id| server.core.chat(id).ok()).is_none_or(|chat| is_told(&chat))
+    let Some(rest) = path.trim_start_matches("/api").strip_prefix("/chats/") else { return true };
+    // As whoever answers will read it: `%63` is a `c` there, and here it would be a chat that nobody knows.
+    let Some(id) = rest.split('/').next().and_then(decoded) else { return false };
+    server.core.chat(&id).ok().is_none_or(|chat| is_told(&chat))
 }
 
 pub fn may(method: &Method, path: &str) -> bool {
