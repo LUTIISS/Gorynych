@@ -8,6 +8,9 @@ describe("a link that somebody has pasted", () => {
     expect(readPasted(` https://gorynych.tail1.ts.net/connect#${CODE}\n`)).toEqual({ kind: "mac", link: `https://gorynych.tail1.ts.net/connect#${CODE}` });
     expect(readPasted(`http://gorynych.localhost:8801/connect#${CODE}`)?.kind).toBe("mac");
     expect(readPasted("https://gorynych.tail1.ts.net/chat/abc?at=12")).toEqual({ kind: "chat", host: "gorynych.tail1.ts.net", id: "abc" });
+    // As addresses are called since 0.15.0: outside, and in a browser on the Mac itself.
+    expect(readPasted("https://mac-1a2b3c.tail1.ts.net/chat/abc")).toMatchObject({ kind: "chat", id: "abc" });
+    expect(readPasted("http://4f2a9c1b.gorynych.localhost:8801/chat/abc")).toEqual({ kind: "chat", host: "4f2a9c1b.gorynych.localhost:8801", id: "abc" });
     expect(readPasted("claude.ai/code/session_01HJKL?from=cli&m=0")).toMatchObject({ kind: "claude", id: "session_01HJKL" });
     expect(readPasted("https://claude.ai/code/cse_9")).toMatchObject({ kind: "claude", id: "cse_9" });
     expect(readPasted("https://chatgpt.com/codex/tasks/task_e_1")?.kind).toBe("codex");

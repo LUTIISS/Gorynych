@@ -31,6 +31,9 @@ function decoded(part: string): string | undefined {
 /** It opens a door once, so it stands nowhere but in the field: not in the address of the page, and not in its history. */
 export const isSecret = (words: string) => readPasted(words)?.kind === "mac";
 
+/** Where a Gorynych can be reached: outside under any name that Tailscale has given it, and on its own Mac under ours. */
+const isOfAMac = (host: string) => host.endsWith(".ts.net") || `.${host}`.endsWith(".gorynych.localhost");
+
 /** Undefined for everything that is no link, and for links that say nothing to this app. */
 export function readPasted(words: string): Pasted | undefined {
   const url = addressOf(words.trim());
@@ -39,7 +42,7 @@ export function readPasted(words: string): Pasted | undefined {
   const parts = url.pathname.split("/").filter(Boolean);
   const link = url.href;
   if (parts[0] === "connect" && parts.length === 1 && /^#[0-9a-f]{20,}$/i.test(url.hash)) return { kind: "mac", link };
-  const chat = parts[0] === "chat" && parts.length === 2 && host.startsWith("gorynych") ? decoded(parts[1]!) : undefined;
+  const chat = parts[0] === "chat" && parts.length === 2 && isOfAMac(host) ? decoded(parts[1]!) : undefined;
   if (chat) return { kind: "chat", host: url.host, id: chat };
   if (host === "claude.ai" && parts[0] === "code" && /^(session|cse)_\w+$/.test(parts[1] ?? "")) return { kind: "claude", id: parts[1]!, link };
   if (host === "chatgpt.com" && parts[0] === "codex" && parts.length > 1) return { kind: "codex", link };

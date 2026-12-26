@@ -170,7 +170,10 @@ fn live_of_claude(root: &Path) -> HashMap<String, Live> {
     let read = |path: PathBuf| serde_json::from_slice::<Value>(&std::fs::read(path).ok()?).ok();
     notes
         .filter_map(read)
-        .filter(|note| note["kind"] == "interactive" && is_running(&note["pid"], &note["startedAt"]))
+        // `bg` was begun with `claude --bg` and runs without a window. Recorded with 2.1.358 on 2026-12-26: whoever goes on with that very
+        // conversation is refused with "That session is running in the background", and a copy is not.
+        .filter(|note| note["kind"] == "interactive" || note["kind"] == "bg")
+        .filter(|note| is_running(&note["pid"], &note["startedAt"]))
         .filter(|note| !note["entrypoint"].as_str().is_some_and(|way| way.starts_with("sdk")))
         .filter_map(|note| {
             // `shell`: it waits for the person, and a command of its own goes on in the background.

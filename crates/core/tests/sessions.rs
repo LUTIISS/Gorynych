@@ -73,6 +73,10 @@ async fn what_a_terminal_is_using_is_left_to_it_and_a_copy_goes_on_here() {
     let note = |pid: u32, status: &str| {
         json!({"pid":pid,"sessionId":id,"kind":"interactive","entrypoint":"cli","status":status}).to_string()
     };
+    // One that runs in the background is open as well: the program does not let anybody else go on with it.
+    let beside = json!({"pid":std::process::id(),"sessionId":id,"kind":"bg","entrypoint":"cli","status":"idle"});
+    std::fs::write(notes.join("1.json"), beside.to_string()).unwrap();
+    assert_eq!(desk.listed().await[0].live, Some(Live::Idle));
     std::fs::write(notes.join("1.json"), note(std::process::id(), "busy")).unwrap();
     assert_eq!(desk.listed().await[0].live, Some(Live::Working));
     std::fs::write(notes.join("1.json"), note(std::process::id(), "idle")).unwrap();
