@@ -25,7 +25,12 @@ import { Written } from "./written";
 export function PaperPreview() {
   const now = useStore(pointed, (value) => value);
   const [place] = useLocation();
-  useEffect(closePreview, [place]);
+  const before = useRef(place);
+  useEffect(() => {
+    // It comes to the page with the first name that is pointed at, and that is no reason to close it.
+    if (before.current !== place) closePreview();
+    before.current = place;
+  }, [place]);
   return now ? createPortal(<Card key={`${now.chatId} ${now.paper.path}`} pointed={now} />, document.body) : null;
 }
 
