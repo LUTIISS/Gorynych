@@ -573,7 +573,7 @@ impl Core {
             return Ok(key);
         }
         let key = [*Uuid::new_v4().as_bytes(), *Uuid::new_v4().as_bytes()].concat();
-        inner.store.keep_own(KEY, &key)?;
+        inner.store.write(|to| to.keep_own(KEY, &key))?;
         Ok(key)
     }
 
@@ -867,14 +867,14 @@ impl Core {
             || word!("Файл уже закрыт. Выбери его ещё раз", "The file is closed by now. Choose it once more");
         ensure!(self.waits().get(&take.id).is_some_and(|one| one.since.elapsed() < WAITS), is_closed());
         // What came the last time is settled with this one. And without room for the way back nothing comes at all.
-        self.lock().store.keep_own(BEFORE, &serde_json::to_vec(&Before::default())?)?;
+        self.lock().store.write(|to| to.keep_own(BEFORE, &serde_json::to_vec(&Before::default())?))?;
         let waiting = self.waits().remove(&take.id).with_context(is_closed)?;
         let mut before = Before { taken: Taken { at: store::now(), ..Taken::default() }, ..Before::default() };
         let done = self.take_over(&waiting, take, &mut before);
         before.taken.parts.retain(|_, many| *many > 0);
         // Also when it has broken off in the middle: what has come until then can go again.
         if !before.is_empty()
-            && let Err(why) = self.lock().store.keep_own(BEFORE, &serde_json::to_vec(&before)?)
+            && let Err(why) = self.lock().store.write(|to| to.keep_own(BEFORE, &serde_json::to_vec(&before)?))
         {
             // It is all here, and whoever reads that it is not would take the file once more.
             before.taken.problems.push(say!(
@@ -996,7 +996,7 @@ impl Core {
             }
             note(is_as_it_came && went.is_ok());
         }
-        self.lock().store.forget_own(BEFORE)?;
+        self.lock().store.write(|to| to.forget_own(BEFORE))?;
         Ok(done)
     }
 }

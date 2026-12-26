@@ -354,7 +354,7 @@ impl Core {
             let inner = self.lock();
             let mut digest = inner.store.digest(project)?;
             digest.change(change)?;
-            inner.store.keep_digest(project, &digest)?;
+            inner.store.write(|to| to.keep_digest(project, &digest))?;
         }
         self.tell_digest(project)?;
         // Read again: another one may be on its way at this moment, and the page has to know.
@@ -387,7 +387,7 @@ impl Core {
                 // One that cannot be read at this moment has lines of the person in it, and an empty one must not take its place.
                 if let Ok(mut digest) = inner.store.digest(&id) {
                     digest.problem = Some(format!("{problem:#}"));
-                    let _ = inner.store.keep_digest(&id, &digest);
+                    let _ = inner.store.write(|to| to.keep_digest(&id, &digest));
                 }
             }
             let _ = core.tell_digest(&id);
@@ -405,7 +405,7 @@ impl Core {
         let inner = self.lock();
         // The person may have changed something while it was being written.
         let digest = inner.store.digest(project)?.renewed(&said, &chats, seq);
-        inner.store.keep_digest(project, &digest)
+        inner.store.write(|to| to.keep_digest(project, &digest))
     }
 
     /// The choice of the person, or the smallest model of a subscription that is signed in. For everything that is written

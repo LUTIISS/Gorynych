@@ -31,6 +31,7 @@ use crate::core::{Core, Inner};
 use crate::model::Push;
 use crate::program;
 use crate::provider::Provider;
+use crate::store::Writing;
 use crate::word;
 use brings::Found;
 
@@ -196,22 +197,22 @@ impl Inner {
         Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default())
     }
 
-    fn keep_trust(&self, project: &str, kept: &Kept) -> Result<()> {
-        let name = format!("{KEPT}{project}");
-        if *kept == Kept::default() {
-            return self.store.forget_own(&name);
-        }
-        self.store.keep_own(&name, &serde_json::to_vec(kept)?)
-    }
-
     /// A folder that was a part of a project until now brings nothing that has not been answered.
-    pub(crate) fn pass_trust_on(&self, from: &str, to: &str) -> Result<()> {
+    pub(crate) fn pass_trust_on(&self, to: &Writing, from: &str, made: &str) -> Result<()> {
         let kept = self.trust_in(from)?;
-        if kept != Kept::default() && self.trust_in(to)? == Kept::default() {
-            self.keep_trust(to, &kept)?;
+        if kept != Kept::default() && self.trust_in(made)? == Kept::default() {
+            keep(to, made, &kept)?;
         }
         Ok(())
     }
+}
+
+fn keep(to: &Writing, project: &str, kept: &Kept) -> Result<()> {
+    let name = format!("{KEPT}{project}");
+    if *kept == Kept::default() {
+        return to.forget_own(&name);
+    }
+    to.keep_own(&name, &serde_json::to_vec(kept)?)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -278,7 +279,7 @@ impl Core {
                     kept.allow(known.iter().filter(|thing| thing.of == of), How::Terminal);
                 }
             }
-            inner.keep_trust(project, &kept)?;
+            inner.store.write(|to| keep(to, project, &kept))?;
         }
         for thing in &mut found.things {
             thing.is_new = !kept.allowed.contains(&thing.sum);
@@ -376,10 +377,11 @@ impl Core {
             kept.refused
                 .extend(now.things.iter().filter(|one| !kept.allowed.contains(&one.sum)).map(|one| one.sum.clone()));
         }
-        inner.keep_trust(project, &kept)?;
-        drop(inner);
-        self.send(Push::Trust { project_id: project.to_owned() });
-        Ok(())
+        inner.store.write(|to| {
+            keep(to, project, &kept)?;
+            to.tell(Push::Trust { project_id: project.to_owned() });
+            Ok(())
+        })
     }
 
     /// The projects about which something was answered, by the person or for them.
@@ -440,18 +442,20 @@ impl Core {
             if inner.store.own(BEGUN)?.is_some() {
                 return Ok(());
             }
-            let mut here = Vec::new();
-            for (project, folder) in inner.store.worked_in()? {
-                let mut kept = inner.trust_in(&project)?;
-                kept.earlier.insert(PathBuf::from(&folder));
-                inner.keep_trust(&project, &kept)?;
-                if !folder.starts_with("/Volumes/") {
-                    let more = inner.store.context(&project)?.into_iter().map(PathBuf::from).collect();
-                    here.push((project, PathBuf::from(folder), more));
+            inner.store.write(|to| {
+                let mut here = Vec::new();
+                for (project, folder) in to.worked_in()? {
+                    let mut kept = inner.trust_in(&project)?;
+                    kept.earlier.insert(PathBuf::from(&folder));
+                    keep(to, &project, &kept)?;
+                    if !folder.starts_with("/Volumes/") {
+                        let more = to.context(&project)?.into_iter().map(PathBuf::from).collect();
+                        here.push((project, PathBuf::from(folder), more));
+                    }
                 }
-            }
-            inner.store.keep_own(BEGUN, b"1")?;
-            here
+                to.keep_own(BEGUN, b"1")?;
+                Ok(here)
+            })?
         };
         let core = Arc::downgrade(self);
         std::thread::spawn(move || {

@@ -7,9 +7,10 @@ use uuid::Uuid;
 use std::time::SystemTime;
 
 use crate::context::{self, Known};
-use crate::core::{Core, Inner};
+use crate::core::Core;
 use crate::language::Language;
 use crate::model::{Mode, Push, Role};
+use crate::store::Writing;
 use crate::word;
 
 type First = [(&'static str, &'static str, Option<Mode>, &'static str); 4];
@@ -125,21 +126,20 @@ pub fn part(role: Option<&Role>, folders: &[Known], told: Option<&str>, since: O
     Part { words: words.map(|words| format!("<about>\n{words}\n</about>")), told: now }
 }
 
-impl Inner {
-    /// Parts that the person has never touched speak the language of the app.
-    pub(crate) fn translate_roles(&self, to: Language) -> Result<()> {
-        let from = match to {
-            Language::Ru => Language::En,
-            Language::En => Language::Ru,
-        };
-        for (old, new) in first(from).iter().zip(first(to)) {
-            let is_as_it_was = |role: &Role| role.name == old.1 && role.words == old.3 && role.mode == old.2;
-            if let Some(role) = self.store.role(old.0)?.filter(is_as_it_was) {
-                self.store.keep_role(&Role { name: new.1.into(), words: new.3.into(), ..role })?;
-            }
+/// Parts that the person has never touched speak the language of the app.
+pub(crate) fn translate(to: &Writing, language: Language) -> Result<()> {
+    let before = match language {
+        Language::Ru => Language::En,
+        Language::En => Language::Ru,
+    };
+    for (old, new) in first(before).iter().zip(first(language)) {
+        let is_as_it_was = |role: &Role| role.name == old.1 && role.words == old.3 && role.mode == old.2;
+        if let Some(role) = to.role(old.0)?.filter(is_as_it_was) {
+            to.keep_role(&Role { name: new.1.into(), words: new.3.into(), ..role })?;
         }
-        Ok(())
     }
+    to.tell(Push::Roles { roles: to.roles()? });
+    Ok(())
 }
 
 impl Core {
@@ -154,9 +154,11 @@ impl Core {
         }
         let id = id.map_or_else(|| Uuid::new_v4().to_string(), str::to_owned);
         let role = Role { id, name: name.into(), words: words.into(), mode };
-        let inner = self.lock();
-        inner.store.keep_role(&role)?;
-        self.send(Push::Roles { roles: inner.store.roles()? });
+        self.lock().store.write(|to| {
+            to.keep_role(&role)?;
+            to.tell(Push::Roles { roles: to.roles()? });
+            Ok(())
+        })?;
         Ok(role)
     }
 
@@ -170,8 +172,11 @@ impl Core {
             .filter(|row| row.role.as_deref() == Some(id))
             .map(|row| row.id)
             .collect();
-        inner.store.drop_role(id)?;
-        self.send(Push::Roles { roles: inner.store.roles()? });
+        inner.store.write(|to| {
+            to.drop_role(id)?;
+            to.tell(Push::Roles { roles: to.roles()? });
+            Ok(())
+        })?;
         for player in players {
             inner.push_chat_of(self, &player);
         }
@@ -183,7 +188,7 @@ impl Core {
         if let Some(role) = role {
             inner.store.role(role)?.context(word!("Такой роли больше нет", "This role is gone"))?;
         }
-        inner.store.set_role(member, role)?;
+        inner.store.write(|to| to.set_role(member, role))?;
         inner.push_chat_of(self, member);
         Ok(())
     }

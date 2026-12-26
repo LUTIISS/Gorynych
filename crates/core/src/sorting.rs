@@ -492,18 +492,20 @@ impl Core {
 
     /// A folder that was a part of a project until now is not another world: how far agents go there and what they know beside it stays as
     /// the person has set it. What they have once set for this folder itself comes first.
-    fn pass_on(&self, from: &str, to: &str) -> Result<()> {
+    fn pass_on(&self, from: &str, made: &str) -> Result<()> {
         let inner = self.lock();
-        let bounds = inner.bounds_at(Place::Project(from))?;
-        if bounds != Bounds::default() && inner.bounds_at(Place::Project(to))? == Bounds::default() {
-            inner.keep_bounds(self, Place::Project(to), &bounds)?;
-        }
-        if inner.store.sources(to)?.is_empty() && inner.store.unwanted(to)?.is_empty() {
-            inner.store.set_sources(to, &inner.store.sources(from)?)?;
-            inner.store.set_unwanted(to, &inner.store.unwanted(from)?)?;
-            self.send(Push::Projects { projects: inner.store.projects()? });
-        }
-        inner.pass_trust_on(from, to)
+        inner.store.write(|to| {
+            let bounds = inner.bounds_at(Place::Project(from))?;
+            if bounds != Bounds::default() && inner.bounds_at(Place::Project(made))? == Bounds::default() {
+                inner.keep_bounds(to, Place::Project(made), &bounds)?;
+            }
+            if to.sources(made)?.is_empty() && to.unwanted(made)?.is_empty() {
+                to.set_sources(made, &to.sources(from)?)?;
+                to.set_unwanted(made, &to.unwanted(from)?)?;
+                to.tell(Push::Projects { projects: to.projects()? });
+            }
+            inner.pass_trust_on(to, from, made)
+        })
     }
 
     /// Looks every now and then whether they can go, for as long as any of them waits.

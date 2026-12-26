@@ -95,6 +95,23 @@ pub(crate) fn wait_in_line(to: &Writing, chat: &str, body: &Body, key: &str, rep
     Ok(id)
 }
 
+/// Nobody is there any more to whom it could be said.
+pub(crate) fn leave_line(to: &Writing, chat: &str, member: &str) -> Result<()> {
+    for row in to.line(chat)? {
+        let Body::User { text, to: mut whom, files, repeated, offered } = row.body else { continue };
+        if !whom.iter().any(|id| id == member) {
+            continue;
+        }
+        whom.retain(|id| id != member);
+        if whom.is_empty() {
+            to.leave_line(&row.id)?;
+        } else {
+            to.change_in_line(&row.id, &Body::User { text, to: whom, files, repeated, offered })?;
+        }
+    }
+    Ok(())
+}
+
 impl Inner {
     fn read(
         &mut self,
@@ -583,26 +600,6 @@ impl Core {
         if let Err(problem) = self.go_on(&chat, false) {
             note!("the line did not go on: {problem:#}");
         }
-    }
-
-    /// Nobody is there any more to whom it could be said.
-    pub(crate) fn leave_line(self: &Arc<Self>, chat: &str, member: &str) -> Result<()> {
-        self.lock().store.write(|line| {
-            for row in line.line(chat)? {
-                let Body::User { text, mut to, files, repeated, offered } = row.body else { continue };
-                if !to.iter().any(|id| id == member) {
-                    continue;
-                }
-                to.retain(|id| id != member);
-                if to.is_empty() {
-                    line.leave_line(&row.id)?;
-                } else {
-                    line.change_in_line(&row.id, &Body::User { text, to, files, repeated, offered })?;
-                }
-            }
-            Ok(())
-        })?;
-        self.go_on(chat, false).map(drop)
     }
 
     /// The files of messages that were taken away a day ago.

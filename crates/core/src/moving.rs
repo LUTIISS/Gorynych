@@ -52,16 +52,16 @@ impl Core {
             let from = spot(&before.project, inner.store.folder_of(id)?.unwrap_or_default())?;
             let own_folder =
                 (Some(to.as_str()) != inner.store.project_path(project)?.as_deref()).then_some(to.as_str());
-            let event = inner.store.all_or_nothing(|| {
-                let event = inner.store.add_event(id, None, &Body::Moved { from, to: spot(project, to.clone())? })?;
+            let moved = Body::Moved { from, to: spot(project, to.clone())? };
+            inner.store.write(|to| {
+                let event = to.add_event(id, None, &moved)?;
                 // Nobody has said anything there: of twenty that move at once each keeps its place among the others.
-                inner.store.move_chat(id, project, own_folder, &before.updated)?;
-                Ok(event)
-            })?;
-            self.send(Push::Event { event });
-            let chat = inner.chat(id)?;
-            self.send(Push::Chat { chat: chat.clone() });
-            chat
+                to.move_chat(id, project, own_folder, &before.updated)?;
+                to.tell(Push::Event { event });
+                let chat = inner.chat(id)?;
+                to.tell(Push::Chat { chat: chat.clone() });
+                Ok(chat)
+            })?
         };
         // What the names of files have meant so far was said about the other folder.
         self.desk().forget(id);

@@ -34,7 +34,7 @@ use crate::here::Here;
 use crate::language;
 use crate::let_in;
 use crate::library::Archive;
-use crate::line::{Given, wait_in_line};
+use crate::line::{Given, leave_line, wait_in_line};
 use crate::log;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
@@ -55,7 +55,7 @@ use crate::skills::{self, Called};
 use crate::sorting;
 use crate::speaking::Speakers;
 pub use crate::store::Presence;
-use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, Writing, now};
+use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, With, Writing, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::trust;
@@ -113,7 +113,7 @@ impl Paths {
         // It may be busy for some seconds with what nobody else has to wait for (`store/smaller.rs`).
         let store = Store::open(&store)?;
         store.waits(Duration::from_secs(20))?;
-        store.add_link(code_hash, expires, None)
+        store.write(|to| to.add_link(code_hash, expires, None))
     }
 
     /// The same for what a service has kept for itself.
@@ -733,18 +733,16 @@ impl Core {
         let may_go_on = may_go_on && self.may_go_on();
         let mut inner = self.lock();
         for member in inner.store.unfinished()? {
-            // A disk that is full is no reason not to open: it waits in memory, like everything that an agent has said.
-            let keep = |body: Body| drop(inner.store.keep_event(&member.chat, Some(&member.id), &body));
+            let mut left = Vec::new();
             let Draft { text, tool } = inner.store.draft(&member.id)?.unwrap_or_default();
             if !text.trim().is_empty() {
-                keep(Body::Answer { text });
+                left.push(Body::Answer { text });
             }
             if let Some(LiveTool { id, name, title, about, whole }) = tool {
-                keep(Body::Tool { id, name, title, about, whole, detail: None, failed: true });
+                left.push(Body::Tool { id, name, title, about, whole, detail: None, failed: true });
             }
-            let _ = inner.store.drop_draft(&member.id);
             for OpenAsk { id, .. } in inner.store.open_asks(&member.id)? {
-                keep(Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false });
+                left.push(Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false });
             }
             let is_thrown_away = inner.store.chat(&member.chat)?.is_none_or(|chat| chat.deleted.is_some());
             let message = inner.store.last_given(&member)?.filter(|_| may_go_on && !is_thrown_away);
@@ -752,10 +750,17 @@ impl Core {
             let is_fine =
                 |seq| between == Between::Renewed || matches!(inner.store.has_gone_on(&member.id, seq), Ok(false));
             let goes_on = message.is_some_and(|message| is_fine(message.seq));
-            let end = Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) };
-            let end = inner.store.keep_event(&member.chat, Some(&member.id), &end);
-            // Nobody knows where in its conversation that was.
-            let _ = inner.store.write(|to| to.keep_place(&member, end.seq, None));
+            left.push(Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) });
+            // With the words in the chat and their draft still there the next start would say them once more. A disk that is full is no reason not to open:
+            // then all of it waits in memory, like everything that an agent has said.
+            let whose = member.clone();
+            let with: With = Arc::new(move |to, end| {
+                to.drop_draft(&whose.id)?;
+                // Nobody knows where in its conversation that was.
+                to.keep_place(&whose, end, None)?;
+                if goes_on { Ok(()) } else { to.set_busy(&whose.id, false) }
+            });
+            inner.store.keep_events(&member.chat, Some(&member.id), &left, Some(with));
             if goes_on {
                 // At work for everybody who looks, also while the others are still before it.
                 let now = Now { chat: member.chat, state: MemberState::Starting, ..Now::default() };
@@ -892,29 +897,23 @@ impl Core {
         let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let inner = self.lock();
         let is_there = inner.store.is_project(&path.to_string_lossy())?;
-        let project = inner.store.add_project(&Uuid::new_v4().to_string(), &name, &path.to_string_lossy())?;
-        // Every conversation out of a terminal asks for its project. With four hundred of one project each chat of it was told anew each time, eighty thousand
-        // in all, and whoever listens could not keep up.
-        if !is_there {
-            self.send(Push::Projects { projects: inner.store.projects()? });
-            self.tell_places(&inner, &project.id)?;
-        }
-        Ok(project)
-    }
-
-    /// Its chats say where they live only while the project is not in the list.
-    fn tell_places(&self, inner: &Inner, project: &str) -> Result<()> {
-        for chat in inner.store.chats_of(project, "")? {
-            self.send(Push::Chat { chat: inner.chat(&chat.id)? });
-        }
-        Ok(())
+        inner.store.write(|to| {
+            let project = to.add_project(&Uuid::new_v4().to_string(), &name, &path.to_string_lossy())?;
+            // Every conversation out of a terminal asks for its project. With four hundred of one project each chat of it was told anew each time, eighty thousand
+            // in all, and whoever listens could not keep up.
+            if !is_there {
+                inner.tell_places(to, &project.id)?;
+            }
+            Ok(project)
+        })
     }
 
     pub fn remove_project(&self, id: &str) -> Result<()> {
         let inner = self.lock();
-        inner.store.remove_project(id)?;
-        self.send(Push::Projects { projects: inner.store.projects()? });
-        self.tell_places(&inner, id)
+        inner.store.write(|to| {
+            to.remove_project(id)?;
+            inner.tell_places(to, id)
+        })
     }
 
     // Accounts
@@ -968,7 +967,7 @@ impl Core {
                 let known = known.clone();
                 for LimitWindow { key, used, resets_at, .. } in &known.limits {
                     // Only for the picture of it: nothing depends on whether it was written.
-                    let _ = inner.store.note_spent(&known.id, key, *used, resets_at.as_deref());
+                    let _ = inner.store.write(|to| to.note_spent(&known.id, key, *used, resets_at.as_deref()));
                 }
                 self.send(Push::Account { account: known });
             }
@@ -1004,7 +1003,7 @@ impl Core {
         }
         let answer = serde_json::to_string(&act()?)?;
         // It is done. To say that it is not would only make the page do it again.
-        if let Err(problem) = self.lock().store.remember(key, &answer) {
+        if let Err(problem) = self.lock().store.write(|to| to.remember(key, &answer)) {
             note!("a request was done and not remembered: {problem:#}");
         }
         Ok(answer)
@@ -1024,7 +1023,7 @@ impl Core {
             return Ok(answer);
         }
         let answer = serde_json::to_string(&act.await?)?;
-        if let Err(problem) = self.lock().store.remember(key, &answer) {
+        if let Err(problem) = self.lock().store.write(|to| to.remember(key, &answer)) {
             note!("a request was done and not remembered: {problem:#}");
         }
         Ok(answer)
@@ -1065,28 +1064,21 @@ impl Core {
             }
             // The chat, those who are in it, its first message and the key under which the page has asked for it: with only a part of them
             // written when the power goes, the page would ask once more and get a second chat, and both would be answered.
-            let (chat, event) = inner.store.write(|to| {
+            inner.store.write(|to| {
                 to.add_chat(&id, project, new_chat(), folder)?;
-                let all = members.iter().map(|new| inner.add_member(&id, new, 0)).collect::<Result<Vec<_>>>()?;
+                let all = members.iter().map(|new| inner.add_member(to, &id, new, 0)).collect::<Result<Vec<_>>>()?;
                 if bounds != Bounds::default() {
-                    inner.write_bounds(Place::Chat(&id), &bounds)?;
+                    inner.keep_bounds(to, Place::Chat(&id), &bounds)?;
                 }
                 let first = NewMessage { text: text.into(), files: files.into(), to: all, ..NewMessage::default() };
                 let is_said = !text.is_empty() || !files.is_empty();
                 let event = if is_said { self.say_in(&inner, to, &id, &first, &How::Typed)?.1 } else { None };
                 let chat = inner.chat(&id)?;
-                inner.remember_with(key, &chat)?;
-                Ok((chat, event))
-            })?;
-            if bounds != Bounds::default() {
-                inner.tell_bounds(self)?;
-            }
-            self.send(Push::Chat { chat: chat.clone() });
-            let is_said = event.is_some();
-            if let Some(event) = event {
-                self.send(Push::Event { event });
-            }
-            (chat, is_said)
+                remember_with(to, key, &chat)?;
+                to.tell(Push::Chat { chat: chat.clone() });
+                event.into_iter().for_each(|event| to.tell(Push::Event { event }));
+                Ok((chat, is_said))
+            })?
         };
         if is_said {
             chat.members.iter().for_each(|member| self.order(&member.id, Order::Wake));
@@ -1112,7 +1104,7 @@ impl Core {
                     bail!(word!("Кругов проверки от 1 до 5", "A review has 1 to 5 rounds"));
                 }
             }
-            let line = inner.store.write(|to| {
+            let (chat, line) = inner.store.write(|to| {
                 to.change_chat(id, title.as_deref(), *archived)?;
                 if let Some(check) = check {
                     to.set_check(id, check.as_ref())?;
@@ -1127,13 +1119,13 @@ impl Core {
                 if deleted == Some(true) {
                     to.drop_line(id)?;
                 }
-                Ok(line)
+                let chat = inner.chat(id)?;
+                to.tell(Push::Chat { chat: chat.clone() });
+                Ok((chat, line))
             })?;
             if deleted == Some(true) {
                 inner.forget_line(id, &line);
             }
-            let chat = inner.chat(id)?;
-            self.send(Push::Chat { chat: chat.clone() });
             chat
         };
         if *archived == Some(false)
@@ -1154,12 +1146,14 @@ impl Core {
     /// The person has seen everything up to this event.
     pub fn saw(&self, chat: &str, seq: i64) -> Result<()> {
         let inner = self.lock();
-        let before = inner.store.is_unread(chat)?;
-        inner.store.look(chat, seq)?;
-        if before != inner.store.is_unread(chat)? {
-            self.send(Push::Chat { chat: inner.chat(chat)? });
-        }
-        Ok(())
+        inner.store.write(|to| {
+            let before = to.is_unread(chat)?;
+            to.look(chat, seq)?;
+            if before != to.is_unread(chat)? {
+                to.tell(Push::Chat { chat: inner.chat(chat)? });
+            }
+            Ok(())
+        })
     }
 
     pub fn setting(&self, name: &str) -> Option<serde_json::Value> {
@@ -1178,19 +1172,23 @@ impl Core {
         if changes.iter().any(is_none) {
             bail!(word!("Такую настройку не сохранить", "This setting cannot be saved"));
         }
-        inner.store.all_or_nothing(|| {
-            let mut all = changes.iter();
-            all.try_for_each(|(name, value)| inner.store.set(name, Some(value).filter(|value| !value.is_null())))
+        let before = language::now();
+        let now = inner.store.write(|to| {
+            for (name, value) in changes {
+                to.set(name, Some(value).filter(|value| !value.is_null()))?;
+            }
+            let settings = to.settings()?;
+            let now = language::chosen(settings.get(language::SETTING));
+            if before != now {
+                roles::translate(to, now)?;
+            }
+            to.tell(Push::Settings { settings, language: now });
+            Ok(now)
         })?;
-        let settings = inner.store.settings()?;
-        let (before, now) = (language::now(), language::chosen(settings.get(language::SETTING)));
         language::speak(now);
         if before != now {
-            inner.translate_roles(now)?;
-            self.send(Push::Roles { roles: inner.store.roles()? });
             self.renamed.notify_one();
         }
-        self.send(Push::Settings { settings, language: now });
         Ok(())
     }
 
@@ -1375,18 +1373,16 @@ impl Core {
         self.catch_up(chat);
         let said = {
             let mut inner = self.lock();
-            let (said, event) = inner.store.write(|to| {
+            let said = inner.store.write(|to| {
                 let (said, event) = self.say_in(&inner, to, chat, message, &how)?;
                 if matches!(how, How::Typed) {
-                    inner.remember_with(key, &said)?;
+                    remember_with(to, key, &said)?;
                 }
-                Ok((said, event))
+                event.into_iter().for_each(|event| to.tell(Push::Event { event }));
+                Ok(said)
             })?;
-            if let (How::Allowed(acts), Some(event)) = (&how, &event) {
-                inner.allow_once(&message.to, event.seq, acts);
-            }
-            if let Some(event) = event {
-                self.send(Push::Event { event });
+            if let (How::Allowed(acts), Said::Seq(seq)) = (&how, &said) {
+                inner.allow_once(&message.to, *seq, acts);
             }
             if let Ok(chat) = inner.chat(chat) {
                 self.send(Push::Chat { chat });
@@ -1459,11 +1455,13 @@ impl Core {
         self.account(&new.account_id)?;
         let inner = self.lock();
         // Somebody who joins hears the whole chat before the first answer.
-        let id = inner.add_member(chat, new, 0)?;
-        let chat = inner.chat(chat)?;
-        let member = chat.members.iter().find(|member| member.id == id).cloned().context("no member")?;
-        self.send(Push::Chat { chat });
-        Ok(member)
+        inner.store.write(|to| {
+            let id = inner.add_member(to, chat, new, 0)?;
+            let chat = inner.chat(chat)?;
+            let member = chat.members.iter().find(|member| member.id == id).cloned().context("no member")?;
+            to.tell(Push::Chat { chat });
+            Ok(member)
+        })
     }
 
     /// How much this one asks now.
@@ -1483,7 +1481,7 @@ impl Core {
             let row = inner.store.member(id)?.context(word!("Такого участника нет", "There is no such member"))?;
             let model = model.unwrap_or(row.model.clone()).filter(|model| !model.is_empty());
             let mode = mode.unwrap_or(row.mode);
-            inner.store.set_settings(id, model.as_deref(), mode)?;
+            inner.store.write(|to| to.set_settings(id, model.as_deref(), mode))?;
             // The program is told in a moment. Until it says no, it is taken at its word.
             if let Some(with) = inner.live.get_mut(id).and_then(|now| now.with.as_mut())
                 && with.model == model
@@ -1506,13 +1504,16 @@ impl Core {
         if row.busy {
             bail!(word!("Сначала останови ответ", "Stop the answer first"));
         }
-        inner.store.remove_member(id)?;
+        inner.store.write(|to| {
+            to.remove_member(id)?;
+            leave_line(to, &row.chat, id)
+        })?;
         inner.live.remove(id);
         if let Some(task) = inner.tasks.remove(id) {
             let _ = task.send(Order::Leave);
         }
         drop(inner);
-        self.leave_line(&row.chat, id)
+        self.go_on(&row.chat, false).map(drop)
     }
 
     pub fn stop(self: &Arc<Self>, member: &str) -> Result<()> {
@@ -1837,7 +1838,7 @@ impl Core {
             && row.mode == Mode::Plan
         {
             let mode = row.after_plan.filter(|mode| *mode != Mode::Program).unwrap_or(settings.mode);
-            let _ = inner.store.set_settings(id, row.model.as_deref(), mode);
+            let _ = inner.store.write(|to| to.set_settings(id, row.model.as_deref(), mode));
         }
         inner.push_chat_of(self, id);
     }
@@ -2021,13 +2022,16 @@ impl Core {
         if goes_on && !self.going_on().contains_key(id) {
             return false;
         }
-        if let Err(error) = inner.store.begin(id, seq, told) {
+        let is_noted = self.going_on().get(id).is_some_and(|after| *after != Between::Renewed);
+        let begun = inner.store.write(|to| {
+            to.begin(id, seq, told)?;
+            if is_noted { to.note_gone_on(id, seq) } else { Ok(()) }
+        });
+        if let Err(error) = begun {
             note!("a message was not taken: {error:#}");
             return false;
         }
-        if self.going_on().remove(id).is_some_and(|after| after != Between::Renewed) {
-            let _ = inner.store.note_gone_on(id, seq);
-        }
+        self.going_on().remove(id);
         inner.awake.set(id, true);
         if let Some(now) = inner.live.get_mut(id) {
             now.suggestion = None;
@@ -2048,7 +2052,7 @@ impl Core {
     }
 
     pub(crate) fn set_session(&self, id: &str, session: Option<&str>) {
-        let _ = self.lock().store.set_session(id, session);
+        let _ = self.lock().store.write(|to| to.set_session(id, session));
     }
 
     pub(crate) fn write(self: &Arc<Self>, id: &str, text: &str) {
@@ -2089,10 +2093,12 @@ impl Core {
         now.block += 1;
         let was_noted = now.noted;
         if !text.trim().is_empty() {
-            inner.emit(self, id, &Body::Answer { text });
+            // With the words in the chat and their draft still there they would be there twice after a sudden end.
+            let whose = id.to_owned();
+            let drop_draft: With = Arc::new(move |to, _| to.drop_draft(&whose));
+            inner.emit_with(self, id, &Body::Answer { text }, was_noted.then_some(drop_draft));
         }
         if was_noted {
-            // Or it would be there twice after a sudden end.
             inner.note(id);
         }
     }
@@ -2115,13 +2121,18 @@ impl Core {
         place: Option<String>,
     ) {
         let mut inner = self.lock();
-        let over = inner.emit(self, id, &Body::Turn { status, problem });
+        if let Ok(Some(member)) = inner.store.member(id) {
+            let with: With = Arc::new(move |to, end| {
+                // With the end alone in the file an answer that is over would go on by itself after a sudden end of the app.
+                to.set_busy(&member.id, false)?;
+                to.drop_draft(&member.id)?;
+                // Without a place the person can go back all the same, and the program is told in words what was said.
+                to.keep_place(&member, end, place.as_deref())
+            });
+            inner.emit_with(self, id, &Body::Turn { status, problem }, Some(with));
+        }
         inner.store.rest(id);
         inner.has_answered(id, said);
-        if let (Some(over), Ok(Some(member))) = (over, inner.store.member(id)) {
-            // Without a place the person can go back all the same, and the program is told in words what was said.
-            let _ = inner.store.write(|to| to.keep_place(&member, over, place.as_deref()));
-        }
         inner.awake.set(id, false);
         if let Some(now) = inner.live.get_mut(id) {
             now.tool = None;
@@ -2184,27 +2195,28 @@ impl Core {
     // Devices
 
     pub fn add_link(&self, code_hash: &str, expires: i64, device: Option<&str>) -> Result<()> {
-        self.lock().store.add_link(code_hash, expires, device)
+        self.lock().store.write(|to| to.add_link(code_hash, expires, device))
     }
 
     /// They have no key, and no other Mac is without one either.
     pub fn forget_browsers_of_this_mac(&self) -> Result<()> {
-        self.lock().store.forget_devices_without_a_key()
+        self.lock().store.write(|to| to.forget_devices_without_a_key())
     }
 
     /// A good code turns into a device, once. Gives how it is called here, by us and by the person.
     pub fn connect_device(&self, code_hash: &str, name: &str, token_hash: &str) -> Result<Option<(String, String)>> {
-        let inner = self.lock();
-        let Some(opened) = inner.store.use_link(code_hash)? else { return Ok(None) };
-        let (id, name) = (Uuid::new_v4().to_string(), device_name(name));
-        inner.store.add_device(&id, &name, token_hash, None)?;
-        inner.store.keep_who_let_in(&id, opened)?;
-        Ok(Some((id, name)))
+        self.lock().store.write(|to| {
+            let Some(opened) = to.use_link(code_hash)? else { return Ok(None) };
+            let (id, name) = (Uuid::new_v4().to_string(), device_name(name));
+            to.add_device(&id, &name, token_hash, None)?;
+            to.keep_who_let_in(&id, opened)?;
+            Ok(Some((id, name)))
+        })
     }
 
     /// Whether the code was good. It is gone after this.
     pub fn use_link(&self, code_hash: &str) -> Result<bool> {
-        Ok(self.lock().store.use_link(code_hash)?.is_some())
+        Ok(self.lock().store.write(|to| to.use_link(code_hash))?.is_some())
     }
 
     /// The hashes of the codes that still open the door.
@@ -2214,11 +2226,12 @@ impl Core {
 
     /// Another Gorynych instead of a browser. It is known by its key from then on. `None` when the code was no good.
     pub fn connect_mac(&self, code_hash: &str, name: &str, key: &[u8]) -> Result<Option<String>> {
-        let inner = self.lock();
-        let Some(opened) = inner.store.use_link(code_hash)? else { return Ok(None) };
-        let id = inner.store.add_mac(&Uuid::new_v4().to_string(), &device_name(name), key)?;
-        inner.store.keep_who_let_in(&id, opened)?;
-        Ok(Some(id))
+        self.lock().store.write(|to| {
+            let Some(opened) = to.use_link(code_hash)? else { return Ok(None) };
+            let id = to.add_mac(&Uuid::new_v4().to_string(), &device_name(name), key)?;
+            to.keep_who_let_in(&id, opened)?;
+            Ok(Some(id))
+        })
     }
 
     /// The key of another Gorynych, for as long as it is let in here.
@@ -2229,9 +2242,10 @@ impl Core {
     /// Another browser of the same person: the key was shown, so no link is needed.
     pub fn connect_with_passkey(&self, passkey: &str, name: &str, token_hash: &str) -> Result<(String, String)> {
         let (id, name) = (Uuid::new_v4().to_string(), device_name(name));
-        let inner = self.lock();
-        inner.store.add_device(&id, &name, token_hash, Some(passkey))?;
-        inner.store.prove_device(&id, passkey, None)?;
+        self.lock().store.write(|to| {
+            to.add_device(&id, &name, token_hash, Some(passkey))?;
+            to.prove_device(&id, passkey, None)
+        })?;
         Ok((id, name))
     }
 
@@ -2240,15 +2254,15 @@ impl Core {
     }
 
     pub fn seen_device(&self, id: &str) -> Result<()> {
-        self.lock().store.seen_device(id)
+        self.lock().store.write(|to| to.seen_device(id))
     }
 
     pub fn prove_device(&self, id: &str, passkey: &str, token_hash: Option<&str>) -> Result<()> {
-        self.lock().store.prove_device(id, passkey, token_hash)
+        self.lock().store.write(|to| to.prove_device(id, passkey, token_hash))
     }
 
     pub fn add_passkey(&self, id: &str, key: &[u8], counter: u32) -> Result<()> {
-        self.lock().store.add_passkey(id, key, counter)
+        self.lock().store.write(|to| to.add_passkey(id, key, counter))
     }
 
     pub fn passkey(&self, id: &str) -> Result<Option<(Vec<u8>, u32)>> {
@@ -2256,7 +2270,7 @@ impl Core {
     }
 
     pub fn count_passkey(&self, id: &str, counter: u32) -> Result<()> {
-        self.lock().store.count_passkey(id, counter)
+        self.lock().store.write(|to| to.count_passkey(id, counter))
     }
 
     pub fn devices(&self, current: &str) -> Result<Vec<Device>> {
@@ -2277,12 +2291,12 @@ impl Core {
     }
 
     pub fn remove_device(&self, id: &str) -> Result<Vec<String>> {
-        self.lock().store.remove_device(id)
+        self.lock().store.write(|to| to.remove_device(id))
     }
 
     /// Where news for this device go. `None`: nowhere.
-    pub fn set_push(&self, device: &str, to: Option<&PushTo>) -> Result<()> {
-        self.lock().store.set_push(device, to)
+    pub fn set_push(&self, device: &str, there: Option<&PushTo>) -> Result<()> {
+        self.lock().store.write(|to| to.set_push(device, there))
     }
 
     pub fn pushes(&self) -> Result<Vec<(String, PushTo)>> {
@@ -2294,7 +2308,7 @@ impl Core {
     }
 
     pub fn keep_own(&self, name: &str, value: &[u8]) -> Result<()> {
-        self.lock().store.keep_own(name, value)
+        self.lock().store.write(|to| to.keep_own(name, value))
     }
 
     /// What is kept under this name, and from now on that is `first` when nothing was. Two who ask at the same moment hear the same.
@@ -2303,13 +2317,18 @@ impl Core {
         if let Some(kept) = inner.store.own(name)? {
             return Ok(kept);
         }
-        inner.store.keep_own(name, first)?;
+        inner.store.write(|to| to.keep_own(name, first))?;
         Ok(first.to_vec())
     }
 
     pub fn forget_own(&self, name: &str) -> Result<()> {
-        self.lock().store.forget_own(name)
+        self.lock().store.write(|to| to.forget_own(name))
     }
+}
+
+/// What has come of a request, in the same step as that itself. A page that has heard no answer asks once more (`Core::once`).
+fn remember_with(to: &Writing, key: &str, done: &impl serde::Serialize) -> Result<()> {
+    if key.is_empty() { Ok(()) } else { to.remember(key, &serde_json::to_string(done)?) }
 }
 
 /// Without what is another each time that somebody looks: the number of a chat. And whether a message is being changed ends by the clock.
@@ -2421,9 +2440,13 @@ impl Inner {
         shown
     }
 
-    /// What has come of a request, in the same step as that itself. A page that has heard no answer asks once more (`Core::once`).
-    fn remember_with(&self, key: &str, done: &impl serde::Serialize) -> Result<()> {
-        if key.is_empty() { Ok(()) } else { self.store.remember(key, &serde_json::to_string(done)?) }
+    /// The list of the projects, and the chats of one that has come into it or has left it: they say where they live only while it is not there.
+    fn tell_places(&self, to: &Writing, project: &str) -> Result<()> {
+        to.tell(Push::Projects { projects: to.projects()? });
+        for chat in to.chats_of(project, "")? {
+            to.tell(Push::Chat { chat: self.chat(&chat.id)? });
+        }
+        Ok(())
     }
 
     /// What everybody does who does something.
@@ -2583,20 +2606,24 @@ impl Inner {
     }
 
     fn erase(&mut self, core: &Core, id: &str) -> Result<()> {
-        for member in self.store.everybody(id)? {
+        let members = self.store.everybody(id)?;
+        self.store.write(|to| {
+            members.iter().try_for_each(|member| to.drop_draft(&member.id))?;
+            self.end_begun_of(to, id)?;
+            to.erase_chat(id)?;
+            self.forget_bounds(to, id)?;
+            to.tell(Push::ChatGone { id: id.to_owned() });
+            Ok(())
+        })?;
+        for member in members {
             if let Some(task) = self.tasks.remove(&member.id) {
                 let _ = task.send(Order::Leave);
             }
             self.live.remove(&member.id);
             self.awake.set(&member.id, false);
-            self.store.drop_draft(&member.id)?;
         }
-        self.end_begun_of(core, id)?;
-        self.store.erase_chat(id)?;
-        self.forget_bounds(core, id)?;
         core.desk.forget(id);
         core.changes().remove(id);
-        core.send(Push::ChatGone { id: id.to_owned() });
         Ok(())
     }
 
@@ -2623,15 +2650,15 @@ impl Inner {
         })
     }
 
-    pub(crate) fn add_member(&self, chat: &str, new: &NewMember, seen: i64) -> Result<String> {
-        self.store.chat(chat)?.context(word!("Такого чата нет", "There is no such chat"))?;
+    pub(crate) fn add_member(&self, to: &Writing, chat: &str, new: &NewMember, seen: i64) -> Result<String> {
+        to.chat(chat)?.context(word!("Такого чата нет", "There is no such chat"))?;
         let account = AccountRef::parse(&new.account_id)?;
         let id = Uuid::new_v4().to_string();
         let model = new.model.as_deref().filter(|model| !model.is_empty());
-        self.store.add_member(&id, chat, &account, model, new.mode, seen)?;
+        to.add_member(&id, chat, &account, model, new.mode, seen)?;
         if let Some(role) = &new.role {
-            self.store.role(role)?.context(word!("Такой роли больше нет", "This role is gone"))?;
-            self.store.set_role(&id, Some(role))?;
+            to.role(role)?.context(word!("Такой роли больше нет", "This role is gone"))?;
+            to.set_role(&id, Some(role))?;
         }
         Ok(id)
     }
@@ -2661,11 +2688,16 @@ impl Inner {
 
     /// Gives the number that it has in the chat.
     pub(crate) fn emit(&mut self, core: &Core, member: &str, body: &Body) -> Option<i64> {
+        self.emit_with(core, member, body, None)
+    }
+
+    fn emit_with(&mut self, core: &Core, member: &str, body: &Body, with: Option<With>) -> Option<i64> {
         let Ok(Some(row)) = self.store.member(member) else { return None };
         if let Body::Tool { title, failed: false, .. } = body {
             self.note_reading(core.home(), member, &row.chat, title);
         }
-        let event = self.store.keep_event(&row.chat, Some(member), body);
+        let mut events = self.store.keep_events(&row.chat, Some(member), std::slice::from_ref(body), with);
+        let event = events.remove(0);
         let seq = event.seq;
         core.send(Push::Event { event });
         if self.store.owes() > 0 {
@@ -2691,7 +2723,7 @@ impl Inner {
         }
         now.noted = !is_empty;
         // On a full disk there is nothing to be done about it.
-        let _ = if is_empty { self.store.drop_draft(id) } else { self.store.keep_draft(id, &draft) };
+        let _ = self.store.write(|to| if is_empty { to.drop_draft(id) } else { to.keep_draft(id, &draft) });
     }
 }
 
@@ -2790,6 +2822,23 @@ pub(crate) mod steps {
         assert!(!is_awake(), "nobody works, and the battery would be empty by the evening");
     }
 
+    /// The phone stands in the hand of the person, who would have to go to the Mac for another one.
+    #[tokio::test]
+    async fn a_code_that_has_let_nobody_in_is_still_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(&Paths::new(dir.path().join("data"))).unwrap();
+        core.add_link("code", store::seconds() + 60, None).unwrap();
+        let disk = rusqlite::Connection::open(dir.path().join("data/gorynych.db")).unwrap();
+        let full = "CREATE TRIGGER full BEFORE INSERT ON device BEGIN SELECT RAISE(ABORT, 'no room'); END;";
+        disk.execute_batch(full).unwrap();
+        core.connect_device("code", "iPhone", "token").unwrap_err();
+        disk.execute_batch("DROP TRIGGER full").unwrap();
+        let (id, _) =
+            core.connect_device("code", "iPhone", "token").unwrap().expect("the code was used up for nothing");
+        assert_eq!(core.devices(&id).unwrap().len(), 1);
+        assert!(core.connect_device("code", "iPhone", "other").unwrap().is_none(), "it lets one in and not two");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn nobody_begins_with_a_message_that_the_person_has_gone_back_from_a_moment_ago() {
         let dir = tempfile::tempdir().unwrap();
@@ -2851,13 +2900,13 @@ mod one_lock {
     fn with_a_message(data: &Path) -> (Arc<Core>, i64) {
         let core = Core::open(&Paths::new(data.to_owned())).unwrap();
         let inner = core.lock();
-        inner.store.add_project("p", "сайт", "/tmp/x").unwrap();
-        inner.store.add_chat("c", "p", "Шапка", None).unwrap();
+        inner.store.write(|to| to.add_project("p", "сайт", "/tmp/x")).unwrap();
+        inner.store.write(|to| to.add_chat("c", "p", "Шапка", None)).unwrap();
         let account = AccountRef::parse("claude/own").unwrap();
-        inner.store.add_member("m", "c", &account, None, Mode::Ask, 0).unwrap();
+        inner.store.write(|to| to.add_member("m", "c", &account, None, Mode::Ask, 0)).unwrap();
         let (text, to) = ("привет".into(), vec!["m".into()]);
         let said = Body::User { text, to, files: Vec::new(), repeated: false, offered: false };
-        let seq = inner.store.add_event("c", None, &said).unwrap().seq;
+        let seq = inner.store.write(|to| to.add_event("c", None, &said)).unwrap().seq;
         drop(inner);
         (core, seq)
     }

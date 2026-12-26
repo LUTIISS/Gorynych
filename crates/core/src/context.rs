@@ -168,9 +168,11 @@ impl Core {
         drop(inner);
         let folders = self.checked(paths, &known, Some(Path::new(&folder)))?;
         let inner = self.lock();
-        inner.store.set_sources(project, &folders)?;
-        self.send(Push::Projects { projects: inner.store.projects()? });
-        Ok(())
+        inner.store.write(|to| {
+            to.set_sources(project, &folders)?;
+            to.tell(Push::Projects { projects: to.projects()? });
+            Ok(())
+        })
     }
 
     /// Folders that all projects know.
@@ -178,20 +180,24 @@ impl Core {
         let known = self.lock().store.shared_sources()?;
         let sources = self.checked(paths, &known, None)?;
         let inner = self.lock();
-        inner.store.set_shared_sources(&sources)?;
-        self.send(Push::Sources { sources });
-        // What nobody has any more, nobody can say no to.
-        self.send(Push::Projects { projects: inner.store.projects()? });
-        Ok(())
+        inner.store.write(|to| {
+            to.set_shared_sources(&sources)?;
+            to.tell(Push::Sources { sources });
+            // What nobody has any more, nobody can say no to.
+            to.tell(Push::Projects { projects: to.projects()? });
+            Ok(())
+        })
     }
 
     /// Those of the folders for all projects that this one does not want.
     pub fn set_unwanted(&self, project: &str, paths: &[String]) -> Result<()> {
         let inner = self.lock();
         inner.store.project_path(project)?.context(word!("Такого проекта нет", "There is no such project"))?;
-        inner.store.set_unwanted(project, paths)?;
-        self.send(Push::Projects { projects: inner.store.projects()? });
-        Ok(())
+        inner.store.write(|to| {
+            to.set_unwanted(project, paths)?;
+            to.tell(Push::Projects { projects: to.projects()? });
+            Ok(())
+        })
     }
 
     /// The folders as they are kept: whole paths, each of them once. One that is known already stays, also while its drive
@@ -328,7 +334,7 @@ impl Inner {
         let project = self.store.chat(chat).ok().flatten().map(|chat| chat.project);
         let folders = project.and_then(|project| self.store.context(&project).ok()).unwrap_or_default();
         for folder in folders.iter().filter(|folder| leads_into(title, Path::new(folder), home)) {
-            let _ = self.store.keep_reading(folder, member);
+            let _ = self.store.write(|to| to.keep_reading(folder, member));
         }
     }
 

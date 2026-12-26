@@ -16,7 +16,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::core::{Core, How, Inner};
 use crate::model::{Body, Mode, NewMessage, Push};
 use crate::risk::{Act, Acts};
-use crate::store::MemberRow;
+use crate::store::{MemberRow, Writing};
 use crate::{say, word};
 
 const LONGEST_WORDS: usize = 4_000;
@@ -499,18 +499,14 @@ impl Inner {
     }
 
     /// Nothing in them takes them away.
-    pub(crate) fn keep_bounds(&self, core: &Core, place: Place, bounds: &Bounds) -> Result<()> {
-        self.write_bounds(place, bounds)?;
-        self.tell_bounds(core)
-    }
-
-    /// For whoever tells of them a moment later, when everything else is written too.
-    pub(crate) fn write_bounds(&self, place: Place, bounds: &Bounds) -> Result<()> {
+    pub(crate) fn keep_bounds(&self, to: &Writing, place: Place, bounds: &Bounds) -> Result<()> {
         if *bounds == Bounds::default() {
-            self.store.forget_own(&place.name())
+            to.forget_own(&place.name())?;
         } else {
-            self.store.keep_own(&place.name(), &serde_json::to_vec(bounds)?)
+            to.keep_own(&place.name(), &serde_json::to_vec(bounds)?)?;
         }
+        to.tell(Push::Bounds { bounds: self.all_bounds()? });
+        Ok(())
     }
 
     pub(crate) fn tell_bounds(&self, core: &Core) -> Result<()> {
@@ -519,9 +515,9 @@ impl Inner {
     }
 
     /// The chat is erased.
-    pub(crate) fn forget_bounds(&self, core: &Core, chat: &str) -> Result<()> {
-        match self.store.own(&Place::Chat(chat).name())? {
-            Some(_) => self.keep_bounds(core, Place::Chat(chat), &Bounds::default()),
+    pub(crate) fn forget_bounds(&self, to: &Writing, chat: &str) -> Result<()> {
+        match to.own(&Place::Chat(chat).name())? {
+            Some(_) => self.keep_bounds(to, Place::Chat(chat), &Bounds::default()),
             None => Ok(()),
         }
     }
@@ -599,7 +595,7 @@ impl Core {
                 inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?;
             }
         }
-        inner.keep_bounds(self, place, &bounds)?;
+        inner.store.write(|to| inner.keep_bounds(to, place, &bounds))?;
         drop(inner);
         self.look_again();
         Ok(())

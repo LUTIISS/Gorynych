@@ -165,7 +165,7 @@ impl Core {
         let mut ends = sudden_ends(self)?;
         ends.push(jiff::Timestamp::try_from(at)?.to_string());
         let ends = &ends[ends.len().saturating_sub(MOST_ENDS)..];
-        self.lock().store.keep_own(ENDS, &serde_json::to_vec(ends)?)
+        self.lock().store.write(|to| to.keep_own(ENDS, &serde_json::to_vec(ends)?))
     }
 
     /// Somebody is at work right now. After a sudden end this says when that was.
@@ -266,7 +266,7 @@ mod tests {
         core.going_on().insert(id.clone(), Between::Sudden);
         let to = vec![id.clone()];
         let after = Body::User { text: "два".into(), to, files: Vec::new(), repeated: false, offered: false };
-        core.lock().store.add_event(&chat.id, None, &after).unwrap();
+        core.lock().store.write(|to| to.add_event(&chat.id, None, &after)).unwrap();
         core.stop(id).unwrap();
         assert!(!core.begin_or_go_on(id, first, None, MemberState::Starting, true), "nothing can stop it any more");
         assert_eq!([ended().await, ended().await], [TurnStatus::Stopped, TurnStatus::Done]);

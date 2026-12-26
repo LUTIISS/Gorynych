@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::accounts::AccountRef;
 use crate::core::{Core, store_in};
 use crate::model::{MemberState, Push};
-use crate::store::{self, Store};
+use crate::store::{self, Store, Writing};
 use crate::{library, note, profile, replies, room, say, word};
 
 /// In the home folder, where everybody finds it. Whatever lies in the Library under the name of an app is what cleaners look
@@ -144,8 +144,8 @@ impl Kept {
         Ok(if kept.life.is_empty() { Self { life: Uuid::new_v4().to_string(), ..kept } } else { kept })
     }
 
-    fn keep(&self, store: &Store) -> Result<()> {
-        store.keep_own(OWN, &serde_json::to_vec(self)?)
+    fn keep(&self, to: &Writing) -> Result<()> {
+        to.keep_own(OWN, &serde_json::to_vec(self)?)
     }
 }
 
@@ -457,7 +457,7 @@ impl Core {
             let inner = self.lock();
             let kept = Kept::of(&inner.store)?;
             // There nothing is yet, so the next copy is not left out because nothing has changed.
-            Kept { folder, stamp: String::new(), ..kept }.keep(&inner.store)?;
+            inner.store.write(|to| Kept { folder, stamp: String::new(), ..kept }.keep(to))?;
         }
         let copies = self.copies()?;
         self.send(Push::Copies { copies: copies.clone() });
@@ -499,7 +499,7 @@ impl Core {
             let inner = self.lock();
             let kept = Kept::of(&inner.store)?;
             let stamp = written.as_ref().ok().cloned().unwrap_or(kept.stamp.clone());
-            Kept { stamp, problem, ..kept }.keep(&inner.store)?;
+            inner.store.write(|to| Kept { stamp, problem, ..kept }.keep(to))?;
         }
         written.map(drop)
     }
@@ -510,7 +510,7 @@ impl Core {
             let inner = self.lock();
             let kept = Kept::of(&inner.store)?;
             // From now on this data has a name.
-            kept.keep(&inner.store)?;
+            inner.store.write(|to| kept.keep(to))?;
             (kept, inner.store.stamp()?, self.data().join("library.db"))
         };
         let folder = self.copies_folder(&kept);
@@ -733,7 +733,7 @@ impl Core {
             }
             {
                 let inner = core.lock();
-                let _ = Kept::of(&inner.store).and_then(|kept| Kept { problem, ..kept }.keep(&inner.store));
+                let _ = inner.store.write(|to| Kept { problem, ..Kept::of(to)? }.keep(to));
             }
             core.does(None);
         });
@@ -764,11 +764,15 @@ impl Core {
             let mut heard = self.memory();
             let inner = self.lock();
             inner.store.attach(&work.path().join("chats.db"))?;
-            let asks_again = inner.store.take_surroundings(is_empty)?;
+            let asks_again = inner.store.write(|to| {
+                let asks_again = to.take_surroundings(is_empty)?;
+                if is_empty {
+                    // It goes on where that one has ended, and its copies are ours again.
+                    Kept { life: about.life.clone(), ..Kept::of(to)? }.keep(to)?;
+                }
+                Ok(asks_again)
+            })?;
             if is_empty {
-                // It goes on where that one has ended, and its copies are ours again.
-                let kept = Kept::of(&inner.store)?;
-                Kept { life: about.life.clone(), ..kept }.keep(&inner.store)?;
                 *heard = replies::Memory::default();
             }
             inner.tell_surroundings(self)?;
@@ -793,8 +797,10 @@ impl Core {
         }
         {
             let inner = self.lock();
-            inner.store.renumber_overviews()?;
-            let others = inner.store.renumber_branches(&missing[..done])?;
+            let others = inner.store.write(|to| {
+                to.renumber_overviews()?;
+                to.renumber_branches(&missing[..done])
+            })?;
             inner.store.detach()?;
             inner.store.settle()?;
             for id in others {
@@ -814,7 +820,7 @@ impl Core {
 
     fn take_chat_back(self: &Arc<Self>, id: &str) -> Result<()> {
         let mut inner = self.lock();
-        inner.store.take_chat(id)?;
+        inner.store.write(|to| to.take_chat(id))?;
         let chat = inner.chat(id)?;
         // Of a subscription that is not on this Mac only the name is known. It waits for the person to sign in.
         for member in &chat.members {
@@ -877,8 +883,8 @@ mod tests {
         let can = || core.lock().store.can_shrink().unwrap();
         {
             let inner = core.lock();
-            inner.store.add_project("p", "сайт", "/tmp/x").unwrap();
-            inner.store.add_chat("c", "p", "Шапка", None).unwrap();
+            inner.store.write(|to| to.add_project("p", "сайт", "/tmp/x")).unwrap();
+            inner.store.write(|to| to.add_chat("c", "p", "Шапка", None)).unwrap();
         }
         const MUCH: u64 = 100_000_000_000;
         assert!(!core.make_store_anew(MUCH).unwrap() && !can(), "somebody was here a moment ago");

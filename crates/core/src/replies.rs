@@ -485,7 +485,7 @@ impl Core {
     }
 
     fn keep_learned(&self, memory: &mut Memory, learned: Learned) -> Result<()> {
-        self.lock().store.keep_own(KEPT, &serde_json::to_vec(&learned)?)?;
+        self.lock().store.write(|to| to.keep_own(KEPT, &serde_json::to_vec(&learned)?))?;
         memory.learned = Some(learned);
         memory.found = None;
         Ok(())

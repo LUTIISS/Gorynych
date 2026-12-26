@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::core::{Core, Inner, fits};
 use crate::model::{Begun, Push, Version};
-use crate::store::now;
+use crate::store::{Writing, now};
 use crate::{note, word};
 
 /// How the names of these begin in `own`.
@@ -92,25 +92,25 @@ impl Inner {
         Ok(self.store.recall(id)?.is_some() || self.store.recall(&name(id))?.is_some())
     }
 
-    /// It was sent or is not wanted any more. What a slow line still brings of it is not believed.
-    fn end_begun(&self, core: &Core, id: &str) -> Result<()> {
-        self.store.remember(&name(id), "")?;
-        self.forget_begun(core, id)
-    }
-
-    fn forget_begun(&self, core: &Core, id: &str) -> Result<()> {
-        if self.store.own(&name(id))?.is_some() {
-            self.store.forget_own(&name(id))?;
-            core.send(Push::BegunGone { id: id.to_owned() });
-        }
-        Ok(())
-    }
-
     /// The chat is erased.
-    pub(crate) fn end_begun_of(&self, core: &Core, chat: &str) -> Result<()> {
+    pub(crate) fn end_begun_of(&self, to: &Writing, chat: &str) -> Result<()> {
         let mine = self.begun()?.into_iter().filter(|one| one.chat_id.as_deref() == Some(chat));
-        mine.into_iter().try_for_each(|one| self.end_begun(core, &one.id))
+        mine.into_iter().try_for_each(|one| end(to, &one.id))
     }
+}
+
+/// It was sent or is not wanted any more. What a slow line still brings of it is not believed.
+fn end(to: &Writing, id: &str) -> Result<()> {
+    to.remember(&name(id), "")?;
+    forget(to, id)
+}
+
+fn forget(to: &Writing, id: &str) -> Result<()> {
+    if to.own(&name(id))?.is_some() {
+        to.forget_own(&name(id))?;
+        to.tell(Push::BegunGone { id: id.to_owned() });
+    }
+    Ok(())
 }
 
 impl Core {
@@ -148,13 +148,16 @@ impl Core {
             at: now(),
             device: inner.store.devices()?.into_iter().find(|known| known.id == device).map(|known| known.name),
         };
-        inner.store.keep_own(&name(id), &serde_json::to_vec(&begun)?)?;
-        self.send(Push::Begun { begun: begun.clone() });
+        inner.store.write(|to| {
+            to.keep_own(&name(id), &serde_json::to_vec(&begun)?)?;
+            to.tell(Push::Begun { begun: begun.clone() });
+            Ok(())
+        })?;
         Ok(begun)
     }
 
     pub fn end_begun(&self, id: &str) -> Result<()> {
-        self.lock().end_begun(self, id)
+        self.lock().store.write(|to| end(to, id))
     }
 
     /// Another Mac is not connected any more, and what was begun for its chats goes with it. As long as it is, nothing goes: a chat
@@ -163,13 +166,15 @@ impl Core {
         let inner = self.lock();
         let mut all = inner.begun()?;
         all.retain(|one| one.chat_id.as_deref().is_some_and(|chat| is_elsewhere(chat) && is_gone(chat)));
-        all.iter().try_for_each(|one| inner.end_begun(self, &one.id))
+        inner.store.write(|to| all.iter().try_for_each(|one| end(to, &one.id)))
     }
 
     /// A message or a chat has come of it. `key`: under this name it has waited here when it did not arrive the first time.
     pub fn has_come_of_begun(&self, begun: Option<&str>, key: &str) {
-        let inner = self.lock();
-        let ended = begun.map_or(Ok(()), |id| inner.end_begun(self, id)).and_then(|()| inner.forget_begun(self, key));
+        let ended = self.lock().store.write(|to| {
+            begun.map_or(Ok(()), |id| end(to, id))?;
+            forget(to, key)
+        });
         // What was asked for is done all the same.
         if let Err(problem) = ended {
             note!("something begun was not forgotten: {problem:#}");

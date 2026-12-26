@@ -85,16 +85,20 @@ impl Core {
             rule,
             on,
         };
-        inner.store.keep_repeat(&repeat)?;
-        self.send(Push::Repeats { repeats: inner.store.repeats()? });
+        inner.store.write(|to| {
+            to.keep_repeat(&repeat)?;
+            to.tell(Push::Repeats { repeats: to.repeats()? });
+            Ok(())
+        })?;
         Ok(repeat)
     }
 
     pub fn drop_repeat(&self, id: &str) -> Result<()> {
-        let inner = self.lock();
-        inner.store.drop_repeat(id)?;
-        self.send(Push::Repeats { repeats: inner.store.repeats()? });
-        Ok(())
+        self.lock().store.write(|to| {
+            to.drop_repeat(id)?;
+            to.tell(Push::Repeats { repeats: to.repeats()? });
+            Ok(())
+        })
     }
 
     /// Looks at the clock until the core is gone.
@@ -134,7 +138,7 @@ impl Core {
                 (repeat.on, repeat.next) = (false, None);
             }
             let inner = self.lock();
-            let _ = inner.store.keep_repeat(&repeat);
+            let _ = inner.store.write(|to| to.keep_repeat(&repeat));
             if let Ok(repeats) = inner.store.repeats() {
                 self.send(Push::Repeats { repeats });
             }

@@ -457,7 +457,7 @@ impl Core {
         let done = done.clone();
         if done.len() != memory.written {
             // Without room on the disk they are told all the same, and written down the next time.
-            match self.lock().store.keep_own(KEPT, &serde_json::to_vec(&done)?) {
+            match self.lock().store.write(|to| to.keep_own(KEPT, &serde_json::to_vec(&done)?)) {
                 Ok(()) => memory.written = done.len(),
                 Err(problem) => note!("the chronicle was not written down: {problem:#}"),
             }

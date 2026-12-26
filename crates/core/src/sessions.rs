@@ -21,7 +21,7 @@ use crate::member::Order;
 use crate::model::{Attachment, Body, Chat, Mode, NewMember, Project, Push, TurnStatus};
 use crate::program::Program;
 use crate::provider::Provider;
-use crate::store::{Imported, MemberRow, Store};
+use crate::store::{Imported, MemberRow, Store, Writing};
 use crate::transcript::{self, Head, Keep, Known, Said};
 use crate::{antigravity, codex, risk, talk, tools};
 use crate::{note, say, word};
@@ -149,7 +149,9 @@ pub(crate) struct Story {
 }
 
 /// How a conversation comes to the chats.
-pub(crate) struct Arrival {
+pub(crate) struct Arrival<'a> {
+    /// The page has asked for it under this name, and may ask once more.
+    pub key: Option<&'a str>,
     /// It lies in the archive at once.
     pub archived: bool,
     /// It has come with many, and they can be taken back together.
@@ -821,12 +823,8 @@ impl Core {
             }
             with_memory.push(session);
         }
-        let how = Arrival { archived: false, is_batch: false, most: MOST_SAID };
-        let chat = self.import(story, &project, &account, &members, with_memory, &origin, &how)?;
-        if let Some(key) = key {
-            self.lock().store.remember(key, &chat.id)?;
-        }
-        Ok(chat)
+        let how = Arrival { key, archived: false, is_batch: false, most: MOST_SAID };
+        self.import(story, &project, &account, &members, with_memory, &origin, &how)
     }
 
     /// Another subscription of Claude Code goes on with it: each has files of its own. How Codex would find a conversation
@@ -860,15 +858,15 @@ impl Core {
         }
         let inner = self.lock();
         // A chat without its words, or with old messages that seem to wait for an answer, would be worse than none.
-        inner.store.all_or_nothing(|| {
+        inner.store.write(|to| {
             // The folder of the conversation, also inside of a project: only there the program finds it again.
             let own_folder = (folder != project.path).then_some(folder.as_str());
-            inner.store.add_chat(&id, &project.id, &title, own_folder)?;
+            to.add_chat(&id, &project.id, &title, own_folder)?;
             let mut ids = Vec::new();
             for (member, session) in members.iter().zip(&with_memory) {
-                let member = inner.add_member(&id, member, 0)?;
+                let member = inner.add_member(to, &id, member, 0)?;
                 if let Some(session) = session {
-                    inner.store.set_session(&member, Some(session))?;
+                    to.set_session(&member, Some(session))?;
                 }
                 ids.push(member);
             }
@@ -878,34 +876,36 @@ impl Core {
                 Some(speaker) => speaker,
                 None => {
                     let gone = NewMember { account_id: account.id(), model: None, mode: Mode::Program, role: None };
-                    let gone = inner.add_member(&id, &gone, 0)?;
-                    inner.store.remove_member(&gone)?;
+                    let gone = inner.add_member(to, &id, &gone, 0)?;
+                    to.remove_member(&gone)?;
                     gone
                 }
             };
             self.share_files(said.iter().flat_map(files_of), &id)?;
-            let told =
-                inner.store.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said, is_first: true })?;
+            let told = to.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said, is_first: true })?;
             let last = told.last().map_or(0, |event| event.seq);
             for (member, session) in ids.iter().zip(&with_memory) {
                 // With its memory it knows everything. The others are told in words with the next message.
                 if session.is_some() {
-                    inner.store.knows(member, last)?;
-                    Mark { at: at.clone(), seq: last, ..Mark::default() }.keep(&inner.store, member)?;
+                    to.knows(member, last)?;
+                    Mark { at: at.clone(), seq: last, ..Mark::default() }.keep(to, member)?;
                 }
             }
-            inner.store.look(&id, last)?;
+            to.look(&id, last)?;
             if how.archived {
-                inner.store.change_chat(&id, None, Some(true))?;
+                to.change_chat(&id, None, Some(true))?;
             }
             if how.is_batch {
-                bring::note(&inner.store, &id, last, origin)?;
+                bring::note(to, &id, last, origin)?;
             }
-            inner.store.keep_own(origin, id.as_bytes())
-        })?;
-        let chat = inner.chat(&id)?;
-        self.send(Push::Chat { chat: chat.clone() });
-        Ok(chat)
+            if let Some(key) = how.key {
+                to.remember(key, &id)?;
+            }
+            to.keep_own(origin, id.as_bytes())?;
+            let chat = inner.chat(&id)?;
+            to.tell(Push::Chat { chat: chat.clone() });
+            Ok(chat)
+        })
     }
 
     /// The person has gone on with this very conversation in a terminal, and it is open there now.
@@ -985,9 +985,9 @@ impl Core {
             let complete = |(seq, at, stored): (i64, String, Body)| Some((seq, known.complete(&at, stored, &keep)?));
             let better: Vec<(i64, Body)> = told.into_iter().filter_map(complete).collect();
             let inner = self.lock();
-            inner.store.all_or_nothing(|| {
-                inner.store.retell(&better)?;
-                inner.store.keep_own(&mark, b"")
+            inner.store.write(|to| {
+                to.retell(&better)?;
+                to.keep_own(&mark, b"")
             })?;
         }
         Ok(())
@@ -1012,7 +1012,7 @@ impl Core {
             return Ok(());
         }
         let Some((at, _)) = said.last().cloned() else {
-            return if now == *before { Ok(()) } else { now.keep(&inner.store, id) };
+            return if now == *before { Ok(()) } else { inner.store.write(|to| now.keep(to, id)) };
         };
         let was_read = !inner.store.is_unread(chat)?;
         if inner.store.last_of(chat)? != before.seq {
@@ -1027,19 +1027,19 @@ impl Core {
                 ),
             );
         }
-        let events = inner.store.all_or_nothing(|| {
+        inner.store.write(|to| {
             self.share_files(said.iter().flat_map(files_of), chat)?;
-            let events = inner.store.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
+            let events = to.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
             let seq = events.last().map_or(0, |event| event.seq);
-            Mark { at: at.clone(), seq, ..now }.keep(&inner.store, id)?;
+            Mark { at: at.clone(), seq, ..now }.keep(to, id)?;
             if was_read {
                 // The person has said it, or sat before it.
-                inner.store.look(chat, seq)?;
+                to.look(chat, seq)?;
             }
-            Ok(events)
+            events.into_iter().for_each(|event| to.tell(Push::Event { event }));
+            to.tell(Push::Chat { chat: inner.chat(chat)? });
+            Ok(())
         })?;
-        events.into_iter().for_each(|event| self.send(Push::Event { event }));
-        self.send(Push::Chat { chat: inner.chat(chat)? });
         drop(inner);
         self.order_if_there(id, Order::Outgrown);
         Ok(())
@@ -1113,8 +1113,8 @@ impl Mark {
         Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default())
     }
 
-    pub fn keep(&self, store: &Store, member: &str) -> Result<()> {
-        store.keep_own(&Self::name(member), &serde_json::to_vec(self)?)
+    pub fn keep(&self, to: &Writing, member: &str) -> Result<()> {
+        to.keep_own(&Self::name(member), &serde_json::to_vec(self)?)
     }
 }
 

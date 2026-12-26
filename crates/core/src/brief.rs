@@ -272,7 +272,7 @@ impl Core {
         inner.chat(chat)?;
         let mut brief = inner.store.brief(chat)?;
         brief.corrected(change)?;
-        inner.store.keep_brief(chat, &brief)?;
+        inner.store.write(|to| to.keep_brief(chat, &brief))?;
         self.tell_brief(&inner, chat)
     }
 
@@ -372,7 +372,7 @@ impl Core {
     fn keep_brief(&self, chat: &str, new: impl FnOnce(Brief) -> Brief) -> Result<()> {
         let inner = self.lock();
         if inner.store.chat(chat)?.is_some() {
-            inner.store.keep_brief(chat, &new(inner.store.brief(chat)?))?;
+            inner.store.write(|to| to.keep_brief(chat, &new(inner.store.brief(chat)?)))?;
         }
         Ok(())
     }

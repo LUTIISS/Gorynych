@@ -190,7 +190,7 @@ impl Core {
         let kept = Mark::of(&inner.store, member).and_then(|mark| {
             // A copy lies elsewhere, and what we know of the time of the first one says nothing about it.
             let changed = mark.changed.filter(|_| mark.file.as_ref() == Some(&file));
-            Mark { file: Some(file), changed, ..mark }.keep(&inner.store, member)
+            inner.store.write(|to| Mark { file: Some(file), changed, ..mark }.keep(to, member))
         });
         if let Err(problem) = kept {
             note!("it was not noted where a conversation lies: {problem:#}");
@@ -245,7 +245,7 @@ impl Core {
             && let Some(session) = session
             && let Ok(Some(mark)) = self.is_to_ask(&row, session)
         {
-            let _ = Mark { is_behind: true, ..mark }.keep(&self.lock().store, member);
+            let _ = self.lock().store.write(|to| Mark { is_behind: true, ..mark }.keep(to, member));
         }
     }
 

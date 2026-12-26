@@ -18,7 +18,7 @@ use crate::core::Core;
 use crate::model::{Mode, NewMember, Project, Push};
 use crate::provider::Provider;
 use crate::sessions::{self, Arrival, COPY_OF, Dialogue, Everything, Session, Story};
-use crate::store::{self, Store};
+use crate::store::{self, Store, Writing};
 use crate::{note, word};
 
 /// What nobody has touched for longer lies in the archive at once: it is found there, and pushes nothing away.
@@ -130,9 +130,9 @@ struct Brought {
     origin: String,
 }
 
-pub(crate) fn note(store: &Store, chat: &str, last: i64, origin: &str) -> Result<()> {
+pub(crate) fn note(to: &Writing, chat: &str, last: i64, origin: &str) -> Result<()> {
     let brought = Brought { last, origin: origin.to_owned() };
-    store.keep_own(&format!("{CHAT}{chat}"), &serde_json::to_vec(&brought)?)
+    to.keep_own(&format!("{CHAT}{chat}"), &serde_json::to_vec(&brought)?)
 }
 
 /// A core that has ended in the middle has added what it has added, and does not go on by itself.
@@ -234,28 +234,32 @@ impl Core {
             bail!(word!("Разговоры уже добавляются", "Conversations are being added already"));
         }
         let goes_on = before.filter(|before| before.stage == Stage::Stopped && before.wish == wish);
+        let is_another = goes_on.is_none();
         let begun = match goes_on {
             Some(before) => Bringing { stage: Stage::Looking, failed: 0, problem: None, seen: false, ..before },
-            None => {
-                // Only the last ones can be taken back.
-                forget_batch(&inner.store)?;
-                Bringing {
-                    id: Uuid::new_v4().to_string(),
-                    stage: Stage::Looking,
-                    wish: wish.clone(),
-                    total: 0,
-                    added: 0,
-                    archived: 0,
-                    failed: 0,
-                    problem: None,
-                    at: store::now(),
-                    seen: false,
-                }
-            }
+            None => Bringing {
+                id: Uuid::new_v4().to_string(),
+                stage: Stage::Looking,
+                wish: wish.clone(),
+                total: 0,
+                added: 0,
+                archived: 0,
+                failed: 0,
+                problem: None,
+                at: store::now(),
+                seen: false,
+            },
         };
-        inner.store.keep_own(LAST, &serde_json::to_vec(&begun)?)?;
+        inner.store.write(|to| {
+            if is_another {
+                // Only the last ones can be taken back.
+                forget_batch(to)?;
+            }
+            to.keep_own(LAST, &serde_json::to_vec(&begun)?)?;
+            to.tell(Push::Bringing { bringing: Some(begun.clone()) });
+            Ok(())
+        })?;
         inner.bringing = Some(begun.clone());
-        self.send(Push::Bringing { bringing: Some(begun.clone()) });
         drop(inner);
         self.enough.store(false, Ordering::Relaxed);
         let core = self.clone();
@@ -278,7 +282,7 @@ impl Core {
         let Some(mut bringing) = inner.bringing.clone() else { return };
         change(&mut bringing);
         if let Ok(kept) = serde_json::to_vec(&bringing) {
-            let _ = inner.store.keep_own(LAST, &kept);
+            let _ = inner.store.write(|to| to.keep_own(LAST, &kept));
         }
         inner.bringing = Some(bringing.clone());
         self.send(Push::Bringing { bringing: Some(bringing) });
@@ -427,7 +431,7 @@ impl Core {
             None => match is_recent.then(|| self.add_project(&story.folder)) {
                 Some(Ok(project)) => {
                     if is_batch {
-                        self.lock().store.keep_own(&format!("{PROJECT}{}", project.id), b"")?;
+                        self.lock().store.write(|to| to.keep_own(&format!("{PROJECT}{}", project.id), b""))?;
                     }
                     (project, false)
                 }
@@ -440,7 +444,7 @@ impl Core {
         // by then it may be closed, and it is the same conversation in both places.
         let memory = if is_used { format!("{COPY_OF}{}", session.id) } else { session.id.clone() };
         // Whoever adds everything wants all of it, however long.
-        let how = Arrival { archived, is_batch, most: usize::MAX };
+        let how = Arrival { key: None, archived, is_batch, most: usize::MAX };
         self.import(story, &project, account, &[member], vec![Some(memory)], &origin, &how)?;
         Ok(Came::Added { archived })
     }
@@ -448,7 +452,7 @@ impl Core {
     /// A folder that is no project of the person and does not become one, because its chat only lies in the archive.
     fn know_project(&self, folder: &str) -> Result<Project> {
         let name = Path::new(folder).file_name().map_or_else(|| folder.into(), |name| name.to_string_lossy());
-        self.lock().store.know_project(&Uuid::new_v4().to_string(), &name, folder)
+        self.lock().store.write(|to| to.know_project(&Uuid::new_v4().to_string(), &name, folder))
     }
 
     pub fn stop_bringing(&self) {
@@ -468,16 +472,16 @@ impl Core {
             bail!(word!("Сначала останови", "Stop it first"));
         }
         let mut told = Vec::new();
-        let done = inner.store.all_or_nothing(|| {
+        let done = inner.store.write(|to| {
             let mut done = TakenBack { gone: 0, kept: 0 };
             for (name, brought) in inner.store.owns(CHAT)? {
                 let chat = &name[CHAT.len()..];
                 let brought: Brought = serde_json::from_slice(&brought)?;
                 let is_there = inner.store.chat(chat)?.is_some_and(|chat| chat.deleted.is_none());
                 if is_there && inner.store.last_of(chat)? == brought.last {
-                    inner.store.throw_away(chat, true)?;
+                    to.throw_away(chat, true)?;
                     // Asked again, it comes again.
-                    inner.store.keep_own(&brought.origin, b"")?;
+                    to.keep_own(&brought.origin, b"")?;
                     told.push(chat.to_owned());
                     done.gone += 1;
                 } else {
@@ -487,11 +491,11 @@ impl Core {
             for (name, _) in inner.store.owns(PROJECT)? {
                 let project = &name[PROJECT.len()..];
                 if !inner.store.has_chats(project)? {
-                    inner.store.remove_project(project)?;
+                    to.remove_project(project)?;
                 }
             }
-            forget_batch(&inner.store)?;
-            inner.store.forget_own(LAST)?;
+            forget_batch(to)?;
+            to.forget_own(LAST)?;
             Ok(done)
         })?;
         inner.bringing = None;
@@ -550,9 +554,9 @@ fn tell(bringing: &mut Bringing, before: &Count, count: &Count) {
     }
 }
 
-fn forget_batch(store: &Store) -> Result<()> {
-    for (name, _) in store.owns(CHAT)?.into_iter().chain(store.owns(PROJECT)?) {
-        store.forget_own(&name)?;
+fn forget_batch(to: &Writing) -> Result<()> {
+    for (name, _) in to.owns(CHAT)?.into_iter().chain(to.owns(PROJECT)?) {
+        to.forget_own(&name)?;
     }
     Ok(())
 }
@@ -579,19 +583,19 @@ mod tests {
         assert_eq!(left_from_before(&store).unwrap(), None);
         let kept = json!({"id":"b","stage":"working","wish":{"month":true},"total":300,"added":1,"archived":0,"failed":1,
             "at":"2026-12-24T10:00:00Z"});
-        store.keep_own(LAST, kept.to_string().as_bytes()).unwrap();
-        store.add_project("p", "Проект", "/tmp/p").unwrap();
+        store.write(|to| to.keep_own(LAST, kept.to_string().as_bytes())).unwrap();
+        store.write(|to| to.add_project("p", "Проект", "/tmp/p")).unwrap();
         for (chat, archived) in [("one", false), ("two", true)] {
-            store.add_chat(chat, "p", "", None).unwrap();
-            store.change_chat(chat, None, Some(archived)).unwrap();
-            note(&store, chat, 0, chat).unwrap();
+            store.write(|to| to.add_chat(chat, "p", "", None)).unwrap();
+            store.write(|to| to.change_chat(chat, None, Some(archived))).unwrap();
+            store.write(|to| note(to, chat, 0, chat)).unwrap();
         }
         let left = left_from_before(&store).unwrap().unwrap();
         assert_eq!((left.stage, left.total, left.wish.month), (Stage::Stopped, 300, true));
         assert_eq!((left.added, left.archived), (2, 1), "what is really there counts");
         // One that has ended says what it has said then.
         let done = Bringing { stage: Stage::Done, ..left };
-        store.keep_own(LAST, &serde_json::to_vec(&done).unwrap()).unwrap();
+        store.write(|to| to.keep_own(LAST, &serde_json::to_vec(&done).unwrap())).unwrap();
         assert_eq!(left_from_before(&store).unwrap(), Some(done));
     }
 }

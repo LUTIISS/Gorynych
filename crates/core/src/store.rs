@@ -36,13 +36,22 @@ use patient::{PATIENCE, Patient};
 pub struct Store {
     db: Patient,
     /// What agents have said while there was no room on the disk, with the numbers that it will have.
-    owed: RefCell<Vec<ChatEvent>>,
+    owed: RefCell<Vec<Owed>>,
     /// Who has finished meanwhile.
     rested: RefCell<HashSet<String>>,
     /// What everybody hears as soon as all that belongs to it is in the file, and who they are.
     told: RefCell<Vec<Push>>,
     listeners: Option<Arc<Listeners>>,
 }
+
+#[derive(Clone)]
+struct Owed {
+    event: ChatEvent,
+    with: Option<With>,
+}
+
+/// What belongs to an event and is in the file together with it, like the place of a conversation at the end of an answer. It gets its number.
+pub(crate) type With = Arc<dyn Fn(&Writing, i64) -> Result<()> + Send + Sync>;
 
 /// The one door to whatever changes the file. Only `Store::write` opens it, so whoever changes two things says there whether they belong together: all of
 /// it is in the file afterwards, or nothing. It reads as the store does, and sees what was written with it a moment ago.
@@ -962,24 +971,22 @@ impl Store {
     }
 
     /// For good.
-    pub fn erase_chat(&mut self, id: &str) -> Result<()> {
-        let change = self.db.transaction()?;
+    pub fn erase_chat(&self, id: &str) -> Result<()> {
         // What was put aside goes with it.
-        change.execute("UPDATE event SET chat = ?1 WHERE chat IN (SELECT id FROM way WHERE chat = ?1)", [id])?;
-        change.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
-        change.execute("DELETE FROM turn WHERE seq IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
+        self.db.execute("UPDATE event SET chat = ?1 WHERE chat IN (SELECT id FROM way WHERE chat = ?1)", [id])?;
+        self.db.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
+        self.db.execute("DELETE FROM turn WHERE seq IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
         // What is noted under the names of its members: where their conversations lie on the disk is among it.
         for about in [&draft_of(""), &gone_on_of(""), crate::sessions::TERMINAL, crate::sessions::RETOLD] {
-            change
+            self.db
                 .execute("DELETE FROM own WHERE name IN (SELECT ?2 || id FROM member WHERE chat = ?1)", [id, about])?;
         }
         for table in ["event", "member", "repeat", "line", "way"] {
-            change.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
+            self.db.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
         }
-        change.execute("DELETE FROM digest WHERE project = ?", [id])?;
-        change.execute("DELETE FROM chat WHERE id = ?", [id])?;
-        change.commit()?;
-        self.owed.borrow_mut().retain(|event| event.chat_id != id);
+        self.db.execute("DELETE FROM digest WHERE project = ?", [id])?;
+        self.db.execute("DELETE FROM chat WHERE id = ?", [id])?;
+        self.owed.borrow_mut().retain(|owed| owed.event.chat_id != id);
         Ok(())
     }
 
@@ -1197,19 +1204,38 @@ impl Store {
     /// For what an agent has said and done, which nobody can say again. Without room on the disk it waits in memory with the
     /// number that it will have, everybody sees it already, and nothing else is written before it.
     pub fn keep_event(&self, chat: &str, member: Option<&str>, body: &Body) -> ChatEvent {
-        self.add_event(chat, member, body).unwrap_or_else(|problem| {
+        self.keep_events(chat, member, std::slice::from_ref(body), None).remove(0)
+    }
+
+    /// Several of them in their order, and what belongs to the last one. Either all of it is in the file, or all of it waits.
+    pub fn keep_events(&self, chat: &str, member: Option<&str>, bodies: &[Body], with: Option<With>) -> Vec<ChatEvent> {
+        let kept = self.write(|to| {
+            let events = bodies.iter().map(|body| to.add_event(chat, member, body)).collect::<Result<Vec<_>>>()?;
+            if let (Some(with), Some(last)) = (&with, events.last()) {
+                with(to, last.seq)?;
+            }
+            Ok(events)
+        });
+        kept.unwrap_or_else(|problem| {
             note!("an event waits to be stored: {problem:#}");
-            let (chat_id, member_id) = (chat.to_owned(), member.map(str::to_owned));
-            let event = ChatEvent { seq: self.next_seq(), chat_id, member_id, at: now(), body: body.clone() };
-            self.owed.borrow_mut().push(event.clone());
-            event
+            let waits = |body: &Body| {
+                let (chat_id, member_id) = (chat.to_owned(), member.map(str::to_owned));
+                let event = ChatEvent { seq: self.next_seq(), chat_id, member_id, at: now(), body: body.clone() };
+                self.owed.borrow_mut().push(Owed { event: event.clone(), with: None });
+                event
+            };
+            let events = bodies.iter().map(waits).collect();
+            if let Some(last) = self.owed.borrow_mut().last_mut() {
+                last.with = with;
+            }
+            events
         })
     }
 
     fn next_seq(&self) -> i64 {
         // Numbers of what was erased are not given out again.
         let given = self.one("SELECT seq FROM sqlite_sequence WHERE name = 'event'", [], |row| row.get(0));
-        self.owed.borrow().last().map_or(given.unwrap_or(0), |last| last.seq) + 1
+        self.owed.borrow().last().map_or(given.unwrap_or(0), |last| last.event.seq) + 1
     }
 
     /// Writes down what had to wait. An error says that there is still no room.
@@ -1218,9 +1244,15 @@ impl Store {
             return Ok(());
         }
         loop {
-            let Some(event) = self.owed.borrow().first().cloned() else { break };
+            let Some(Owed { event, with }) = self.owed.borrow().first().cloned() else { break };
             let ChatEvent { seq, chat_id, member_id, at, body } = &event;
-            self.write_event(Some(*seq), chat_id, member_id.as_deref(), at, body)?;
+            let alone = || self.write_event(Some(*seq), chat_id, member_id.as_deref(), at, body);
+            let both = self.whole(|| {
+                alone()?;
+                with.as_ref().map_or(Ok(()), |with| with(&Writing(self), *seq))
+            });
+            // Whatever is wrong with what belongs to it does not keep the words out for ever.
+            both.or_else(|_| alone().map(drop))?;
             self.owed.borrow_mut().remove(0);
         }
         let rested: Vec<String> = self.rested.borrow().iter().cloned().collect();
@@ -1262,7 +1294,7 @@ impl Store {
 
     /// Those that wait to be written down come after all others.
     fn with_owed(&self, mut found: Vec<ChatEvent>, belongs: impl Fn(&ChatEvent) -> bool) -> Vec<ChatEvent> {
-        found.extend(self.owed.borrow().iter().filter(|event| belongs(event)).cloned());
+        found.extend(self.owed.borrow().iter().map(|owed| &owed.event).filter(|event| belongs(event)).cloned());
         found
     }
 
@@ -1366,12 +1398,12 @@ impl Store {
     }
 
     /// What waits here for the file or for its listeners.
-    fn in_memory(&self) -> (Vec<ChatEvent>, HashSet<String>, usize) {
+    fn in_memory(&self) -> (Vec<Owed>, HashSet<String>, usize) {
         (self.owed.borrow().clone(), self.rested.borrow().clone(), self.told.borrow().len())
     }
 
     /// What was written goes back. What had waited for room and was written on the way has to wait again, and nobody hears of the rest.
-    fn is_again(&self, (owed, rested, told): (Vec<ChatEvent>, HashSet<String>, usize)) {
+    fn is_again(&self, (owed, rested, told): (Vec<Owed>, HashSet<String>, usize)) {
         (*self.owed.borrow_mut(), *self.rested.borrow_mut()) = (owed, rested);
         self.told.borrow_mut().truncate(told);
     }
@@ -1448,7 +1480,7 @@ impl Store {
 
     pub fn last_seq(&self) -> Result<i64> {
         let last = self.one("SELECT coalesce(max(seq), 0) FROM event", [], |row| row.get(0))?;
-        Ok(self.owed.borrow().last().map_or(last, |owed| owed.seq))
+        Ok(self.owed.borrow().last().map_or(last, |owed| owed.event.seq))
     }
 
     /// `None`: there are more of them than `most`, or they have more `bytes` than anybody wants to read one after another.
@@ -2349,6 +2381,44 @@ mod tests {
         assert!(moved.is_err());
         let there: Vec<Body> = store.page("c", i64::MAX, 9).unwrap().into_iter().map(|event| event.body).collect();
         assert_eq!(there, [Body::Answer { text: "Готово".into() }], "nobody can make the agent say it again");
+    }
+
+    /// With the end alone in the file an answer that is over would go on by itself after a sudden end of the app.
+    #[test]
+    fn the_end_of_an_answer_is_in_the_file_together_with_all_that_belongs_to_it_or_it_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gorynych.db");
+        let store = Store::open(&path).unwrap();
+        with_a_chat(&store);
+        let begun = store.write(|to| {
+            to.add_member("m", "c", &AccountRef::own(crate::provider::Provider::Claude), None, Mode::Ask, 0)?;
+            to.begin("m", 0, None)
+        });
+        begun.unwrap();
+        let after_a_sudden_end = || -> (i64, bool) {
+            let file = Connection::open(&path).unwrap();
+            let ends = file.query_row("SELECT count(*) FROM event WHERE kind = 'turn'", [], |row| row.get(0)).unwrap();
+            (ends, file.query_row("SELECT busy FROM member", [], |row| row.get(0)).unwrap())
+        };
+        let full = "CREATE TRIGGER full BEFORE UPDATE OF busy ON member BEGIN SELECT RAISE(ABORT, 'no room'); END;";
+        store.db.execute_batch(full).unwrap();
+        let end = [Body::Turn { status: TurnStatus::Done, problem: None }];
+        let place =
+            |to: &Writing| to.member("m").unwrap().map(|member| MemberRow { session: Some("s".into()), ..member });
+        let with: With = Arc::new(move |to, end| {
+            to.set_busy("m", false)?;
+            place(to).map_or(Ok(()), |member| to.keep_place(&member, end, Some("place")))
+        });
+        store.keep_events("c", Some("m"), &end, Some(with));
+        store.rest("m");
+        assert_eq!(after_a_sudden_end(), (0, true), "half of it is there");
+        assert_eq!((store.owes(), store.member("m").unwrap().unwrap().busy), (1, false), "here it is over");
+        store.db.execute_batch("DROP TRIGGER full").unwrap();
+        store.write_owed().unwrap();
+        assert_eq!((after_a_sudden_end(), store.owes()), ((1, false), 0));
+        let kept: (i64, String) =
+            store.one("SELECT seq, place FROM turn", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        assert_eq!(kept, (store.last_seq().unwrap(), "place".into()), "what belongs to it has waited with it");
     }
 
     #[test]
