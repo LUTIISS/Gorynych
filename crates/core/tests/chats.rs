@@ -1046,8 +1046,11 @@ async fn what_has_ended_or_was_asked_is_marked_until_somebody_looks() {
         _ => None,
     });
     assert_eq!(heard.await, Some(TurnStatus::Done), "every open page hears that it was read");
-    desk.say(&chat, "ошибка");
+    // Slowly, or the answer may be there before anybody has looked.
+    desk.say(&chat, "медленно 20");
     assert!(!now(&desk).0, "whoever writes has read");
+    desk.turns(&[&id]).await;
+    desk.say(&chat, "ошибка");
     desk.turns(&[&id]).await;
     desk.restart();
     assert_eq!(now(&desk), (true, Some(TurnStatus::Failed)));
