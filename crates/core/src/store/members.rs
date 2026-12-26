@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 use rusqlite::{OptionalExtension as _, Row, params};
 
-use super::{EVENT, Store, Writing, event, text_of};
+use super::{EVENT, Store, TOLD, Writing, event, text_of};
 use crate::accounts::AccountRef;
 use crate::model::{Body, ChatEvent, Mode, TurnStatus};
 
@@ -164,9 +164,7 @@ impl Store {
 
     /// Messages that a member has not been given yet, oldest first.
     pub fn queue(&self, member: &MemberRow) -> Result<Vec<ChatEvent>> {
-        let sql = format!(
-            "{EVENT} WHERE chat = ? AND kind IN ('user', 'relay') AND seq > ? AND instr(body, ?) > 0 ORDER BY seq"
-        );
+        let sql = format!("{EVENT} WHERE chat = ? AND kind IN {TOLD} AND seq > ? AND instr(body, ?) > 0 ORDER BY seq");
         let found = self.all(&sql, params![member.chat, member.seen, member.id], event)?;
         if found.is_empty() {
             return Ok(found);
@@ -185,7 +183,7 @@ impl Store {
     /// The message that a member was given last.
     pub fn last_given(&self, member: &MemberRow) -> Result<Option<ChatEvent>> {
         let sql = format!(
-            "{EVENT} WHERE chat = ? AND kind IN ('user', 'relay') AND seq <= ?
+            "{EVENT} WHERE chat = ? AND kind IN {TOLD} AND seq <= ?
             AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?) ORDER BY seq DESC LIMIT 1"
         );
         Ok(self.one(&sql, params![member.chat, member.seen, member.id], event).optional()?)
@@ -193,9 +191,11 @@ impl Store {
 
     /// Which message it was given before this one. Up to there its conversation has heard everything for certain.
     pub fn given_before(&self, member: &MemberRow, seq: i64) -> Result<i64> {
-        let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ? AND kind IN ('user', 'relay') AND seq < ?
-            AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?)";
-        Ok(self.one(sql, params![member.chat, seq, member.id], |row| row.get(0))?)
+        let sql = format!(
+            "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ? AND kind IN {TOLD} AND seq < ?
+            AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?)"
+        );
+        Ok(self.one(&sql, params![member.chat, seq, member.id], |row| row.get(0))?)
     }
 
     /// What a member has made of a message: whether it has said or done anything, and how its last answer ended.

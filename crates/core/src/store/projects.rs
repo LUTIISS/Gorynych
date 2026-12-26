@@ -4,7 +4,7 @@ use anyhow::Result;
 use rusqlite::OptionalExtension as _;
 
 use super::chats::{CHAT, ChatRow, chat};
-use super::{Store, Writing, now};
+use super::{NEWS, Store, Writing, now};
 use crate::digest::Digest;
 use crate::model::Project;
 
@@ -103,9 +103,11 @@ impl Store {
 
     /// The last event in any chat of a project that says something.
     pub fn last_word(&self, project: &str) -> Result<i64> {
-        let sql = "SELECT coalesce(max(e.seq), 0) FROM chat c JOIN event e ON e.chat = c.id
-            WHERE c.project = ? AND c.deleted IS NULL AND e.kind IN ('user', 'answer', 'turn')";
-        Ok(self.one(sql, [project], |row| row.get(0))?)
+        let sql = format!(
+            "SELECT coalesce(max(e.seq), 0) FROM chat c JOIN event e ON e.chat = c.id
+            WHERE c.project = ? AND c.deleted IS NULL AND e.kind IN {NEWS}"
+        );
+        Ok(self.one(&sql, [project], |row| row.get(0))?)
     }
 
     /// Chats of a project in which something was said since then, the latest first.

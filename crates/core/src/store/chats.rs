@@ -6,7 +6,7 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension as _, Row, params};
 
 use super::own::{draft_of, gone_on_of};
-use super::{EVENT, Store, Writing, event, now};
+use super::{EVENT, SAID, Store, Writing, event, now};
 use crate::brief::Brief;
 use crate::model::{Body, Branch, ChatEvent, Check, Yours};
 
@@ -245,7 +245,7 @@ impl Store {
             Some(_) => "WHERE e.chat = ?1",
             None => "JOIN chat c ON c.id = e.chat WHERE c.deleted IS NULL AND ?1 IS NULL",
         };
-        let said = "AND e.kind IN ('user', 'answer')";
+        let said = format!("AND e.kind IN {SAID}");
         if long.is_empty() {
             let sql = format!("{columns} event e {here} {said} ORDER BY e.seq DESC LIMIT ?2");
             return self.all(&sql, params![chat, most as i64], found);

@@ -209,6 +209,14 @@ fn fold(text: &str) -> String {
 const INDEX: &str = "INSERT INTO words(rowid, text, chat) VALUES(?, ?, ?)";
 const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
 
+// Kinds of events that stand together in several questions. The compiler does not see that a new one is missing here: a test asks for it.
+/// Words that can be looked for, as `words_of` has them.
+const SAID: &str = "('user', 'answer')";
+/// What members are told to do.
+const TOLD: &str = "('user', 'relay')";
+/// With these there is something new for the overview of a project.
+const NEWS: &str = "('user', 'answer', 'turn')";
+
 fn note_what_is_slow(said: TraceEvent) {
     if let TraceEvent::Profile(statement, took) = said {
         log::stored(took, &statement.sql());
@@ -277,7 +285,7 @@ impl Store {
         }
         if from < 2 {
             change.execute_batch(SECOND)?;
-            let mut said = change.prepare(&format!("{EVENT} WHERE kind IN ('user', 'answer')"))?;
+            let mut said = change.prepare(&format!("{EVENT} WHERE kind IN {SAID}"))?;
             let mut index = change.prepare(INDEX)?;
             for event in said.query_map([], event)? {
                 let event = event?;
@@ -506,6 +514,41 @@ mod tests {
     use super::*;
     use crate::accounts::AccountRef;
     use crate::model::{Mode, TurnStatus};
+
+    /// Whoever brings a new kind of event says here what it counts for, and goes through the third point of docs/how-to/event.md.
+    #[test]
+    fn for_every_kind_of_event_it_is_said_what_it_counts_for() {
+        let known = [
+            (r#"{"kind":"user","text":"x","to":[]}"#, "said told news"),
+            (r#"{"kind":"relay","what":"check","text":"x","to":[],"of":[],"round":1,"rounds":2}"#, "told"),
+            (r#"{"kind":"answer","text":"x"}"#, "said news"),
+            (r#"{"kind":"tool","id":"t","name":"Bash","title":"ls","failed":false}"#, ""),
+            (r#"{"kind":"ask","id":"a","tool":"Bash","title":"ls","detail":""}"#, ""),
+            (r#"{"kind":"ask_done","id":"a","allowed":true}"#, ""),
+            (r#"{"kind":"refused","id":"r","tool":"Bash","title":"ls","beyond":[]}"#, ""),
+            (r#"{"kind":"read","of":1}"#, ""),
+            (r#"{"kind":"turn","status":"done"}"#, "news"),
+            (r#"{"kind":"note","text":"x"}"#, ""),
+            (
+                r#"{"kind":"moved","from":{"projectId":"p","name":"","folder":""},"to":{"projectId":"q","name":"","folder":""}}"#,
+                "",
+            ),
+            (r#"{"kind":"returned","files":[]}"#, ""),
+        ];
+        // serde names all of them when it is given one that it does not know.
+        let all = serde_json::from_str::<Body>(r#"{"kind":"-"}"#).unwrap_err().to_string();
+        let is_known = |name: &str| known.iter().any(|(body, _)| body.contains(&format!(r#"{{"kind":"{name}""#)));
+        let new: Vec<&str> = all.split('`').skip(3).step_by(2).filter(|name| !is_known(name)).collect();
+        assert!(new.is_empty() && all.contains("`returned`"), "what does it count for: {new:?} of {all}");
+        for (body, counts) in known {
+            let name = body.split('"').nth(3).unwrap();
+            let lists = [("said", SAID), ("told", TOLD), ("news", NEWS)];
+            let lists = lists.into_iter().filter(|(_, kinds)| kinds.contains(&format!("'{name}'")));
+            assert_eq!(lists.map(|(list, _)| list).collect::<Vec<_>>().join(" "), counts, "{name}");
+            let is_found = words_of(&serde_json::from_str(body).unwrap()).is_some();
+            assert_eq!(is_found, counts.starts_with("said"), "{name} is found at once, and after a copy as well");
+        }
+    }
 
     fn with_a_chat(store: &Store) {
         let made = store.write(|to| {

@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use super::{INDEX, Knows, Store, Writing, fold, words_of};
+use super::{INDEX, Knows, NEWS, SAID, Store, Writing, fold, words_of};
 use crate::bounds::{self, Place};
 use crate::brief::Brief;
 use crate::digest::Lists as _;
@@ -263,9 +263,11 @@ impl Writing<'_> {
             })?;
         for (project, was, body) in came {
             let Ok(mut overview) = serde_json::from_str::<Value>(&body) else { continue };
-            let sql = "SELECT count(*) FROM copy.chat c JOIN copy.event e ON e.chat = c.id
-                WHERE c.project = ? AND c.deleted IS NULL AND e.kind IN ('user', 'answer', 'turn') AND e.seq > ?";
-            let news: i64 = self.db.query_row(sql, params![was, overview["seq"].as_i64()], |row| row.get(0))?;
+            let sql = format!(
+                "SELECT count(*) FROM copy.chat c JOIN copy.event e ON e.chat = c.id
+                WHERE c.project = ? AND c.deleted IS NULL AND e.kind IN {NEWS} AND e.seq > ?"
+            );
+            let news: i64 = self.db.query_row(&sql, params![was, overview["seq"].as_i64()], |row| row.get(0))?;
             overview["seq"] = if news == 0 { self.last_word(&project)? } else { 0 }.into();
             let sql = "UPDATE main.digest SET body = ? WHERE project = ? AND body = ?";
             self.db.execute(sql, params![overview.to_string(), project, body])?;
@@ -391,7 +393,7 @@ impl Writing<'_> {
                     self.keep_repeat(&Repeat { on: false, next: None, ..repeat })?;
                 }
             }
-            let sql = format!("SELECT seq, body FROM main.event WHERE {OF_CHAT} AND kind IN ('user', 'answer')");
+            let sql = format!("SELECT seq, body FROM main.event WHERE {OF_CHAT} AND kind IN {SAID}");
             for (seq, body) in self.all(&sql, [id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))? {
                 if let Ok(body) = serde_json::from_str::<Body>(&body)
                     && let Some(text) = words_of(&body)

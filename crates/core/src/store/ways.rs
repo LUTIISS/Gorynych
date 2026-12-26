@@ -6,7 +6,7 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension as _, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::{INDEX, MemberRow, Store, Writing, fold, words_of};
+use super::{INDEX, MemberRow, Store, TOLD, Writing, fold, words_of};
 use crate::model::{Body, Branch, ChatEvent, TurnStatus};
 
 /// What the conversation of a member with its program knows of a chat.
@@ -111,11 +111,13 @@ impl Store {
 
     /// A chat, or a way of it, without the words.
     pub fn lightly(&self, line: &str) -> Result<Vec<Light>> {
-        let sql = "SELECT seq, member, kind, CASE WHEN kind IN ('user', 'relay') THEN json_extract(body, '$.to') END,
+        let sql = format!(
+            "SELECT seq, member, kind, CASE WHEN kind IN {TOLD} THEN json_extract(body, '$.to') END,
             CASE WHEN kind = 'read' THEN json_extract(body, '$.of') END, CASE WHEN kind = 'read' THEN json_extract(body, '$.during') END,
             at, CASE WHEN kind = 'turn' THEN json_extract(body, '$.status') = 'stopped' ELSE 0 END
-            FROM event WHERE chat = ? ORDER BY seq";
-        self.all(sql, [line], |row| {
+            FROM event WHERE chat = ? ORDER BY seq"
+        );
+        self.all(&sql, [line], |row| {
             let to: Option<String> = row.get(3)?;
             let to = to.and_then(|to| serde_json::from_str(&to).ok()).unwrap_or_default();
             let (seq, member, kind) = (row.get(0)?, row.get(1)?, row.get(2)?);
