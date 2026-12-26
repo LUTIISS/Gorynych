@@ -371,7 +371,7 @@ async fn create_chat(
         None => None,
     };
     let CreateChat { key, project_id, members, text, files, bounds, begun, .. } = new;
-    let with = Beginning { folder: folder.as_deref(), text: text.as_deref(), files: &files, bounds };
+    let with = Beginning { key: &key, folder: folder.as_deref(), text: text.as_deref(), files: &files, bounds };
     let make = || core.begin_chat(&project_id, &members, &with);
     let made = core.once(&key, make)?;
     core.has_come_of_begun(begun.as_deref(), &key);

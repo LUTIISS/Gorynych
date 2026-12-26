@@ -56,7 +56,8 @@ sequenceDiagram
 
 1. **The field** (`web/src/thread/composer.tsx`) calls `sendMessage` (`web/src/state/send.ts`). The message stands on the page at once, in
    `outbox`, under a random `key`. `deliver` waits for its files and for a mode that was chosen a moment ago, and tries again when the Mac cannot
-   be reached. The same key twice does the thing once (`Core::once`), so a lost answer costs nothing.
+   be reached. The same key twice does the thing once (`Core::once`), so a lost answer costs nothing. What was done and its key
+   are written in one step, so this holds also when the power goes in the middle.
 2. **The guard** (`apps/server/src/guard.rs`) looks whether the request comes from our page (`from_our_page`) and from a device that is
    connected (`connected`). Then `say` in `apps/server/src/api.rs` calls `Core::say_once`.
 3. **The core** (`Core::say_as` in `core.rs`) first takes in what was said in a terminal meanwhile (`catch_up`). Then, under the lock: whoever

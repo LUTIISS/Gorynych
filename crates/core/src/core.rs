@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use sha2::{Digest as _, Sha256};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
@@ -320,6 +321,8 @@ struct Around {
 /// What a chat begins with, beside those who are in it.
 #[derive(Default)]
 pub struct Beginning<'a> {
+    /// Under which the page has asked for it (`Core::once`), or none.
+    pub key: &'a str,
     /// A working copy of the project, already looked at by `is_tree`.
     pub folder: Option<&'a str>,
     /// The first message.
@@ -957,7 +960,7 @@ impl Core {
     }
 
     pub fn begin_chat(self: &Arc<Self>, project: &str, members: &[NewMember], with: &Beginning) -> Result<Chat> {
-        let Beginning { folder, text, files, .. } = *with;
+        let Beginning { key, folder, text, files, .. } = *with;
         let bounds = with.bounds.checked()?;
         if members.is_empty() {
             bail!(word!("Выбери хотя бы одну подписку", "Choose at least one subscription"));
@@ -965,28 +968,43 @@ impl Core {
         // Before anything is made: a refused text must not leave an empty chat behind.
         text.map_or(Ok(()), fits)?;
         self.look_at_files(files)?;
-        let id = Uuid::new_v4().to_string();
-        {
+        let id = id_for(key);
+        let text = text.unwrap_or_default().trim();
+        let (chat, is_said) = {
             let inner = self.lock();
             inner.store.project_path(project)?.context(word!("Такого проекта нет", "There is no such project"))?;
             for new in members {
                 self.account(&new.account_id)?;
             }
-            inner.store.add_chat(&id, project, new_chat(), folder)?;
-            for new in members {
-                inner.add_member(&id, new, 0)?;
-            }
+            // The chat, those who are in it, its first message and the key under which the page has asked for it: with only a part of them
+            // written when the power goes, the page would ask once more and get a second chat, and both would be answered.
+            let (chat, event) = inner.store.all_or_nothing(|| {
+                inner.store.add_chat(&id, project, new_chat(), folder)?;
+                let to = members.iter().map(|new| inner.add_member(&id, new, 0)).collect::<Result<Vec<_>>>()?;
+                if bounds != Bounds::default() {
+                    inner.write_bounds(Place::Chat(&id), &bounds)?;
+                }
+                let first = NewMessage { text: text.into(), files: files.into(), to, ..NewMessage::default() };
+                let is_said = !text.is_empty() || !files.is_empty();
+                let event = if is_said { self.say_in(&inner, &id, &first, &How::Typed)?.1 } else { None };
+                let chat = inner.chat(&id)?;
+                inner.remember_with(key, &chat)?;
+                Ok((chat, event))
+            })?;
             if bounds != Bounds::default() {
-                inner.keep_bounds(self, Place::Chat(&id), &bounds)?;
+                inner.tell_bounds(self)?;
             }
-            self.send(Push::Chat { chat: inner.chat(&id)? });
+            self.send(Push::Chat { chat: chat.clone() });
+            let is_said = event.is_some();
+            if let Some(event) = event {
+                self.send(Push::Event { event });
+            }
+            (chat, is_said)
+        };
+        if is_said {
+            chat.members.iter().for_each(|member| self.order(&member.id, Order::Wake));
         }
-        let text = text.unwrap_or_default().trim();
-        if !text.is_empty() || !files.is_empty() {
-            let everyone: Vec<String> = self.lock().chat(&id)?.members.into_iter().map(|member| member.id).collect();
-            self.say_with(&id, text, files, &everyone)?;
-        }
-        self.lock().chat(&id)
+        Ok(chat)
     }
 
     pub fn change_chat(self: &Arc<Self>, id: &str, change: &ChatChange) -> Result<Chat> {
@@ -1216,56 +1234,28 @@ impl Core {
     }
 
     pub(crate) fn say_as(self: &Arc<Self>, chat: &str, message: &NewMessage, how: How) -> Result<Said> {
-        let NewMessage { key, text, files, to, offered, .. } = message;
-        let text = text.trim();
-        if text.is_empty() && files.is_empty() {
+        let NewMessage { key, text, files, to, .. } = message;
+        if text.trim().is_empty() && files.is_empty() {
             bail!(word!("Пустое сообщение", "The message is empty"));
         }
-        fits(text)?;
+        fits(text.trim())?;
         // What was said in a terminal meanwhile stands before the message, and not behind it.
         self.catch_up(chat);
         let said = {
             let mut inner = self.lock();
-            let known = inner.chat(chat)?;
-            if known.deleted_at.is_some() {
-                bail!(word!(
-                    "Чат в корзине. Верни его, чтобы продолжить",
-                    "The chat is in the trash. Restore it to go on"
-                ));
+            let (said, event) = inner.store.all_or_nothing(|| {
+                let (said, event) = self.say_in(&inner, chat, message, &how)?;
+                if matches!(how, How::Typed) {
+                    inner.remember_with(key, &said)?;
+                }
+                Ok((said, event))
+            })?;
+            if let (How::Allowed(acts), Some(event)) = (&how, &event) {
+                inner.allow_once(&message.to, event.seq, acts);
             }
-            let to = inner.whom(chat, to)?;
-            // With files it is a message of its own.
-            let offered = *offered && files.is_empty();
-            let files = self.give_files(files, chat)?;
-            if NEW_CHAT.contains(&known.title.as_str()) {
-                let about = files.first().filter(|_| text.is_empty()).map_or(text, |file| &file.name);
-                inner.store.change_chat(chat, Some(&title_of(about)), None)?;
-            }
-            let repeat = if let How::ByTheClock(repeat) = how { Some(repeat) } else { None };
-            let is_beside = matches!(how, How::Beside | How::Allowed(_));
-            let has_to_wait = !is_beside && inner.has_to_wait(chat, &to, repeat.is_some())?;
-            let body = Body::User { text: text.to_owned(), to, files, repeated: repeat.is_some(), offered };
-            // By the clock nobody has read anything. Whoever writes has.
-            let has_read = repeat.is_none();
-            let said = if has_to_wait {
-                if has_read {
-                    // Up to here, and not what comes later.
-                    inner.store.look(chat, inner.store.last_of(chat)?)?;
-                }
-                Said::Waits(self.wait_in_line(&inner, chat, &body, key, repeat)?)
-            } else {
-                let event = inner.store.add_event(chat, None, &body)?;
-                let seq = event.seq;
-                // It is said. Whatever goes wrong from here on is no reason to keep it from everybody and to let the page send it again.
-                if has_read && let Err(problem) = inner.store.look(chat, seq) {
-                    note!("it was not noted that a chat was read: {problem:#}");
-                }
-                if let How::Allowed(acts) = how {
-                    inner.allow_once(&message.to, seq, &acts);
-                }
+            if let Some(event) = event {
                 self.send(Push::Event { event });
-                Said::Seq(seq)
-            };
+            }
             if let Ok(chat) = inner.chat(chat) {
                 self.send(Push::Chat { chat });
             }
@@ -1275,6 +1265,43 @@ impl Core {
             to.iter().for_each(|id| self.order(id, Order::Wake));
         }
         Ok(said)
+    }
+
+    /// Writes down what is said, for whoever has the lock. Nobody is told before all that belongs to it is there.
+    fn say_in(&self, inner: &Inner, chat: &str, message: &NewMessage, how: &How) -> Result<(Said, Option<ChatEvent>)> {
+        let NewMessage { key, text, files, to, offered, .. } = message;
+        let text = text.trim();
+        let known = inner.chat(chat)?;
+        if known.deleted_at.is_some() {
+            bail!(word!("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
+        }
+        let to = inner.whom(chat, to)?;
+        // With files it is a message of its own.
+        let offered = *offered && files.is_empty();
+        let files = self.give_files(files, chat)?;
+        if NEW_CHAT.contains(&known.title.as_str()) {
+            let about = files.first().filter(|_| text.is_empty()).map_or(text, |file| &file.name);
+            inner.store.change_chat(chat, Some(&title_of(about)), None)?;
+        }
+        let repeat = if let How::ByTheClock(repeat) = how { Some(*repeat) } else { None };
+        let is_beside = matches!(how, How::Beside | How::Allowed(_));
+        let has_to_wait = !is_beside && inner.has_to_wait(chat, &to, repeat.is_some())?;
+        let body = Body::User { text: text.to_owned(), to, files, repeated: repeat.is_some(), offered };
+        // By the clock nobody has read anything. Whoever writes has.
+        let has_read = repeat.is_none();
+        if has_to_wait {
+            if has_read {
+                // Up to here, and not what comes later.
+                inner.store.look(chat, inner.store.last_of(chat)?)?;
+            }
+            return Ok((Said::Waits(self.wait_in_line(inner, chat, &body, key, repeat)?), None));
+        }
+        let event = inner.store.add_event(chat, None, &body)?;
+        // It is said. Whatever goes wrong from here on is no reason to keep it from everybody and to let the page send it again.
+        if has_read && let Err(problem) = inner.store.look(chat, event.seq) {
+            note!("it was not noted that a chat was read: {problem:#}");
+        }
+        Ok((Said::Seq(event.seq), Some(event)))
     }
 
     /// Where there is nobody to choose from, like in a notice: to those the person has spoken to last.
@@ -2150,6 +2177,18 @@ fn said_in(event: ChatEvent, words: &[String]) -> Option<Hit> {
     Some(Hit { chat_id, seq: Some(seq), member_id, at, text, marks })
 }
 
+/// The same key gives the same chat. When the power has gone in the middle its files say already that they belong to it, and would be refused in
+/// any other one.
+fn id_for(key: &str) -> String {
+    let random = if key.is_empty() { Uuid::new_v4().into_bytes() } else { sum_of(key) };
+    uuid::Builder::from_random_bytes(random).into_uuid().to_string()
+}
+
+fn sum_of(key: &str) -> [u8; 16] {
+    let sum: [u8; 32] = Sha256::digest(key.as_bytes()).into();
+    std::array::from_fn(|at| sum[at])
+}
+
 /// The first line of the first message, up to a whole word.
 pub(crate) fn title_of(text: &str) -> String {
     const LONGEST: usize = 60;
@@ -2198,6 +2237,11 @@ impl Inner {
         self.known.insert(account, shown.clone());
         core.send(Push::Account { account: shown.clone() });
         shown
+    }
+
+    /// What has come of a request, in the same step as that itself. A page that has heard no answer asks once more (`Core::once`).
+    fn remember_with(&self, key: &str, done: &impl serde::Serialize) -> Result<()> {
+        if key.is_empty() { Ok(()) } else { self.store.remember(key, &serde_json::to_string(done)?) }
     }
 
     /// What everybody does who does something.

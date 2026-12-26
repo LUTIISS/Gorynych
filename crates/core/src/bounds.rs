@@ -500,12 +500,17 @@ impl Inner {
 
     /// Nothing in them takes them away.
     pub(crate) fn keep_bounds(&self, core: &Core, place: Place, bounds: &Bounds) -> Result<()> {
-        if *bounds == Bounds::default() {
-            self.store.forget_own(&place.name())?;
-        } else {
-            self.store.keep_own(&place.name(), &serde_json::to_vec(bounds)?)?;
-        }
+        self.write_bounds(place, bounds)?;
         self.tell_bounds(core)
+    }
+
+    /// For whoever tells of them a moment later, when everything else is written too.
+    pub(crate) fn write_bounds(&self, place: Place, bounds: &Bounds) -> Result<()> {
+        if *bounds == Bounds::default() {
+            self.store.forget_own(&place.name())
+        } else {
+            self.store.keep_own(&place.name(), &serde_json::to_vec(bounds)?)
+        }
     }
 
     pub(crate) fn tell_bounds(&self, core: &Core) -> Result<()> {
