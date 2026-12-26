@@ -620,10 +620,14 @@ impl Core {
     /// The person says something at another place than the end of the chat: `instead` of an earlier message, which is changed by
     /// it or sent once more as it was, or in a version that was put aside. It waits in no line. Once per key, like any other.
     pub async fn say_there(self: &Arc<Self>, chat: &str, message: &NewMessage) -> Result<Said> {
-        let act = async { Ok(Said::Seq(self.say_at(chat, message).await?)) };
-        let said = serde_json::from_str(&self.once_done(&message.key, act).await?)?;
-        self.has_come_of_begun(message.begun.as_deref(), &message.key);
-        Ok(said)
+        let (core, chat, message) = (self.clone(), chat.to_owned(), message.clone());
+        crate::once::to_the_end(async move {
+            let act = async { Ok(Said::Seq(core.say_at(&chat, &message).await?)) };
+            let said = serde_json::from_str(&core.once_done(&message.key, act).await?)?;
+            core.has_come_of_begun(message.begun.as_deref(), &message.key);
+            Ok(said)
+        })
+        .await
     }
 
     async fn say_at(self: &Arc<Self>, chat: &str, message: &NewMessage) -> Result<i64> {

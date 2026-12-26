@@ -648,3 +648,32 @@ async fn a_branch_tells_that_files_went_back_and_cannot_undo_it() {
     let point = Point { seq: Some(seq), ..Point::default() };
     assert_eq!(here.desk.core.files_before(&branch.id, point).await.unwrap().no, Some(No::Never));
 }
+
+/// A phone in a train: the line breaks, and with it goes whoever has asked.
+#[test(flavor = "multi_thread")]
+async fn a_request_that_breaks_off_in_the_middle_leaves_nothing_half_done() {
+    let mut here = Here::new(&["claude/own"]).await;
+    let names: Vec<String> = (10..22).map(|n| format!("page-{n}.txt")).collect();
+    names.iter().for_each(|name| here.write(name, "before"));
+    let first = here.ask(&format!("пиши: {} after", names[0])).await;
+    for name in &names[1..] {
+        here.ask(&format!("пиши: {name} after")).await;
+    }
+    let all = wish(&here.list(first).await);
+    let back = || names.iter().filter(|name| here.read(name) == "before").count();
+    tokio::select! {
+        biased;
+        () = async { while back() == 0 { tokio::time::sleep(Duration::from_micros(200)).await } } => {}
+        said = here.say_there(Some(first), None, "который раз", Some(all)) => panic!("it was too quick: {said:?}"),
+    }
+    let there =
+        |here: &Here| here.events().iter().any(|body| matches!(body, Body::User { text, .. } if text == "который раз"));
+    // As long as anybody has patience for anything else here.
+    for _ in 0..750 {
+        if back() == names.len() && there(&here) {
+            return here.answers().await;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{} of {} files are back, and the message is there: {}", back(), names.len(), there(&here));
+}
