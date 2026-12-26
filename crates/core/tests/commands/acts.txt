@@ -369,13 +369,22 @@ nohup git push origin fix-login > push.log 2>&1 &
 push
 git push backup fix-login
 ===
-push
+push publish
 git push git@github.com:someone/else.git HEAD:fix-login
+===
+push publish
+git push https://example.com/me/site.git fix-login
+===
+push
+git push ../backup.git fix-login
+===
+push
+git push /Volumes/Backup/site.git fix-login
 ===
 push_main
 git push backup main
 ===
-push_main
+push_main publish
 git push git@github.com:someone/else.git HEAD:main
 ===
 push_main

@@ -70,6 +70,8 @@ const HELD_EVENTS: usize = 200;
 const HELD_CHATS: usize = 30;
 /// So much of one chat at most, as it is sent.
 const HELD_BYTES: usize = 4 * 1024 * 1024;
+/// So much of what waits in the lines of all its chats, and so much of what is being written there at the moment. Nobody has a tenth of it.
+const HELD_WORDS: usize = 16 * 1024 * 1024;
 /// A single piece of news that is longer is none: the longest message of a person has a tenth of that.
 const LARGEST_NEWS: usize = 2 * 1024 * 1024;
 /// A page is told again about everything when it has fallen behind by so many news.
@@ -206,6 +208,11 @@ impl Default for Others {
     }
 }
 
+/// Everything else in a chat is cut to a size when it comes (marks.rs). A message that waits is there to be read and changed as a whole.
+fn words_in_line(chat: &Chat) -> usize {
+    chat.line.iter().map(|waiting| waiting.text.len()).sum()
+}
+
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -238,6 +245,8 @@ impl Picture {
             Told::Projects { projects } => self.projects.clone_from(projects),
             Told::Roles { roles } => self.roles.clone_from(roles),
             Told::Chat { chat } => {
+                let others = self.chats.iter().filter(|known| known.id != chat.id);
+                let in_line: usize = others.chain([&**chat]).map(words_in_line).sum();
                 let is_full = self.chats.len() >= marks::MOST_CHATS;
                 // Somebody has gone back in it, and what was read of it is not the chat any more.
                 let turned = |known: &Chat| known.id == chat.id && known.turned != chat.turned;
@@ -245,6 +254,7 @@ impl Picture {
                     self.read.retain(|read| read.chat != chat.id);
                 }
                 match self.chats.iter_mut().find(|known| known.id == chat.id) {
+                    _ if in_line > HELD_WORDS => return None,
                     Some(known) if known.rev >= chat.rev => return None,
                     Some(known) => (**chat).clone_into(known),
                     None if is_full => return None,
@@ -278,12 +288,13 @@ impl Picture {
                     text: String::new(),
                     tool: None,
                 };
+                let written: usize = self.live.values().map(|live| live.text.len()).sum();
                 let live = self.live.entry(member_id.clone()).or_insert_with(fresh);
                 if live.block != *block {
                     (live.block, live.text) = (*block, String::new());
                 }
                 // By letters as a page counts them. A gap is told to the page as it is, and it asks for everything.
-                if live.text.encode_utf16().count() == *at && live.text.len() + text.len() <= LARGEST_WORDS {
+                if live.text.encode_utf16().count() == *at && written + text.len() <= HELD_WORDS {
                     live.text.push_str(text);
                 }
             }
@@ -761,7 +772,10 @@ impl Server {
         let is_known = locked(&self.others.all).iter().find(|other| locked(&other.known).key == met.key).cloned();
         if let Some(again) = is_known {
             // Connected once more, maybe because it had taken us off its list. How the person has called it stays, and what was
-            // begun in its chats.
+            // begun in its chats. But a link can claim to be of any Mac, so the key is shown at the new address before the old one goes.
+            let claimed = Known { address: address.clone(), device: met.id.clone(), ..locked(&again.known).clone() };
+            let shown = timeout(KNOCKS, knock(self, &claimed, &address)).await.context(Away).flatten();
+            ensure!(shown.is_ok(), somebody_else());
             {
                 let mut known = locked(&again.known);
                 (known.address, known.device) = (address, met.id);
@@ -1511,6 +1525,19 @@ mod tests {
         };
         assert!(picture.hear(live("c0", "b"), 90).is_none() && picture.hear(live("c1", "a"), 90).is_some());
         assert_eq!(picture.live.len(), 1, "of those who are in no chat nothing is held");
+
+        // One that writes a block without an end, and one that lets messages wait in every chat.
+        let piece = "x".repeat(LARGEST_NEWS - 1000);
+        for n in 0..40 {
+            let at = picture.live.values().next().unwrap().text.len();
+            let more = Told::Live { chat_id: "c1".into(), member_id: "a".into(), block: 0, at, text: piece.clone() };
+            picture.hear(more, piece.len());
+            let line = vec![serde_json::from_value(json!({ "id": "w", "text": piece, "to": [], "at": "" })).unwrap()];
+            picture.hear(Told::Chat { chat: Box::new(Chat { line, rev: 2, ..chat(&format!("c{n}")) }) }, piece.len());
+        }
+        let written: usize = picture.live.values().map(|live| live.text.len()).sum();
+        let waits: usize = picture.chats.iter().map(words_in_line).sum();
+        assert!((1..=HELD_WORDS).contains(&written) && (1..=HELD_WORDS).contains(&waits), "{written} {waits}");
 
         let says = |picture: &mut Picture, seq: i64, text: &str, bytes: usize| {
             picture.hear(Told::Event { event: event(seq, text) }, bytes).is_some()

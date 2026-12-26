@@ -822,6 +822,8 @@ impl Place<'_> {
                 if has(&["all", "mirror", "branches"]) {
                     found.insert(Act::PushMain);
                 }
+                // An address and no name: who is there nobody can see from here, and it may be anybody.
+                found.extend(others.first().is_some_and(|to| is_an_address(to)).then_some(Act::Publish));
                 // Without a look at what is there now somebody else's work can be lost.
                 if has(&["f", "force"]) || refs.iter().any(|one| one.starts_with('+')) {
                     found.insert(Act::Lose);
@@ -854,6 +856,11 @@ impl Place<'_> {
             _ => {}
         }
     }
+}
+
+/// `https://example.com/site.git`, `git@example.com:me/site.git`. A folder of this Mac is none.
+fn is_an_address(to: &str) -> bool {
+    to.contains("://") || to.split_once(':').is_some_and(|(host, _)| !host.is_empty() && !host.contains('/'))
 }
 
 /// `v1.2.3`, `1.2.0-beta.1`

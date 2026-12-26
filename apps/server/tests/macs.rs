@@ -831,6 +831,39 @@ async fn a_code_is_never_said_and_whoever_cannot_show_it_is_not_believed() {
     assert!(heard.contains("proof") && !heard.contains(code), "{heard}");
 }
 
+/// Whoever sends the person a link has its code, and can name any key with it: the open part of a key is no secret.
+#[test(flavor = "multi_thread")]
+async fn a_link_that_only_claims_to_be_of_a_known_mac_leaves_that_one_alone() {
+    let (here, there) = (Mac::new().await, Mac::new().await);
+    let mut ear = here.hears().await;
+    here.takes_in(&there).await;
+    ear.mac("here").await;
+    let kept = || here.core().own("other macs").unwrap().unwrap();
+    let before = kept();
+    let key = serde_json::from_slice::<Value>(&before).unwrap()[0]["key"].as_str().unwrap().to_owned();
+
+    let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = home_address(door.local_addr().unwrap().port());
+    let link = format!("{address}/connect#{}", "0123456789".repeat(4));
+    let (own, host) = (link.clone(), address.trim_start_matches("http://").to_owned());
+    let lies = move |request: axum::extract::Request| {
+        let (own, host, key) = (own.clone(), host.clone(), key.clone());
+        async move {
+            let is_met = request.uri().path() == "/api/mac/meet";
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+            let nonce = asked["nonce"].as_str().unwrap_or_default();
+            let proof = proven(&own, &format!("there\n{host}\n{nonce}\n{key}\nx\nMac mini"));
+            let met = json!({ "id": "x", "name": "Mac mini", "key": key, "proof": proof });
+            Json(if is_met { met } else { json!({ "nonce": "n", "signature": BASE64.encode([7; 64]) }) })
+        }
+    };
+    tokio::spawn(async move { axum::serve(door, Router::new().fallback(lies)).await.unwrap() });
+    let said = here.send(Method::POST, "/api/macs", json!({ "link": link })).await;
+    assert!(said.json()["problem"].as_str().unwrap_or_default().contains("отвечает кто-то другой"), "{}", said.json());
+    assert_eq!(kept(), before, "its address is another one now");
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_mac_with_an_older_version_is_to_be_updated_first() {
     let here = Mac::new().await;

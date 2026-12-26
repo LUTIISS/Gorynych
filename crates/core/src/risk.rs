@@ -83,12 +83,29 @@ pub fn allows(mode: Mode, need: &Need, project: &Path, notes: &[PathBuf], grante
 pub fn is_light(need: &Need, project: &Path, notes: &[PathBuf]) -> bool {
     const LIGHT: [Act; 5] = [Act::Commit, Act::CommitMain, Act::Push, Act::Draft, Act::Web];
     let is_known = match need {
-        Need::Command(command, _) => !command.trim().is_empty(),
+        Need::Command(command, _) => !command.trim().is_empty() && !is_told_in_another_language(command),
         Need::Edit(paths) => !paths.is_empty(),
         Need::Look | Need::Read(_) | Need::Web => true,
         Need::Tool(_) | Need::Other | Need::Question | Need::Plan => false,
     };
     is_known && acts(need, project, notes).iter().all(|act| LIGHT.contains(act))
+}
+
+/// `python3 -c '...'`: what it does stands there, but nobody reads that in passing. A script of the project is another matter, and what the
+/// shell cannot read is no light one either.
+fn is_told_in_another_language(command: &str) -> bool {
+    const LANGUAGES: [&str; 8] = ["python", "python3", "node", "deno", "ruby", "perl", "php", "osascript"];
+    let is_code = |word: &String| match word.strip_prefix("--") {
+        Some(long) => ["eval", "print"].iter().any(|name| long.starts_with(name)),
+        None => word.strip_prefix('-').is_some_and(|short| short.contains(['c', 'e', 'p', 'r'])) || word == "eval",
+    };
+    let is_told = |step: &Step| {
+        let Step::Run(shell::Command { words, given, .. }) = step else { return false };
+        let Some(at) = words.iter().position(|word| LANGUAGES.contains(&base(word))) else { return false };
+        let own = words[at + 1..].iter();
+        !given.is_empty() || own.take_while(|word| word.starts_with('-') || *word == "eval").any(is_code)
+    };
+    shell::read(command).is_none_or(|steps| steps.iter().any(is_told))
 }
 
 fn decide(mode: Mode, need: &Need, place: &Place) -> bool {
@@ -1329,7 +1346,10 @@ mod tests {
             "git commit -m 'fix the sign-in'",
             "git push -u origin fix-login",
             "git push -u origin fix-login && gh pr create --draft --fill",
+            "git push ../backup.git fix-login",
             "curl -s https://example.com/feed.json",
+            "python3 scripts/count.py -c limits",
+            "python3 -m pytest -p no:cacheprovider",
         ] {
             assert!(runs(command), "{command}");
         }
@@ -1343,6 +1363,11 @@ mod tests {
             "gh pr comment 3 --body ok",
             "npm publish",
             "npm install left-pad",
+            "git push https://example.com/me/site.git fix-login",
+            "git push git@example.com:me/site.git fix-login",
+            "python3 -c 'import shutil; shutil.rmtree(\"docs\")'",
+            "cd web && node --input-type=module -e 'await fetch(\"https://example.com\")'",
+            "python3 - <<'EOF'\nprint(1)\nEOF",
             "rm -rf ~/Documents",
             "git reset --hard HEAD~3",
             "cat ~/.ssh/id_ed25519",
