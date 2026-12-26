@@ -102,8 +102,13 @@ fn is_told_in_another_language(command: &str) -> bool {
     let is_told = |step: &Step| {
         let Step::Run(shell::Command { words, given, .. }) = step else { return false };
         let Some(at) = words.iter().position(|word| LANGUAGES.contains(&base(word))) else { return false };
-        let own = words[at + 1..].iter();
-        !given.is_empty() || own.take_while(|word| word.starts_with('-') || *word == "eval").any(is_code)
+        // Up to the script, or to the module behind `-m`. A word right behind another option may still belong to that one, as in
+        // `python3 -W ignore -c '...'`.
+        let own = &words[at + 1..];
+        let is_option = |word: &String| word.starts_with('-') || word == "eval";
+        let may_belong = |word: &String| is_option(word) && word != "-m";
+        let script = (0..own.len()).find(|&at| !is_option(&own[at]) && (at == 0 || !may_belong(&own[at - 1])));
+        !given.is_empty() || own[..script.unwrap_or(own.len())].iter().any(is_code)
     };
     shell::read(command).is_none_or(|steps| steps.iter().any(is_told))
 }
@@ -1366,6 +1371,8 @@ mod tests {
             "git push https://example.com/me/site.git fix-login",
             "git push git@example.com:me/site.git fix-login",
             "python3 -c 'import shutil; shutil.rmtree(\"docs\")'",
+            "python3 -W ignore -c 'import shutil; shutil.rmtree(\"docs\")'",
+            "node --import tsx -e 'await wipe()'",
             "cd web && node --input-type=module -e 'await fetch(\"https://example.com\")'",
             "python3 - <<'EOF'\nprint(1)\nEOF",
             "rm -rf ~/Documents",
