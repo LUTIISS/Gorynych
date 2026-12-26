@@ -448,7 +448,9 @@ export interface Paper {
 }
 
 /** A file that agents have made or changed in a chat, or that they were given there. */
-export interface PaperOfChat extends Omit<Paper, "said" | "line"> {
+export interface PaperOfChat extends Pick<Paper, "path" | "name" | "kind"> {
+  size: number;
+  changed: string;
   how: "made" | "changed" | "given";
   /** The last time. */
   at: string;

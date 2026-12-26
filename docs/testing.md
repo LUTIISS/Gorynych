@@ -18,6 +18,7 @@ costs a limit.
 | Screens | `web/tests/e2e` | `cd web && pnpm exec playwright test --project=desktop tests/e2e/chat.spec.ts` | what is seen and pressed, with a pretended Mac |
 | The whole | `web/tests/whole` | `cd web && pnpm whole` | the page with the real service and the stand-ins: both halves mean the same |
 | The landing page | `site/tests` | `cd site && pnpm test` | widths, jokes, light and dark |
+| The contract | `scripts/contract.ts` | `node scripts/contract.ts` | shapes that are not the same in Rust and in `types.ts` |
 | These documents | `scripts/docs.ts` | `node scripts/docs.ts` | names and links that are gone |
 
 The page has to be built before the screens are tested: `pnpm exec vite build`. The Rust tests do not need it: a service that was built

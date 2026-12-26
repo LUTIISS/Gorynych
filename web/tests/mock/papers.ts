@@ -124,14 +124,14 @@ export class Papers {
     const found = new Map<string, PaperOfChat>();
     for (const { at, memberId, body, chatId: of } of this.core.events) {
       if (of !== chatId || !("text" in body)) continue;
-      for (const { said: _said, line: _line, ...paper } of this.namedIn(chatId, body.text)) {
-        if (paper.but || paper.kind === "folder") continue;
-        const by = this.disk.get(paper.path)?.by ?? memberId;
-        if (by === undefined && found.has(paper.path)) continue;
-        const how = by === undefined ? "given" : found.get(paper.path)?.memberId ? "changed" : "made";
+      for (const { path, name, kind, size = 0, changed = at, but } of this.namedIn(chatId, body.text)) {
+        if (but || kind === "folder") continue;
+        const by = this.disk.get(path)?.by ?? memberId;
+        if (by === undefined && found.has(path)) continue;
+        const how = by === undefined ? "given" : found.get(path)?.memberId ? "changed" : "made";
         // Behind all that came before.
-        found.delete(paper.path);
-        found.set(paper.path, { ...paper, how, at, memberId: by });
+        found.delete(path);
+        found.set(path, { path, name, kind, size, changed, how, at, memberId: by });
       }
     }
     return [...found.values()].toReversed();

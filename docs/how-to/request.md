@@ -13,7 +13,8 @@ What changes while it is looked at has a push that says "ask again", like `Push:
 1. **`docs/api.md`**: a row in the table, or a paragraph where the thing is explained. What a refusal means has a code only when the page
    does something else for it; otherwise words for the person are enough.
 2. **`web/src/api/types.ts`** and **`crates/core/src/model.rs`** (or the module that it belongs to): the same shape twice, `camelCase` on
-   the wire. What may be missing is `skip_serializing_if` here and `?` there.
+   the wire. What may be missing is `skip_serializing_if` here and `?` there. `node scripts/contract.ts` compares them field by field. Its
+   lists get a line when a shape has another name in Rust, or when only one side can have it.
 3. **The core**: a function of `impl Core` in the module of the thing. Under the lock only what is quick, and what is stored is pushed
    there. A refusal is `bail!(word!(…))` in both languages.
 4. **The service**: a handler and a line in `routes` of `apps/server/src/api.rs`, or in the `routes` of a file of its own when there are

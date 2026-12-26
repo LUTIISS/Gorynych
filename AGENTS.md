@@ -34,7 +34,7 @@ phone comes in over a link. A Rust core does the work, a React page shows it, an
 ## How things are built here
 
 - **The contract** between the core and the page is three files that change together: `docs/api.md`, `web/src/api/types.ts` and
-  `crates/core/src/model.rs` ([how](docs/how-to/request.md)).
+  `crates/core/src/model.rs` ([how](docs/how-to/request.md)). `node scripts/contract.ts` lays the last two side by side.
 - **A protocol only translates.** `claude.rs`, `codex.rs` and `antigravity.rs` turn messages into `Out` and orders into messages. Waiting,
   writing and ending is `agent.rs`; whose turn it is, is `member.rs`.
 - **Texts for the person** come in Russian and in English, side by side: `word!` and `say!` in Rust, `web/src/text` on the page. Plain,
