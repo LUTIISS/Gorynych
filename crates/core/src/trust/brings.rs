@@ -794,19 +794,22 @@ pub(super) fn rules(of: Provider, levels: &[PathBuf]) -> Option<String> {
 fn index_of(root: &Path) -> Option<Vec<u8>> {
     let git = root.join(".git");
     let own = if git.is_file() {
-        let said = std::fs::read_to_string(&git).ok()?;
+        let said = words_in(&git, LARGEST)?;
         root.join(said.trim().strip_prefix("gitdir: ")?)
     } else {
         git
     };
-    std::fs::read(own.join("index")).ok()
+    // That of the largest repositories has some tens of megabytes.
+    let index = own.join("index");
+    let is_one = index.metadata().is_ok_and(|about| about.is_file() && about.len() <= 256 * 1024 * 1024);
+    is_one.then(|| std::fs::read(index).ok()).flatten()
 }
 
 /// Of a working copy, the folder that it belongs to. That folder has to know of the copy: nobody can say of himself that he is one.
 fn main_of(root: &Path) -> Option<PathBuf> {
     let said = words_in(&root.join(".git"), LARGEST)?;
     let own = root.join(said.trim().strip_prefix("gitdir: ")?).canonicalize().ok()?;
-    let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
+    let back = words_in(&own.join("gitdir"), LARGEST)?;
     let is_known = Path::new(back.trim()).canonicalize().ok()? == root.join(".git").canonicalize().ok()?;
     let git = own.parent().filter(|one| is_known && one.ends_with(".git/worktrees"))?.parent()?;
     git.parent().map(Path::to_owned)

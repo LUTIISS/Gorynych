@@ -2,6 +2,7 @@
 //! model writes it from what was said in the chats, from git, the plan and the notes. The person corrects it, and what
 //! the person has written or ticked stays.
 
+use std::io::Read as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -17,6 +18,7 @@ use crate::core::Core;
 use crate::model::{AccountStatus, Body, Mode, Push, TurnStatus};
 use crate::notes::Note;
 use crate::once::to_the_end;
+use crate::papers::is_secret;
 use crate::provider::Provider;
 use crate::tools::shorten;
 use crate::trees;
@@ -320,6 +322,22 @@ impl Digest {
     }
 }
 
+/// It goes to a model, so no link may lead to a key. Of a very long one the beginning is enough.
+fn plan_in(file: &Path) -> Option<String> {
+    let real = file.canonicalize().ok().filter(|real| !is_secret(real))?;
+    let mut begins = Vec::new();
+    std::fs::File::open(real).ok()?.take(1 << 20).read_to_end(&mut begins).ok()?;
+    Some(String::from_utf8_lossy(&begins).into_owned())
+}
+
+/// After `patience` there is none: a drive may never wake up, and whoever has sent the folder may have laid a pipe there.
+async fn plan_of(folder: &Path, patience: Duration) -> Option<(&'static str, String)> {
+    let folder = folder.to_owned();
+    // Not on this thread: there are only as many of these as the Mac has processors.
+    let read = move || PLANS.iter().find_map(|name| Some((*name, plan_in(&folder.join(name))?)));
+    tokio::time::timeout(patience, tokio::task::spawn_blocking(read)).await.ok()?.ok()?
+}
+
 impl Core {
     pub fn digest(&self, project: &str) -> Result<Digest> {
         let mut digest = self.lock().store.digest(project)?;
@@ -537,15 +555,7 @@ impl Core {
         let notes = self.all_notes(project).await?;
         let own: Vec<String> = self.lock().store.sources(project)?;
         let is_own = |note: &Note| own.iter().any(|folder| note.path.starts_with(folder));
-        let mut plan = None;
-        for name in PLANS {
-            // Not on this thread: the drive may be asleep, and there are only as many of these as the Mac has processors.
-            let read = tokio::fs::read_to_string(folder.join(name)).await;
-            if let Ok(words) = read {
-                plan = Some((*name, words));
-                break;
-            }
-        }
+        let plan = plan_of(folder, Duration::from_secs(20)).await;
         // Somebody may keep the plan beside the calls. A folder for all projects has plans of others as well.
         let noted = notes.iter().find(|note| plan.is_none() && is_own(note) && is_plan(&note.name()));
         if let Some((name, plan)) = plan {
@@ -573,6 +583,25 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[tokio::test]
+    async fn the_plan_of_a_folder_is_no_key_and_nobody_waits_for_it_for_ever() {
+        let dir = tempfile::tempdir().unwrap();
+        let [plan, key] = ["PLAN.md", ".env"].map(|name| dir.path().join(name));
+        let long = Duration::from_secs(20);
+        std::fs::write(&key, "TOKEN=1").unwrap();
+        std::os::unix::fs::symlink(&key, &plan).unwrap();
+        assert_eq!(plan_of(dir.path(), long).await, None);
+        std::fs::remove_file(&plan).unwrap();
+        std::fs::write(&plan, "Сначала вход").unwrap();
+        assert_eq!(plan_of(dir.path(), long).await, Some(("PLAN.md", "Сначала вход".to_owned())));
+        std::fs::remove_file(&plan).unwrap();
+        assert!(std::process::Command::new("/usr/bin/mkfifo").arg(&plan).status().unwrap().success());
+        let found = tokio::time::timeout(long, plan_of(dir.path(), Duration::from_millis(300))).await;
+        // The thread that has waited there comes to its end, or this test would not.
+        std::fs::write(&plan, "").unwrap();
+        assert_eq!(found.expect("it waits for somebody who writes into the pipe"), None);
+    }
 
     fn item(id: &str, text: &str, by_hand: bool, done: bool) -> Item {
         Item { id: id.into(), text: text.into(), by_hand, done, ..Item::default() }

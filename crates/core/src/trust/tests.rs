@@ -553,3 +553,19 @@ async fn a_program_without_a_switch_cannot_read_these_files_and_what_it_starts_c
     let own = "/usr/bin/sandbox-exec -p '(version 1)(allow default)' /bin/echo own";
     assert_eq!(run(own).await, "own", "and so is a box of its own");
 }
+
+/// Before every message each folder is asked whose copy it is and what git has of it. That stands in files which may have come from anybody.
+#[test]
+fn a_pipe_in_place_of_what_git_keeps_holds_nobody_up() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("whole/.git")).unwrap();
+    std::fs::create_dir(dir.path().join("copy")).unwrap();
+    for (folder, pipe) in [("copy", ".git"), ("whole", ".git/index")] {
+        let folder = dir.path().join(folder);
+        assert!(std::process::Command::new("/usr/bin/mkfifo").arg(folder.join(pipe)).status().unwrap().success());
+        let (done, is_done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(brings::found(&folder, &[], Path::new("/nowhere")).things.len()));
+        let found = is_done.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(found.expect("it still waits"), 0, "{pipe}");
+    }
+}

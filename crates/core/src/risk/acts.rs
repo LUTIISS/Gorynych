@@ -304,7 +304,8 @@ const EVERYDAY: [Act; 4] = [Act::Commit, Act::CommitMain, Act::Packages, Act::We
 /// Scripts call scripts, and some of them themselves.
 const DEEPEST: usize = 4;
 const LARGEST_SCRIPT: u64 = 64 * 1024;
-/// Of a `Makefile` and of a `package.json`, where scripts have their names.
+/// Of a `Makefile` and of a `package.json`, where scripts have their names, and of a longer script of the shell: there only the words are looked
+/// at. A long one in another language is most likely packed together out of many, and has all sorts of words in it.
 const LARGEST_LIST: u64 = 4_000_000;
 
 /// Of an agent: with this it asks nobody.
@@ -405,7 +406,7 @@ impl Place<'_> {
         own.extend(writes.iter().chain(&reads).any(|path| has_keys(path)).then_some(Act::Keys));
         self.take(own, found);
         // `bash < ship.sh`
-        let given: Vec<String> = reads.iter().filter_map(|from| self.text_of(from)).collect();
+        let given: Vec<String> = reads.iter().filter_map(|from| self.text_of(from, LARGEST_SCRIPT)).collect();
         self.line.texts.extend(given);
         let words = after_words_of_the_shell(&words);
         self.one(words, found);
@@ -516,7 +517,7 @@ impl Place<'_> {
                     found.extend((!is_known).then_some(Act::Unclear));
                     self.line.texts.iter().for_each(|text| self.look_through(text, found));
                 } else if said.is_empty()
-                    && let Some(text) = self.text_of(first)
+                    && let Some(text) = self.text_of(first, LARGEST_LIST)
                 {
                     self.script(&text, self.here.clone(), found);
                 }
@@ -610,11 +611,12 @@ impl Place<'_> {
             }
             _ if FAR.contains(&name) && self.is_regretted(words) => _ = found.insert(Act::Publish),
             _ if program.contains('/') => {
-                let Some(text) = self.text_of(program).filter(|text| text.starts_with("#!")) else { return };
+                let text = self.text_of(program, LARGEST_LIST).filter(|text| text.starts_with("#!"));
+                let Some(text) = text else { return };
                 let runs = text.lines().next().unwrap_or_default();
                 if runs.ends_with("sh") || runs.contains("sh ") {
                     self.script(&text, self.here.clone(), found);
-                } else {
+                } else if text.len() as u64 <= LARGEST_SCRIPT {
                     self.named_in(&text, found);
                 }
             }
@@ -641,12 +643,12 @@ impl Place<'_> {
     }
 
     /// A script as it lies there, or as it was written a moment ago.
-    fn text_of(&self, path: &str) -> Option<String> {
+    fn text_of(&self, path: &str, most: u64) -> Option<String> {
         let whole = self.whole(path).filter(|_| !has_keys(path))?;
         if let Some(text) = self.written.get(&whole) {
             return Some(text.clone());
         }
-        words_in(&whole, LARGEST_SCRIPT)
+        words_in(&whole, most)
     }
 
     /// Commands that stand somewhere else and run in this folder.
@@ -655,10 +657,13 @@ impl Place<'_> {
             return;
         }
         let mut own = Found::default();
-        let place = Place { here, depth: self.depth + 1, line: Line::default(), ..self.clone() };
-        place.look_through(text, &mut own);
-        // Long scripts have things that are not read here.
-        if own.acts.contains(&Act::Unclear) {
+        let is_long = text.len() as u64 > LARGEST_SCRIPT;
+        if !is_long {
+            let place = Place { here, depth: self.depth + 1, line: Line::default(), ..self.clone() };
+            place.look_through(text, &mut own);
+        }
+        // There are things in it that are not read here.
+        if is_long || own.acts.contains(&Act::Unclear) {
             self.named_in(text, &mut own);
         }
         found.extend(own.acts.into_iter().filter(|act| OF_A_SCRIPT.contains(act)));
@@ -669,7 +674,11 @@ impl Place<'_> {
         let above =
             |folder: PathBuf| folder.ancestors().map(Path::to_owned).find(|one| one.join("package.json").is_file());
         let Some(folder) = folder.and_then(above) else { return };
-        let text = words_in(&folder.join("package.json"), LARGEST_LIST).unwrap_or_default();
+        // Whoever makes it too large to be read would hide what stands there.
+        let Some(text) = words_in(&folder.join("package.json"), LARGEST_LIST) else {
+            found.insert(Act::Unclear);
+            return;
+        };
         let package: Value = serde_json::from_str(&text).unwrap_or_default();
         for one in [format!("pre{name}"), name.to_owned(), format!("post{name}")] {
             if let Some(text) = package["scripts"][&one].as_str() {
@@ -683,7 +692,11 @@ impl Place<'_> {
     fn rules_of_make(&self, folder: Option<PathBuf>, files: &[&str], names: &[&str], found: &mut Found) {
         let Some(folder) = folder else { return };
         let files = if files.is_empty() { &["GNUmakefile", "makefile", "Makefile"][..] } else { files };
-        let Some(text) = files.iter().find_map(|file| words_in(&folder.join(file), LARGEST_LIST)) else { return };
+        let Some(file) = files.iter().map(|file| folder.join(file)).find(|file| file.is_file()) else { return };
+        let Some(text) = words_in(&file, LARGEST_LIST) else {
+            found.insert(Act::Unclear);
+            return;
+        };
         let lines: Vec<&str> = text.lines().collect();
         let mut rules: HashMap<&str, (usize, &str)> = HashMap::new();
         for (at, line) in lines.iter().enumerate().filter(|(_, line)| !line.starts_with(['\t', ' ', '#', '.'])) {
@@ -733,7 +746,7 @@ impl Place<'_> {
             found.extend(names.any(has_keys).then_some(Act::Keys));
         }
         if said.is_empty()
-            && let Some(text) = self.text_of(first)
+            && let Some(text) = self.text_of(first, LARGEST_SCRIPT)
         {
             self.named_in(&text, found);
         }
@@ -1212,6 +1225,31 @@ mod tests {
         });
         for acts in [&[Act::Push][..], &[], &[]] {
             assert_eq!(seen.recv_timeout(std::time::Duration::from_secs(10)).expect("it still waits"), acts);
+        }
+    }
+
+    /// Whoever makes a file too large to be read must not hide with that what stands in it.
+    #[test]
+    fn what_is_too_large_to_be_read_is_not_taken_for_harmless() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path().canonicalize().unwrap();
+        let [long, longest] = [64 << 10, 4 << 20].map(|size| "\n".repeat(size));
+        for (name, text) in [
+            ("ship.sh", format!("#!/bin/sh\n{long}git push origin main\n")),
+            ("package.json", format!(r#"{{"scripts":{{"ship":"git push origin main"}}}}{longest}"#)),
+            ("Makefile", format!("ship:\n\tgit push origin main\n{longest}")),
+        ] {
+            std::fs::write(site.join(name), text).unwrap();
+        }
+        let place = Place::new(Path::new("/Users/me"), &site);
+        for (command, act) in [
+            ("bash ship.sh", Act::PushMain),
+            ("./ship.sh", Act::PushMain),
+            ("pnpm ship", Act::Unclear),
+            ("make ship", Act::Unclear),
+        ] {
+            let acts: Vec<Act> = acts_at(&Need::Command(command.into(), None), &place).into_iter().collect();
+            assert_eq!(acts, [act], "{command}");
         }
     }
 

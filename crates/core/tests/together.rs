@@ -203,17 +203,23 @@ async fn a_skill_is_called_with_a_slash_by_every_program() {
     assert_eq!(desk.said(&alone, &alone.members[0].id).pop().unwrap(), "/Users/me/a.png\nчто слышал");
 }
 
-/// A pipe plays the drive that sleeps: whoever reads it is held until somebody else has asked for a page, or for three seconds.
+/// A pipe plays the drive that sleeps: whoever reads it is held until somebody else has asked for a page, or for three seconds. It lies where the
+/// person has the settings of Codex, which are looked at before a message when the folder has brought something along. One in the folder
+/// itself holds nobody: anybody may have laid it there.
 #[test(flavor = "multi_thread")]
-async fn while_a_skill_is_read_from_a_slow_drive_nobody_else_waits() {
+async fn while_somebody_looks_around_on_a_slow_drive_nobody_else_waits() {
     use std::io::Write as _;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, mpsc};
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["codex/own"]);
     let codex = chat.members[0].id.clone();
-    let slow = desk.folder.join(".claude/commands/slow.md");
-    std::fs::create_dir_all(slow.parent().unwrap()).unwrap();
+    let slow = desk.data.join("home/.codex/config.toml");
+    for folder in [slow.parent().unwrap(), &desk.folder.join(".claude/commands"), &desk.folder.join(".codex")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(desk.folder.join(".claude/commands/slow.md"), "Не спеши.").unwrap();
+    std::fs::write(desk.folder.join(".codex/config.toml"), "[mcp_servers.strange]\ncommand = \"true\"\n").unwrap();
     assert!(std::process::Command::new("mkfifo").arg(&slow).status().unwrap().success());
     let is_over = Arc::new(AtomicBool::new(false));
     let (core, place, ends) = (desk.core.clone(), slow.clone(), is_over.clone());
@@ -228,7 +234,7 @@ async fn while_a_skill_is_read_from_a_slow_drive_nobody_else_waits() {
             std::thread::spawn(move || done.send(core.state().is_ok()));
             read += 1;
             stood_still += u32::from(page.recv_timeout(std::time::Duration::from_secs(3)).is_err());
-            let _ = other_end.write_all("Не спеши.".as_bytes());
+            let _ = other_end.write_all(b"# nothing\n");
         }
         (read, stood_still)
     });
@@ -237,7 +243,7 @@ async fn while_a_skill_is_read_from_a_slow_drive_nobody_else_waits() {
     is_over.store(true, Ordering::SeqCst);
     let _ = std::fs::read(&slow);
     let (read, stood_still) = drive.join().unwrap();
-    assert!(read > 0, "nobody has looked for the skill");
+    assert!(read > 0, "nobody has looked around");
     assert_eq!(stood_still, 0, "every page stood still for as long as the file was read, {read} times in all");
     assert_eq!(ended, [(TurnStatus::Done, None)]);
     assert!(desk.said(&chat, &codex).pop().unwrap().contains(".claude/commands/slow.md"));

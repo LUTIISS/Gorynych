@@ -15,6 +15,7 @@ use crate::accounts::AccountRef;
 use crate::core::Core;
 use crate::program::Program;
 use crate::provider::Provider;
+use crate::risk::words_in;
 use crate::word;
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
@@ -90,11 +91,14 @@ pub fn on_disk(home: &Path, project: &Path) -> Vec<Skill> {
     found
 }
 
+/// In bytes, as in the library.
+const LARGEST: u64 = 2 * 1024 * 1024;
+
 fn read(file: &Path, from: Origin, is_of_claude: bool) -> Option<Skill> {
     if file.extension()? != "md" {
         return None;
     }
-    let text = std::fs::read_to_string(file).ok()?;
+    let text = words_in(file, LARGEST)?;
     let head = head(&text);
     let of_file = if file.file_name()? == "SKILL.md" { file.parent()?.file_name()? } else { file.file_stem()? };
     let name = head.get("name").cloned().unwrap_or_else(|| of_file.to_string_lossy().into_owned());
@@ -341,6 +345,24 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whoever has sent the folder may have put anything under these names.
+    #[test]
+    fn a_pipe_or_a_huge_file_among_the_skills_of_a_folder_holds_nobody_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let [home, project] = ["home", "project"].map(|name| dir.path().join(name));
+        let commands = project.join(".claude/commands");
+        std::fs::create_dir_all(&commands).unwrap();
+        std::fs::write(commands.join("ship.md"), "Ship it").unwrap();
+        std::fs::File::create(commands.join("huge.md")).unwrap().set_len(64 << 20).unwrap();
+        let pipe = std::process::Command::new("/usr/bin/mkfifo").arg(commands.join("pipe.md")).status();
+        assert!(pipe.unwrap().success());
+        let (done, is_done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            done.send(on_disk(&home, &project).into_iter().map(|skill| skill.name).collect::<Vec<_>>())
+        });
+        assert_eq!(is_done.recv_timeout(Duration::from_secs(10)).expect("it still waits"), ["ship"]);
+    }
 
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
