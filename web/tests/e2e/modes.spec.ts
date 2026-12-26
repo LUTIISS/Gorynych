@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Mode } from "../../src/api/types.ts";
 import type { MockCore } from "../mock/core.ts";
 import { expect, isWide, test } from "./setup.ts";
@@ -80,6 +80,28 @@ test("what was asked goes away when the mode answers it, and an approved plan br
   core.actor("video").ask({ tool: "План", title: "План готов. Выполнять?", detail: "1. Проверить срок" });
   await page.getByRole("button", { name: "Разрешить" }).click();
   await expect(button(page)).toHaveAccessibleName("Режим: Правит сам");
+});
+
+test("the mode that asks about nothing is red where it is unusual, and not all day long for whoever has chosen it for every chat", async ({ page, core }) => {
+  const isRed = (one: Locator) =>
+    one.evaluate((element) => {
+      const red = document.createElement("i");
+      red.className = "text-danger";
+      document.body.append(red);
+      const [own, wanted] = [element, red].map((seen) => getComputedStyle(seen).color);
+      red.remove();
+      return own === wanted;
+    });
+  core.chat("video").members[0]!.mode = "full";
+  await page.goto(`${core.url}/chat/video`);
+  await expect(button(page)).toHaveAccessibleName("Режим: Без вопросов");
+  expect(await isRed(button(page))).toBe(true);
+  core.state.settings = { ...core.state.settings, mode: "full" };
+  await page.reload();
+  await expect(button(page)).toHaveAccessibleName("Режим: Без вопросов");
+  expect(await isRed(button(page))).toBe(false);
+  await button(page).click();
+  expect(await isRed(page.getByRole("menuitemradio", { name: "Без вопросов" }).getByText("Без вопросов"))).toBe(true);
 });
 
 test("a mode the Mac refuses is taken back, and it says whose it was", async ({ page, core }) => {

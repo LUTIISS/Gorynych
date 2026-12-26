@@ -22,6 +22,16 @@ describe("giving a part", () => {
     const changed = withMode(withRole({ mode: "auto" }, planner), "edits");
     expect(withRole(changed, undefined)).toMatchObject({ role: undefined, mode: "edits" });
   });
+
+  it("does not take away what the person allows everybody, as long as the mode of the part is nobody's choice", () => {
+    const builder: Role = { id: "maker", name: "Builder", words: "Finish the task.", mode: "auto" };
+    expect(withRole({ mode: "full" }, builder)).toEqual({ role: "maker", mode: "full" });
+    expect(withRole({ mode: "ask" }, builder)).toMatchObject({ role: "maker", mode: "auto" });
+    // A plan is another way to work, and whoever has changed a part or written one has meant it.
+    expect(withRole({ mode: "full" }, planner)).toMatchObject({ role: "planner", mode: "plan" });
+    expect(withRole({ mode: "full" }, { ...builder, mode: "edits" })).toMatchObject({ mode: "edits", before: "full" });
+    expect(withRole({ mode: "full" }, { ...builder, id: "5f0c" })).toMatchObject({ mode: "auto", before: "full" });
+  });
 });
 
 describe("the gist of a part", () => {

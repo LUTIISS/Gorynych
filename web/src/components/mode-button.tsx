@@ -21,6 +21,8 @@ import { cn } from "@/lib/cn";
 import { showCombo } from "@/lib/keys";
 import { allModes } from "@/lib/modes";
 import { keepOff } from "@/lib/windows";
+import { readMode } from "@/state/new-chat";
+import { useSetting } from "@/state/settings";
 import { useKeysOf } from "@/state/shortcuts";
 import { modeHints, modeNames, modeShortNames, text } from "@/text";
 
@@ -33,7 +35,10 @@ export const modeIcons: Record<Mode, LucideIcon> = {
   full: Rocket,
 };
 
-/** The more an agent does without asking, the more it stands out. Red belongs to the one mode that asks about nothing. */
+/**
+ * The more an agent does without asking, the more it stands out. Red belongs to the one mode that asks about nothing: in every menu, and on
+ * the button wherever it is not what the person has chosen for all chats. What is red all day long is not seen any more.
+ */
 export const modeTones: Record<Mode, string> = {
   program: "text-muted-foreground",
   ask: "text-muted-foreground",
@@ -66,6 +71,7 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }
   const name = [mode ? modeShortNames[mode] : text.mode.differ, upTo].filter(Boolean).join(", ");
   const label = mode ? text.mode.button(name) : name;
   const keysOf = useKeysOf();
+  const isUsual = useSetting("mode", readMode) === mode;
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -75,7 +81,7 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }
           disabled={disabled}
           aria-label={label}
           title={crowded ? label : undefined}
-          className={cn("min-w-0 shrink gap-1.5 px-2.5", mode ? modeTones[mode] : "text-soft-foreground")}
+          className={cn("min-w-0 shrink gap-1.5 px-2.5", mode ? modeTones[mode === "full" && isUsual ? "auto" : mode] : "text-soft-foreground")}
         >
           <Icon />
           <span className={cn("truncate", crowded ? "@max-lg:hidden" : upTo && "@max-md:hidden")}>{name}</span>
