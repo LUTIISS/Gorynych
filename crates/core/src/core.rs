@@ -2054,6 +2054,16 @@ impl Core {
         self.lock().store.keep_own(name, value)
     }
 
+    /// What is kept under this name, and from now on that is `first` when nothing was. Two who ask at the same moment hear the same.
+    pub fn own_or(&self, name: &str, first: &[u8]) -> Result<Vec<u8>> {
+        let inner = self.lock();
+        if let Some(kept) = inner.store.own(name)? {
+            return Ok(kept);
+        }
+        inner.store.keep_own(name, first)?;
+        Ok(first.to_vec())
+    }
+
     pub fn forget_own(&self, name: &str) -> Result<()> {
         self.lock().store.forget_own(name)
     }

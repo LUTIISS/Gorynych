@@ -79,18 +79,11 @@ fn our_key(server: &Server) -> Result<SigningKey> {
 
 /// One of ours, under its name among what the service keeps for itself. It is made when somebody needs it for the first time.
 pub fn own_key(server: &Server, name: &str) -> Result<SigningKey> {
-    if let Some(kept) = server.core.own(name)? {
-        return SigningKey::from_slice(&kept).context("our key is broken");
-    }
-    let mut bytes = [0u8; 32];
-    loop {
-        getrandom::fill(&mut bytes).expect("the system has no random numbers");
-        // Almost any number is a key.
-        if let Ok(key) = SigningKey::from_slice(&bytes) {
-            server.core.keep_own(name, &bytes)?;
-            return Ok(key);
-        }
-    }
+    let kept = match server.core.own(name)? {
+        Some(kept) => kept,
+        None => server.core.own_or(name, &secret_key().to_bytes())?,
+    };
+    SigningKey::from_slice(&kept).context("our key is broken")
 }
 
 fn open_part(key: &SigningKey) -> String {
@@ -393,9 +386,10 @@ fn random<const N: usize>() -> [u8; N] {
     bytes
 }
 
-/// For one message only.
+/// A new one, for one message only or for good.
 fn secret_key() -> SecretKey {
     loop {
+        // Almost any number is a key.
         if let Ok(key) = SecretKey::from_slice(&random::<32>()) {
             return key;
         }

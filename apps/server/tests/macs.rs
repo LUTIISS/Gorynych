@@ -1122,3 +1122,17 @@ async fn whoever_stands_between_two_macs_gets_no_further_than_the_first_question
     let asked = asked.lock().unwrap().clone();
     assert!(!asked.is_empty() && asked.iter().all(|path| path == "/api/mac/hello"), "{asked:?}");
 }
+
+#[test(flavor = "multi_thread")]
+async fn what_cannot_be_read_about_other_macs_does_not_keep_the_app_from_opening() {
+    gorynych_stand_in::install();
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(&Paths::new(dir.path().join("data"))).unwrap();
+    // As a later version may write it, and then the person goes back to this one.
+    for name in ["other macs", "macs that do not know yet"] {
+        core.keep_own(name, br#"[{"id":7}]"#).unwrap();
+    }
+    let server = Server::new(core, 8800, None);
+    server.meet_again().expect("the chats of this Mac have nothing to do with it");
+    assert!(server.others().is_empty());
+}

@@ -385,6 +385,14 @@ impl Read {
     }
 }
 
+/// Another version may have written it. The chats of this Mac open without the other ones.
+fn readable<T: serde::de::DeserializeOwned>(kept: &[u8]) -> Vec<T> {
+    serde_json::from_slice(kept).unwrap_or_else(|problem| {
+        note!("what was kept about other Macs cannot be read: {problem}");
+        Vec::new()
+    })
+}
+
 fn bytes_of(events: &[ChatEvent]) -> usize {
     serde_json::to_vec(events).map_or(usize::MAX, |said| said.len())
 }
@@ -661,8 +669,7 @@ impl Lines {
 impl Server {
     /// The other Macs of the person, as they were when the app was closed.
     pub fn meet_again(self: &Arc<Self>) -> Result<()> {
-        let kept = self.core.own(KEPT)?.map(|kept| serde_json::from_slice::<Vec<Known>>(&kept)).transpose()?;
-        for known in kept.unwrap_or_default() {
+        for known in self.core.own(KEPT)?.map_or_else(Vec::new, |kept| readable::<Known>(&kept)) {
             let other = Other::new(known);
             // Without it they come when that Mac does.
             if let Some(last) = self.core.own(&other.last())?.and_then(|last| serde_json::from_slice(&last).ok()) {
@@ -677,8 +684,7 @@ impl Server {
     }
 
     fn left(&self) -> Result<Vec<Left>> {
-        let kept = self.core.own(LEFT)?.map(|kept| serde_json::from_slice(&kept)).transpose()?;
-        Ok(kept.unwrap_or_default())
+        Ok(self.core.own(LEFT)?.map_or_else(Vec::new, |kept| readable(&kept)))
     }
 
     fn keep_left(&self, change: impl FnOnce(&mut Vec<Left>)) -> Result<()> {

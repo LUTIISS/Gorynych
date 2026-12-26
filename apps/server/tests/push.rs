@@ -367,3 +367,23 @@ async fn a_lost_phone_gets_nothing_more_also_when_something_was_on_its_way() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(phone.came.lock().unwrap().is_empty());
 }
+
+#[test]
+async fn whoever_asks_for_our_key_at_the_same_moment_for_the_first_time_hears_the_same_one() {
+    for _ in 0..12 {
+        let dir = tempfile::tempdir().unwrap();
+        let server = Server::new(Core::open(&Paths::new(dir.path().join("data"))).unwrap(), 8800, None);
+        // Two pages that are opened together: the phone and the Mac.
+        let start = Arc::new(std::sync::Barrier::new(8));
+        let ask = |_| {
+            let (server, start) = (server.clone(), start.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                push::public_key(&server).unwrap()
+            })
+        };
+        let all: Vec<_> = (0..8).map(ask).collect();
+        let keys: std::collections::HashSet<String> = all.into_iter().map(|one| one.join().unwrap()).collect();
+        assert_eq!(keys.len(), 1, "a phone would wait for news that are sealed with another one");
+    }
+}
