@@ -1026,6 +1026,11 @@ async fn what_has_ended_or_was_asked_is_marked_until_somebody_looks() {
     desk.say(&chat, "команда");
     let (ask, _) = desk.ask().await;
     assert_eq!(now(&desk), (true, None), "it asks");
+    let told = desk.until("the chat with the question", |push| match push {
+        Push::Chat { chat } if chat.unread => Some(chat.members[0].state),
+        _ => None,
+    });
+    assert_eq!(told.await, MemberState::Waiting, "every open page hears that there is something new");
     desk.core.saw(&chat.id, last(&desk)).unwrap();
     assert_eq!(now(&desk), (false, None));
     desk.core.answer(&ask, true, None, BTreeMap::new()).unwrap();

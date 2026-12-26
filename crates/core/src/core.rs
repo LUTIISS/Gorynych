@@ -2321,6 +2321,12 @@ impl Inner {
         if self.store.owes() > 0 {
             self.see_the_room(core);
         }
+        // With a question the chat has something new for the person, and with an answer it has not. Nothing else may be told of it for hours.
+        if matches!(body, Body::Ask { .. } | Body::AskDone { .. })
+            && let Ok(chat) = self.chat(&row.chat)
+        {
+            core.send(Push::Chat { chat });
+        }
         Some(seq)
     }
 

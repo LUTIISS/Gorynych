@@ -26,7 +26,13 @@ without one says so in its place. `desktop` is the Chrome of this Mac, `iphone` 
 
 **One test in seconds:** a word of its name behind everything: `cargo test -p gorynych-core --test line stop`,
 `pnpm exec vitest run src/lib -t "NAME"`, `pnpm exec playwright test --project=iphone tests/e2e/chat.spec.ts -g "NAME"`,
-`go test -run NAME ./...`. The walk through all screens takes one place alone with `WALK="the settings"`.
+`go test -run NAME ./...`. The walk through all screens goes in six pieces, each with a page of its own, because WebKit gives back nothing of a
+page that it has shown. It takes one place alone with `WALK="the settings"`.
+
+**What nobody has thought of** is done by chance: `web/tests/whole/random.spec.ts` begins chats, says things into running work, goes back to
+another version, stops, answers and takes the power away, and a page that only listens (`mirror.ts`) has to hold what a new one would get.
+Four ways are walked each time. Others with `RANDOM_SEED=7 RANDOM_STEPS=80 pnpm whole random`, which walks the same way again and again. If you
+add something that a person can do to a chat, add it to the steps.
 
 ## The programs that pretend
 
