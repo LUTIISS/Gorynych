@@ -46,8 +46,10 @@ export function MessageBox({
 
   // Focus opens the keyboard on a touch screen and hides half of the chat, so there it is left to the person.
   useLayoutEffect(() => {
-    // The chat may come a moment later than the rest of the page, and somebody types elsewhere already.
-    if (!waits && !matchMedia(TOUCH).matches && !isInField(document.activeElement)) box.current?.focus();
+    // The chat may come a moment later than the list beside it, and somebody types into that already.
+    const typed = document.activeElement;
+    const isInList = isInField(typed) && typed?.closest("aside") !== null;
+    if (!waits && !isInList && !matchMedia(TOUCH).matches) box.current?.focus();
     // Only when the chat opens.
   }, []);
   useStrayKeys(box, () => onSubmit(false));
