@@ -48,15 +48,17 @@ pub fn has_a_key(words: &str) -> bool {
     };
     let is_block = |(place, _): (usize, &str)| {
         let rest = words[place + BLOCK.len()..].trim_start();
-        rest.chars().take_while(|letter| letter.is_ascii_alphanumeric() || "+/=".contains(*letter)).count() >= 40
+        rest.chars().take(40).take_while(|letter| letter.is_ascii_alphanumeric() || "+/=".contains(*letter)).count()
+            == 40
     };
     BEGINNINGS.iter().any(begins) || words.match_indices(BLOCK).any(is_block)
 }
 
-/// "xxxxxxxxxxxxxxxx" and "your-key-goes-here" are no keys.
+/// "xxxxxxxxxxxxxxxx" and "your-key-goes-here" are no keys. What is one shows it in its first letters, and one word may be as long as the file, with a
+/// beginning at every fourth letter of it.
 fn goes_on(rest: &str) -> bool {
-    let tail: Vec<char> =
-        rest.chars().take_while(|letter| letter.is_ascii_alphanumeric() || "-_".contains(*letter)).collect();
+    let is_of_a_key = |letter: &char| letter.is_ascii_alphanumeric() || "-_".contains(*letter);
+    let tail: Vec<char> = rest.chars().take(100).take_while(is_of_a_key).collect();
     let kinds: HashSet<&char> = tail.iter().collect();
     tail.len() >= 16 && kinds.len() >= 8 && tail.iter().any(char::is_ascii_digit)
 }
@@ -97,6 +99,14 @@ mod tests {
         ] {
             assert!(!has_a_key(words), "{words}");
         }
+    }
+
+    #[test]
+    fn a_word_as_long_as_a_file_takes_a_moment_and_no_hour() {
+        let words = format!("{} ghp_a1B2c3D4e5F6g7H8i9J0", "ghp_".repeat(100_000));
+        let (done, is_known) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(has_a_key(&words)));
+        assert_eq!(is_known.recv_timeout(std::time::Duration::from_secs(15)), Ok(true));
     }
 
     #[test]

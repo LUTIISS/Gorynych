@@ -60,6 +60,7 @@ pub fn page(bytes: &'static [u8], number: usize, width: usize) -> Result<Vec<u8>
     let side = |points: f64| ((points * scale).round() as usize).max(1);
     let (across, down) = (side(whole.width), side(whole.height));
 
+    // SAFETY: a name that CoreGraphics has given, and it stays for as long as this program.
     let colors = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB })).ok_or(No::Broken)?;
     // SAFETY: with no memory given CoreGraphics takes and keeps its own.
     let paper = unsafe {

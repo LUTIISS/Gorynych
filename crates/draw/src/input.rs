@@ -7,6 +7,7 @@ use crate::No;
 pub fn input() -> Result<&'static [u8], No> {
     // SAFETY: a struct of plain numbers, filled in by the call.
     let mut about: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: it only writes into that struct.
     let is_there = unsafe { libc::fstat(0, &mut about) } == 0;
     let size = usize::try_from(about.st_size).unwrap_or_default();
     if !is_there || size == 0 {
@@ -18,5 +19,6 @@ pub fn input() -> Result<&'static [u8], No> {
     if at == libc::MAP_FAILED {
         return Err(No::Broken);
     }
+    // SAFETY: so many bytes lie there, nobody here writes to them, and they are never given back.
     Ok(unsafe { std::slice::from_raw_parts(at.cast(), size) })
 }

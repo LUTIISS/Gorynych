@@ -16,16 +16,20 @@ const LOOKED_AT: usize = 60_000;
 pub fn encoded(image: &CGImage) -> Result<Vec<u8>, No> {
     let kind = if is_photograph(image) { "public.jpeg" } else { "public.png" };
     let file = CFMutableData::new(None, 0).ok_or(No::TooMuch)?;
+    // SAFETY: only what stands in the options could be of a wrong kind, and there are none.
     let to = unsafe { CGImageDestination::with_data(&file, &CFString::from_static_str(kind), 1, None) };
     let to = to.ok_or(No::Broken)?;
     let quality = CFNumber::new_f64(0.86);
+    // SAFETY: a name that ImageIO has given, and it stays for as long as this program.
     let how = unsafe {
         CFDictionary::<CFString, CFType>::from_slices(
             &[kCGImageDestinationLossyCompressionQuality],
             &[quality.as_ref()],
         )
     };
+    // SAFETY: under that name ImageIO wants a number, and it gets one.
     unsafe { to.add_image(image, Some(how.as_opaque())) };
+    // SAFETY: it was made for one picture and has it, and this is done once.
     if unsafe { to.finalize() } { Ok(file.to_vec()) } else { Err(No::Broken) }
 }
 

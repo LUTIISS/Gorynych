@@ -250,9 +250,9 @@ mod tests {
     fn whoever_has_listened_to_a_slate_that_is_gone_hears_nothing_of_the_next_one() {
         let (window, other) = (NSString::from_str("a window"), NSString::from_str("another one"));
         let name = NSString::from_str("gorynych-test-of-the-slate");
-        let tell = |of: &NSString| unsafe {
-            NSNotificationCenter::defaultCenter().postNotificationName_object(&name, Some(of));
-        };
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: nobody but this test listens to that name, and it only counts.
+        let tell = |of: &NSString| unsafe { center.postNotificationName_object(&name, Some(of)) };
         let heard = Rc::new(Cell::new(0));
         let count = heard.clone();
         let listener = Listener::new(&name, &window, None, move || count.set(count.get() + 1));

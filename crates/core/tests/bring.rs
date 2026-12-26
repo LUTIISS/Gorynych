@@ -357,6 +357,7 @@ async fn thousands_come_in_a_minute_and_a_huge_one_does_not_fill_the_memory() {
     let memory = || {
         // SAFETY: it is only written to, and all zeros is a value of it.
         let mut used: libc::rusage = unsafe { std::mem::zeroed() };
+        // SAFETY: it only writes into that struct.
         unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut used) };
         used.ru_maxrss / 1_000_000
     };
