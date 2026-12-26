@@ -806,8 +806,10 @@ const text = {
   /** What the Mac says by itself, again and again. */
   clock: {
     title: "Расписание",
-    action: "Повторять",
-    actionThis: "Повторять это",
+    /** In the menu of a chat, under the same name as the group in the list. */
+    action: "По расписанию",
+    /** On the button that sends, for what is typed already. */
+    actionThis: "Отправлять по расписанию",
     /** On a message that the clock has said. */
     said: "По расписанию",
     lead: "Mac сам пишет в чат по часам или через промежуток. Поставить можно в меню чата, а то, что уже набрано, правой кнопкой или долгим нажатием на кнопке отправки.",
@@ -830,7 +832,7 @@ const text = {
     change: (words: string) => `Изменить: ${words}`,
     /** The same before words that are seen. */
     toChange: "Изменить:",
-    begin: "Повторять",
+    begin: "Сохранить",
     remove: "Больше не повторять",
     removed: (words: string) => `Больше не повторяется: «${words}»`,
     /** On the clock beside a title. */

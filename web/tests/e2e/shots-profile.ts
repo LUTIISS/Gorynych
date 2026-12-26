@@ -56,7 +56,7 @@ export const profileScenes: Scene[] = [
     },
     act: async (page) => {
       await page.getByRole("button", { name: word(/^Действия/, /^Actions/) }).first().click();
-      await page.getByRole("menuitem", { name: word(/^Повторять/, /^Repeat/) }).click();
+      await page.getByRole("menuitem", { name: word("По расписанию", "Schedule") }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
     },
   },

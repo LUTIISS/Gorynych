@@ -26,9 +26,9 @@ function repeats(core: MockCore, chatId: string, more: Partial<Repeat> = {}) {
 test("a chat gets something to hear every working day, and shows it with a small clock", async ({ page, core, viewport }) => {
   await page.goto(isWide(viewport?.width) ? `${core.url}/chat/safari` : `${core.url}/chats`);
   await page.getByRole("button", { name: /^Действия: Подложка вкладки/ }).last().click();
-  await page.getByRole("menuitem", { name: "Повторять" }).click();
+  await page.getByRole("menuitem", { name: "По расписанию" }).click();
   await expect(dialog(page)).toContainText("Подложка вкладки растягивается в Safari");
-  const begin = dialog(page).getByRole("button", { name: "Повторять", exact: true });
+  const begin = dialog(page).getByRole("button", { name: "Сохранить", exact: true });
   await expect(begin).toBeDisabled();
   await dialog(page).getByRole("textbox", { name: "Что говорить" }).fill("Прогони тесты");
   const whom = dialog(page).getByRole("group", { name: "Кому" });
@@ -63,13 +63,13 @@ test("what is written is repeated from the send button, and leaves the field for
   await page.goto(`${core.url}/chat/video`);
   await messageBox(page).fill("Закончилась ли обработка?");
   await sendButton(page).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Повторять это" }).click();
+  await page.getByRole("menuitem", { name: "Отправлять по расписанию" }).click();
   await expect(dialog(page).getByRole("textbox", { name: "Что говорить" })).toHaveValue("Закончилась ли обработка?");
   // There is only one to say it to.
   await expect(dialog(page).getByRole("group", { name: "Кому" })).toHaveCount(0);
   await dialog(page).getByRole("radio", { name: "Через промежуток" }).check();
   await dialog(page).getByRole("radio", { name: "Своё" }).check();
-  const begin = dialog(page).getByRole("button", { name: "Повторять", exact: true });
+  const begin = dialog(page).getByRole("button", { name: "Сохранить", exact: true });
   await dialog(page).getByLabel("Минут между повторами").fill("3");
   await expect(begin).toBeDisabled();
   await dialog(page).getByLabel("Минут между повторами").fill("45");

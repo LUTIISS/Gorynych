@@ -33,26 +33,34 @@ interface LimitBarsProps {
   className?: string;
   /** More about a window, where there is room for it: at the end of the last line, and below. */
   more?(window: LimitWindow): { beside: ReactNode; below: ReactNode } | undefined;
+  /** When it starts anew stands beside its name, as long as both have room there. */
+  tight?: boolean;
 }
 
 /** Each window of an account: how much is spent and when it starts anew. */
-export function LimitBars({ limits, now, className, more }: LimitBarsProps) {
+export function LimitBars({ limits, now, className, more, tight }: LimitBarsProps) {
   return (
     <ul className={cn("flex flex-col gap-3 text-small", className)}>
       {limits.map((window) => {
         const percent = percentOf(window);
         const own = more?.(window);
+        const resets = resetWords(window, now);
         return (
           <li key={window.key}>
             <div className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 text-soft-foreground">{window.label}</span>
+              <span className="flex min-w-0 flex-wrap gap-x-2 text-soft-foreground">
+                {window.label}
+                {tight && resets ? <span className="text-muted-foreground tabular-nums">{resets}</span> : null}
+              </span>
               <Percent value={percent} />
             </div>
-            <Bar percent={percent} className="my-1 h-1.5" />
-            <p className="flex justify-between gap-3 text-muted-foreground tabular-nums">
-              {resetWords(window, now)}
-              {own ? <span className="ms-auto">{own.beside}</span> : null}
-            </p>
+            <Bar percent={percent} className={cn("h-1.5", tight ? "mt-1" : "my-1")} />
+            {tight ? null : (
+              <p className="flex justify-between gap-3 text-muted-foreground tabular-nums">
+                {resets}
+                {own ? <span className="ms-auto">{own.beside}</span> : null}
+              </p>
+            )}
             {own?.below}
           </li>
         );

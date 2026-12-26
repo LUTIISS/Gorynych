@@ -83,9 +83,7 @@ const TreeFace = later(() => import("@/later/places").then((file) => file.TreeFa
 export function Sidebar({ onCollapse, children }: { onCollapse(): void; children?: ReactNode }) {
   const ready = useData((data) => data.ready);
   const chats = useData((data) => data.chats);
-  const overlay = useOverlay();
   const keysOf = useKeysOf();
-  const toChats = useWayTo("/chats");
   const now = useNow();
   const archived = chats.filter((chat) => placeOf(chat) === "archive").length;
   const seen = useStore(face, (value) => value);
@@ -131,33 +129,15 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
         <TreeFace />
       ) : (
         <>
-          <div className="flex shrink-0 gap-1 px-2.5 pb-2">
-            {/* Looks like a field and is a door: the search needs more room than there is here */}
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-keyshortcuts={ariaCombo(keysOf("search"))}
-              onClick={() => overlay.open("search")}
-              className="flex h-control min-w-0 flex-1 items-center gap-2 rounded-lg border px-2 text-start text-small text-muted-foreground transition-colors duration-150 hover:border-input hover:text-foreground"
-            >
-              <Search className="size-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{text.search.open}</span>
-              <Hint combo={keysOf("search")} />
-            </button>
-            <Tip label={text.nav.allChats}>
-              <Button asChild variant="ghost" size="icon" className="[&_svg]:size-4">
-                <Link href={toChats} aria-label={text.nav.allChats}>
-                  <List />
-                </Link>
-              </Button>
-            </Tip>
-          </div>
           {ready ? (
             <Chats chats={chats} now={now} archived={archived} view={list} waitingHead={setWaitingHead} />
           ) : (
-            <div className="min-h-24 flex-1 px-2.5">
-              <SkeletonRows count={6} className="h-row" />
-            </div>
+            <>
+              <Finding />
+              <div className="min-h-24 flex-1 px-2.5">
+                <SkeletonRows count={6} className="h-row" />
+              </div>
+            </>
           )}
         </>
       )}
@@ -179,6 +159,46 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
       </nav>
       {children}
     </aside>
+  );
+}
+
+/**
+ * The ways to a chat that is not in sight. There is one field here and never two: with many projects it narrows this list, and the search
+ * through everything stands beside it as a sign. Its keys are the same.
+ */
+function Finding({ field }: { field?: ReactNode }) {
+  const overlay = useOverlay();
+  const keys = useKeysOf()("search");
+  const toChats = useWayTo("/chats");
+  const door = { type: "button", "aria-haspopup": "dialog", "aria-keyshortcuts": ariaCombo(keys), onClick: () => overlay.open("search") } as const;
+  return (
+    <div className="flex shrink-0 gap-1 px-2.5 pb-2">
+      {field ?? (
+        // Looks like a field and is a door: the search needs more room than there is here
+        <button
+          {...door}
+          className="flex h-control min-w-0 flex-1 items-center gap-2 rounded-lg border px-2 text-start text-small text-muted-foreground transition-colors duration-150 hover:border-input hover:text-foreground"
+        >
+          <Search className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{text.search.open}</span>
+          <Hint combo={keys} />
+        </button>
+      )}
+      {field ? (
+        <Tip label={text.search.open} keys={showCombo(keys)}>
+          <Button {...door} variant="ghost" size="icon" className="[&_svg]:size-4" aria-label={text.search.open}>
+            <Search />
+          </Button>
+        </Tip>
+      ) : null}
+      <Tip label={text.nav.allChats}>
+        <Button asChild variant="ghost" size="icon" className="[&_svg]:size-4">
+          <Link href={toChats} aria-label={text.nav.allChats}>
+            <List />
+          </Link>
+        </Button>
+      </Tip>
+    </div>
   );
 }
 
@@ -227,17 +247,21 @@ function Chats({ chats, now, archived, view, waitingHead }: ChatsProps) {
   const empty = projects.length + terminal.length === 0 && !chats.some((chat) => placeOf(chat) === "chats");
   return (
     <div {...hands} className="contents">
-      {hasField ? (
-        <SearchField
-          label={text.chats.filter}
-          value={typed}
-          onChange={setTyped}
-          icon={ListFilter}
-          tight
-          onKeyDown={(event) => event.key === "Escape" && setTyped("")}
-          className="mx-2.5 mb-1.5 shrink-0"
-        />
-      ) : null}
+      <Finding
+        field={
+          hasField ? (
+            <SearchField
+              label={text.chats.filter}
+              value={typed}
+              onChange={setTyped}
+              icon={ListFilter}
+              tight
+              onKeyDown={(event) => event.key === "Escape" && setTyped("")}
+              className="flex-1"
+            />
+          ) : undefined
+        }
+      />
       <nav ref={view} aria-label={text.nav.chats} className="scroller quiet-scrollbar fade-below min-h-24 flex-1 px-2.5 pb-8">
         {nothing || empty ? (
           <p role="status" className="px-2 py-1.5 text-small text-muted-foreground">

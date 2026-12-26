@@ -703,8 +703,8 @@ export const en: Words = {
 
     clock: {
       title: "Schedule",
-      action: "Repeat",
-      actionThis: "Repeat this",
+      action: "Schedule",
+      actionThis: "Send on a schedule",
       said: "On schedule",
       lead: "The Mac writes in a chat on its own, at set times or at intervals. You set it up in the menu of a chat. For something you have already typed, right-click or long-press the send button.",
       none: "Nothing is repeated yet.",
@@ -725,7 +725,7 @@ export const en: Words = {
       already: "Already repeated in this chat",
       change: (words) => `Change: ${words}`,
       toChange: "Change:",
-      begin: "Repeat",
+      begin: "Save",
       remove: "Stop repeating",
       removed: (words) => `No longer repeated: “${words}”`,
       repeats: "Repeated",

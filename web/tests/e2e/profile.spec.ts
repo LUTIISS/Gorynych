@@ -165,7 +165,7 @@ test("what was said by the clock elsewhere fills the form with a press, and fold
   // On a phone the menu of a chat is in the list.
   await page.goto(isWide(viewport?.width) ? `${core.url}/chat/video` : `${core.url}/chats`);
   await page.getByRole("button", { name: /^Действия: Загрузка видео/ }).last().click();
-  await page.getByRole("menuitem", { name: /^Повторять/ }).click();
+  await page.getByRole("menuitem", { name: "По расписанию" }).click();
   const form = page.getByRole("dialog", { name: "Расписание" });
   await form.getByRole("button", { name: /^Что нового за ночь\?/ }).click();
   await expect(form.getByRole("textbox", { name: "Что говорить" })).toHaveValue("Что нового за ночь?");

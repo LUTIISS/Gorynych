@@ -91,7 +91,7 @@ export function LimitsPanel({ now }: { now: number }) {
               <span className="min-w-0 font-medium wrap-anywhere">{nameOf(open)}</span>
               {open.plan ? <span className="text-muted-foreground">{open.plan}</span> : null}
             </p>
-            <LimitBars limits={open.limits} now={now} />
+            <LimitBars limits={open.limits} now={now} tight />
           </Tabs.Content>
         )}
       </Tabs.Root>

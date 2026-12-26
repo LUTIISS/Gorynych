@@ -194,7 +194,7 @@ test("limits in the sidebar open on the fullest account, and the choice of a tab
   await expect(panel.getByRole("tab")).toHaveCount(4);
   await expect(panel.getByRole("tab").first()).toHaveAccessibleName("Claude Работа, 93%");
   await expect(panel.getByRole("tab", { selected: true })).toHaveAccessibleName("Claude Работа, 93%");
-  await expect(panel).toContainText(/5 часов93%сброс через 4[78] мин/);
+  await expect(panel).toContainText(/5 часовсброс через 4[78] мин93%/);
 
   const before = await boxOf(panel);
   const own = panel.getByRole("tab", { name: "Claude Основная" });
