@@ -205,8 +205,7 @@ pub fn sign_in(home: &Path, model: &str) {
     let whose = json!({"chatgpt_plan_type":"pro","chatgpt_user_id":"pretended","chatgpt_account_id":ACCOUNT});
     let words = json!({"email":"user@example.com","exp":4_102_444_800_u32,"https://api.openai.com/auth":whose});
     let token = format!("{}.{}.{}", part(json!({"alg":"none","typ":"JWT"})), part(words), part(json!("pretended")));
-    let tokens =
-        json!({"id_token":token,"access_token":token,"refresh_token":"pretended","account_id":ACCOUNT});
+    let tokens = json!({"id_token":token,"access_token":token,"refresh_token":"pretended","account_id":ACCOUNT});
     let now = jiff::Timestamp::now().to_string();
     let kept = json!({"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":tokens,"last_refresh":now});
     std::fs::write(home.join(".codex/auth.json"), kept.to_string()).unwrap();
