@@ -72,7 +72,9 @@ const jokes: Record<string, Joke> = {
   push: { begin: (page) => goByHand(page, 6.6).then(() => goByHand(page, 6.95, 60)), lasts: 2300 },
   dry: { begin: (page) => goByHand(page, 11.9).then(() => goByHand(page, moments.limits, 90)), lasts: 6000 },
   eyes: { begin: wander, lasts: 2400 },
-  touch: { begin: touch, lasts: 2900 },
+  // On the first screen it fires at its neighbor, and later at the cursor.
+  duel: { begin: touch, lasts: 5000 },
+  touch: { begin: (page) => goByHand(page, moments.asks).then(() => touch(page)), lasts: 2900 },
   salute: { begin: download, lasts: 2500 },
   camp: { begin: (page) => goByHand(page, moments.yours, 3000).then(() => download(page)), lasts: 2700, isWhole: true },
 };

@@ -1,5 +1,5 @@
 import { serve } from "./deeds.ts";
-import { find } from "./dress.ts";
+import { dress, find } from "./dress.ts";
 import { Film, type Pack } from "./film.ts";
 import { apply, type Face, type Layout, layoutOf } from "./layout.ts";
 import { Questions } from "./questions.ts";
@@ -108,20 +108,37 @@ function start() {
     wake();
   });
 
-  // Now and then one of the three blinks.
-  const blink = () => {
+  /** When somebody has last done something here, and whether it is the keyboard that they read with. */
+  let busy = 0;
+  let isByKeys = false;
+  /** When two of the three have last fired at one another, and how long they keep the peace. Each time it is longer. */
+  let [played, peace] = [0, 0];
+  const isAtRest = (now: number) => clock.at(scrollY) < 0.5 && !talk.isWriting && !isByKeys && now - busy > 2000;
+  const hasPointer = matchMedia("(hover: hover)").matches;
+  // Now and then one of the three blinks, or begins to play with its neighbor before somebody who only looks.
+  const stir = () => {
+    const [now, bar] = [performance.now(), Math.floor(Math.random() * 3) as Bar];
     if (!document.hidden) {
-      dragon.blink(Math.floor(Math.random() * 3) as Bar, performance.now());
+      if (isAtRest(now) && now - played > peace) {
+        dragon.duel(bar, now);
+        [played, peace] = [now, Math.max(12_000, peace * 1.7)];
+        // A finger does not feel beforehand that a head is hot, so every other time the head shows it.
+      } else if (!hasPointer && isAtRest(now) && !dragon.jokes.isOn && Math.random() < 0.5) dragon.simmer(bar, now);
+      else dragon.blink(bar, now);
       wake();
     }
-    setTimeout(blink, 3000 + Math.random() * 5000);
+    setTimeout(stir, 3000 + Math.random() * 5000);
   };
-  setTimeout(blink, 7000);
+  setTimeout(stir, 7000);
+  addEventListener("keydown", () => (isByKeys = true));
+  for (const type of ["wheel", "pointerdown"] as const) addEventListener(type, () => (isByKeys = false), { passive: true });
   // They look after the pointer. After a finger as well, and then along with the page that it moves.
   let isFinger = false;
   const follow = ({ pointerType, clientX, clientY }: PointerEvent) => {
+    const now = (busy = performance.now());
     isFinger = pointerType !== "mouse";
-    dragon.gaze.follow([clientX, clientY], performance.now());
+    dragon.gaze.follow([clientX, clientY], now);
+    dress(page, "cursor", !isFinger && dragon.isWithin(now) ? "pointer" : "");
     wake();
   };
   addEventListener("pointermove", follow, { passive: true });
@@ -130,6 +147,7 @@ function start() {
   const goAlong = () => {
     if (isFinger && scrollY !== last) dragon.gaze.along(Math.sign(scrollY - last), performance.now());
     last = scrollY;
+    busy = performance.now();
     push();
     wake();
   };
@@ -138,6 +156,8 @@ function start() {
     if ((event.target as Element).closest?.("a, button")) return;
     follow(event);
     dragon.touch(performance.now());
+    // Whoever has set them off has seen it, and they do not begin by themselves soon after.
+    if (dragon.jokes.isOn) [played, peace] = [busy, Math.max(12_000, peace)];
   });
 
   // They look up when somebody is about to take them along, and salute when it happens.

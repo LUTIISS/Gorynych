@@ -3,9 +3,13 @@ import { loaded, stopClock, written } from "../scenes/film.ts";
 
 const HEADS = ["claude", "codex", "antigravity"];
 
+/** Two of the heads play before whoever only looks, and never before somebody who reads with the keyboard (main.ts). A test needs it quiet. */
+const readByKeys = (page: Page) => page.keyboard.press("Shift");
+
 /** Opens the page and waits until the first answers are written and the later scenes are there. */
 export async function open(page: Page, address = "/") {
   await page.goto(address);
+  await readByKeys(page);
   await loaded(page);
   await written(page);
 }
@@ -14,6 +18,7 @@ export async function open(page: Page, address = "/") {
 export async function openByHand(page: Page, pass = 9000) {
   await stopClock(page);
   await page.goto("/");
+  await readByKeys(page);
   await loaded(page);
   await page.clock.runFor(pass);
 }

@@ -53,6 +53,12 @@ export class Gaze {
     return this.at && [this.at[0], this.at[1] - this.top];
   }
 
+  /** One of them has turned around, whatever it would like to look at. */
+  face(bar: Bar, way: Way) {
+    const own = this.ways[bar];
+    if (own) own.way = own.wish = way;
+  }
+
   /** Which of these places the pointer has just come close to, if any. */
   nearest(places: Point[], size: number, now: number): number {
     const [x, y] = now - this.moved < 200 && this.place ? this.place : [Number.POSITIVE_INFINITY, 0];

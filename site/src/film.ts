@@ -140,7 +140,7 @@ export class Film {
     this.pocket?.paint(time, now, layout, frame);
     this.above?.paint(time, layout, frame);
     this.dragon.works = [talk.isBusy(0, now), talk.isBusy(1, now), talk.isBusy(2, now)];
-    this.dragon.paint(time, now, layout, this.marks, this.above?.columns ?? this.marks.lanes, frame, age, this.endTop - scroll);
+    this.dragon.paint(time, now, layout, this.marks, this.above?.columns ?? this.marks.lanes, frame, age, [-gone, this.endTop - scroll]);
   }
 
   /** The chat of the first scenes in the window of the Mac. */

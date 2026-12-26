@@ -30,6 +30,8 @@ async function open(browser: Browser, address: string, [width, height]: number[]
   const page = await browser.newPage({ viewport: { width: width!, height: height! }, deviceScaleFactor: scale });
   await stopClock(page);
   await page.goto(address);
+  // Nobody plays before somebody who reads with the keyboard, and a picture is taken when they are quiet.
+  await page.keyboard.press("Shift");
   await page.addStyleTag({ content: style });
   await loaded(page);
   // The answers are written, and the necks have come to rest.

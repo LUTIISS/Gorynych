@@ -3,6 +3,51 @@ import { SERIOUS, SHUT, WIDE } from "./necks.ts";
 
 /** The jokes of the later scenes, written as jokes.ts explains. The build puts them beside those scenes, and not into the script. */
 export const scores: Scores = {
+  /**
+   * Two of them on the first screen, whoever they are: the first one begins, and the second one answers. It may begin by itself, so it is
+   * over after five seconds, and nobody has to stop it.
+   */
+  duel: {
+    from: 0,
+    to: 0.5,
+    lasts: 5000,
+    point: 0,
+    heads: [
+      {
+        // It turns around, aims, and is very pleased with itself. Until the other one comes up again.
+        faces: [0, 1, 3950, 0],
+        fire: [780, 27, 480],
+        lid: [0, 0, 1330, -0.2, 2170, WIDE, 2540, SHUT, 3280, WIDE, 3430, SHUT, 3540, WIDE, 4050, SERIOUS],
+        ducks: [2540, 0, 2690, 1, 3060, 1, 3280, 0],
+        soot: [2640, 4800],
+        shakes: [4620, 4950],
+      },
+      {
+        // It hears the breath, looks around, and has all of it in its face.
+        faces: [470, 1, 3950, 0],
+        lid: [470, WIDE, 830, SHUT, 1900, WIDE, 2020, SHUT, 2120, 0, 2990, -0.2, 3280, WIDE, 4050, SERIOUS],
+        ducks: [860, 0, 1010, 1, 1640, 1, 1880, 0],
+        fire: [2460, 27, 480],
+        soot: [950, 4740],
+        shakes: [4560, 4900],
+      },
+      undefined,
+    ],
+    smoke: [
+      [1130, 1, "wisp"],
+      [1340, 1, "cloud"],
+      [1400, 0, "nose"],
+      [1580, 1, "wisp"],
+      [2830, 0, "wisp"],
+      [2960, 0, "cloud"],
+      [3080, 1, "nose"],
+      [3600, 1, "nose"],
+      [3700, 0, "nose"],
+      [4680, 1, "wisp"],
+      [4760, 0, "wisp"],
+    ],
+  },
+
   /** The work comes back, and the review is a roast. */
   roast: {
     from: 2.36,

@@ -2,10 +2,10 @@ import { isNew } from "./dress.ts";
 import { flame, MOUTH, NOSE, type Puff, Smoke, soot } from "./fire.ts";
 import { Follower } from "./follower.ts";
 import { Gaze, type Look, MANNERS } from "./gaze.ts";
-import { Jokes, type Mood, type Room } from "./jokes.ts";
+import { Jokes, type Mood, RANGE, type Room } from "./jokes.ts";
 import type { Box, Layout } from "./layout.ts";
 import { during, rounds, since } from "./moments.ts";
-import { draw, type Head, type Neck, type Point, SERIOUS, type Shape, SHORT, SHUT, type Three, WIDE } from "./necks.ts";
+import { draw, type Head, type Neck, type Point, SERIOUS, type Shape, SHORT, SHUT, SNOUT, type Three, WIDE } from "./necks.ts";
 import { campAt, edgeOf, isAsking, type Marks, ROW, sizeAt, SLEEP, type Stand, standsAt, three } from "./stands.ts";
 import type { Bar } from "./talk.ts";
 import { clamp, mix, soft } from "./time.ts";
@@ -90,6 +90,10 @@ export class Dragon {
     tilt: new Follower(0, MANNERS[bar].turns),
     /** Whoever snores lies on its back. */
     upright: new Follower(1, 90),
+    /** A joke moves it back and down. When the page goes on before that is over, it does not jump. */
+    back: new Follower(0, 18),
+    aim: new Follower(0, 70),
+    ducks: new Follower(0, 26),
   }));
   /** Until when an eye is shut, wide open, or awake in the camp. */
   private readonly shut: Three<number> = [0, 0, 0];
@@ -107,6 +111,9 @@ export class Dragon {
   private heads: (Head | undefined)[] = [];
   private part = 1;
   private puffed = 0;
+  /** How many times the one in the middle has fired. */
+  private turns = 0;
+  private simmers: Bar | undefined;
   /** Where they are drawn: on the stage, and at the end in the camp, which goes with the words. */
   private readonly places: [stage: SVGSVGElement, camp: SVGSVGElement];
   private readonly all = group();
@@ -162,11 +169,29 @@ export class Dragon {
     this.awake[bar] = now + 900;
   }
 
+  /** It looks up, and some smoke comes out of its nose. */
+  simmer(bar: Bar, now: number) {
+    this.look(bar, now);
+    this.simmers = bar;
+  }
+
+  /** Whether a press where the pointer is now sets one of them off. Only on the first screen each stands by itself. */
+  isWithin(now: number): boolean {
+    return this.own < 1 && !this.jokes.isOn && this.nearest(13, now) >= 0;
+  }
+
+  /** The one that is pressed fires at its neighbor. The one in the middle has two of them, and takes turns. */
+  duel(bar: Bar, now: number) {
+    if (bar === 1) this.turns += 1;
+    this.jokes.duel(bar, bar === 1 ? (this.turns % 2 ? 0 : 2) : 1, now);
+  }
+
   /** Somebody presses where the pointer is now. A head does not like that. */
   touch(now: number) {
+    if (this.isWithin(now)) return this.duel(this.nearest(13, now) as Bar, now);
     const bar = this.nearest(10, now);
     const head = this.heads[bar];
-    if (!head) return;
+    if (!head || this.own < 1) return;
     const [[x], [ahead], [behind]] = [this.gaze.place!, head(1, 0), head(0, 0)];
     this.jokes.singe(bar as Bar, (x - behind) / (ahead - behind), now);
   }
@@ -176,8 +201,8 @@ export class Dragon {
     return this.gaze.nearest(this.heads.map((head) => head?.(...MIDDLE) ?? [1e9, 0]), far * this.part, now);
   }
 
-  /** `age` is how long the page has been open, in milliseconds, and `campTop` where the last scene begins in the browser. */
-  paint(time: number, now: number, layout: Layout, marks: Marks, columns: Three<number>, frame: Box, age: number, campTop: number) {
+  /** `age` is how long the page has been open, in milliseconds, and `tops` where the stage and the last scene begin in the browser. */
+  paint(time: number, now: number, layout: Layout, marks: Marks, columns: Three<number>, frame: Box, age: number, tops: [stage: number, camp: number]) {
     const passed = Math.min(64, now - this.before);
     this.before = now;
     const { jokes, gaze, moves } = this;
@@ -190,13 +215,13 @@ export class Dragon {
       this.smoke.clear();
     }
     this.isCamp = isCamp;
-    gaze.top = isCamp ? campTop : 0;
+    gaze.top = tops[Number(isCamp)]!;
     const part = (this.part = isCamp ? layout.camp.part : sizeAt(own, layout));
     const floor = isCamp ? layout.ground + 60 * part : frame.y + 30;
     // It goes on to the second subscription with the page, or by itself when that is about to run dry.
     const more = this.more.to(jokes.about === "dry" ? 1 : during(own, "measuresMore"), passed);
     // They set out when the ground on which they lie comes into sight.
-    if (isCamp && this.setOut === 0 && campTop + layout.ground < layout.height + 40 * part) {
+    if (isCamp && this.setOut === 0 && gaze.top + layout.ground < layout.height + 40 * part) {
       this.setOut = now;
       this.awake.forEach((_, bar) => (this.awake[bar] = now + SLEEP.level[bar]! * HOME.later + HOME.takes + HOME.liesDown));
     }
@@ -218,7 +243,9 @@ export class Dragon {
       if (!isCamp) return layout.beside ? 0 : frame.y - layout.strip;
       return Math.max(0, ...layout.ends.filter(([right]) => right > x).map(([, bottom]) => bottom + 6));
     };
+    if (this.works.some(Boolean)) jokes.hush();
     const moods = jokes.moods(time, now, this.roomFor(stands, layout, roof, frame.y));
+    moods.forEach((mood, bar) => mood?.way !== undefined && gaze.face(bar as Bar, mood.way || stands[bar]!.way));
     if (isCamp) this.wake(now);
     const looks = three((bar) => {
       const { root, row, way, free } = stands[bar];
@@ -273,7 +300,7 @@ export class Dragon {
     const isBody = own < 1 || (own > since.overPhone && own < since.overWindow);
     this.paintNecks(shapes.filter(({ neck }) => outs[neck as Bar] > 0), flips, isBody);
     this.paintTracks(own, layout, necks);
-    this.paintFire(moods, now);
+    this.paintFire(moods, now, isCamp ? floor : frame.y);
     set(this.cloud, "d", this.smoke.at(now, roof));
   }
 
@@ -281,8 +308,16 @@ export class Dragon {
   private roomFor(stands: Three<Stand>, layout: Layout, roof: (x: number) => number, edge: number): Three<Room> {
     const { part, isCamp } = this;
     const ats = stands.map(({ root, way, reach }) => (root + way * reach) / part) as Three<number>;
+    const [one, two] = this.jokes.pair ?? [0, 1];
+    /** Between the two when they are turned to each other, from snout to snout. */
+    const free = (Math.abs(stands[one].root - stands[two].root) - stands[one].reach - stands[two].reach) / part - 2 * SNOUT;
+    const toOther = (bar: Bar): Room["toOther"] => {
+      const [own, other] = [stands[bar], stands[bar === one ? two : one]];
+      return [other.root > own.root ? 1 : -1, (RANGE + 3 - free) / 2, Math.atan2(other.row - own.row, (RANGE + 16) * part)];
+    };
     return three((bar) => ({
       other: ats[1] - ats[0],
+      toOther: toOther(bar),
       // Among the limits it is what is left of a subscription.
       ahead: stands[bar].isMeasure ? ats[bar] - edgeOf(layout) / part - 5 : 99,
       above: ((isCamp ? stands[bar].row : edge) - roof((ats[bar] - 9) * part)) / part - RISEN.head - (isCamp ? RISEN.inCamp : 0),
@@ -303,17 +338,19 @@ export class Dragon {
     const { root, reach, row, bow } = stand;
     const move = this.moves[bar];
     const { way } = look;
-    const { back = 0, rise = 0 } = mood;
+    const { rise = 0 } = mood;
+    const back = move.back.to(mood.back ?? 0, passed);
+    const gone = move.ducks.to(mood.ducks ?? 0, passed);
     const [ahead, down] = mood.eye ?? look.eye;
-    // A long neck gets shorter. One that is too short for that goes aside.
-    const shorter = Math.min(back * part, reach - SHORT * part);
+    // A long neck gets shorter. One that is too short for that goes aside, and whoever aims keeps enough of it to bend.
+    const shorter = Math.min(back * part, reach - (mood.way ? 16 : SHORT) * part);
     const from = root - way * (back * part - shorter);
-    const tilt = move.tilt.to(isCamp ? SLEEP.tilt[bar] * lies : look.tilt, passed) + (mood.tilt ?? 0);
+    const tilt = move.tilt.to(isCamp ? SLEEP.tilt[bar] * lies : look.tilt, passed) + move.aim.to(mood.aim ?? 0, passed) + (mood.tilt ?? 0);
     return {
       root: from,
       at: from + way * (reach - shorter),
       row: row - this.pushed * (0.15 + 0.08 * SLEEP.level[bar]),
-      sunk: sunk + rise * ducks,
+      sunk: sunk + rise * ducks + gone * (ducks + 7 * part),
       bow: mood.bow ?? Math.max(bow, works),
       lid: move.lid.to(mood.lid ?? look.lid, passed),
       eye: [move.ahead.to(ahead, passed), move.down.to(down, passed)],
@@ -344,7 +381,7 @@ export class Dragon {
   }
 
   /** What comes out of their mouths, and what it leaves behind. */
-  private paintFire(moods: Three<Mood | undefined>, now: number) {
+  private paintFire(moods: Three<Mood | undefined>, now: number, edge: number) {
     const { heads, jokes, gaze, smoke, part } = this;
     const flames = heads.flatMap((head, bar) => {
       const [long, gone] = moods[bar]?.fire ?? [0, 0];
@@ -352,12 +389,15 @@ export class Dragon {
     });
     this.fire.forEach((path, place) => set(path, "d", flames.map((both) => both[place]).join("")));
     set(this.soot, "d", heads.map((head, bar) => (head && moods[bar]?.soot ? soot(head) : "")).join(""));
-    const puff = (what: Puff, at: Point | undefined) => at && smoke.add(what, at, part, now);
+    // Smoke of somebody who has gone down comes up over the edge.
+    const puff = (what: Puff, at: Point | undefined) => at && smoke.add(what, [at[0], Math.min(at[1], edge)], part, now);
     for (const [, whose, what] of jokes.puffs(now)) {
       const isNose = what === "nose";
       const [ahead, down] = isNose ? NOSE : MOUTH;
       puff(isNose ? "wisp" : what, whose === "pointer" ? gaze.place : heads[whose]?.(ahead + 2, down));
     }
+    if (this.simmers !== undefined) puff("wisp", heads[this.simmers]?.(...NOSE));
+    this.simmers = undefined;
     // Whoever is pushed grumbles, and the one on top is the angriest. Otherwise somebody snores.
     const isPushed = this.pushed > PUSHED;
     const often = isPushed ? 380 : SNORE;

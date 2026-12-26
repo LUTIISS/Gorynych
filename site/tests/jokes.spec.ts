@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { goByHand, goTo, moments } from "../scenes/film.ts";
+import { goByHand, goTo, loaded, moments, stopClock } from "../scenes/film.ts";
 import { difference } from "../scenes/pictures.ts";
 import { Gaze } from "../src/gaze.ts";
 import { moodsOf } from "../src/jokes.ts";
@@ -275,8 +275,121 @@ test.describe("each joke at its moment, and only once", () => {
     });
   }
 
-  test("a head that is touched keeps its distance and singes the cursor", async ({ page }) => {
+  /** Presses a head, as with a mouse. And a key afterwards, or two of them could begin to play by themselves while the rest is watched. */
+  const press = async (page: Page, { x, y }: Head) => {
+    await page.mouse.move(x, y);
+    await page.clock.runFor(60);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.press("Shift");
+  };
+
+  test("whoever presses a head on the first screen sets it off: the neighbor ducks, comes up black, and answers", async ({ page, isMobile }) => {
     await openByHand(page);
+    const before = (await faces(page)) as [Head, Head, Head];
+    const edge = (await page.locator(".window").boundingBox())!.y;
+    const cursor = () => page.evaluate(() => getComputedStyle(document.documentElement).cursor);
+    if (!isMobile) {
+      await page.mouse.move(before[1].x, before[1].y);
+      expect(await cursor(), "it can be seen that it can be pressed").toBe("pointer");
+      await page.mouse.move(before[1].x, before[1].y + 260);
+      expect(await cursor()).not.toBe("pointer");
+    }
+    await press(page, before[0]);
+    const { seen } = await watch(page, 5600);
+    const at = (from: number, to: number) => seen.slice(Math.round(from / STEP), Math.round(to / STEP));
+    const mouths = (from: number, to: number) => at(from, to).flatMap(({ flames }) => flames.map(({ x }) => x));
+    // The first one is turned to the second one, and the flame comes out of its mouth.
+    expect(mouths(0, 1500).length).toBeGreaterThan(4);
+    for (const { heads: [claude], flames } of at(840, 1080)) {
+      expect(claude!.looks).toBe("right");
+      for (const { x } of flames) expect(x).toBeGreaterThan(claude!.x);
+    }
+    expect(at(1200, 1600).every(({ heads }) => heads[1]!.y > edge), "the second one is down behind the window").toBe(true);
+    expect(at(1200, 1900).some(({ smokes }) => smokes), "and coughs there").toBe(true);
+    expect(seen[0]!.isSooty).toBe(false);
+    expect(at(1980, 2400).every(({ isSooty, heads }) => isSooty && heads[1]!.y < edge && heads[1]!.looks === "left"), "it comes up black").toBe(true);
+    // Now it is the other way round.
+    expect(mouths(1500, 2400)).toEqual([]);
+    expect(Math.min(...mouths(2400, 3100))).toBeGreaterThan(at(2520, 2580)[0]!.heads[0]!.x);
+    expect(at(2800, 3000).every(({ heads }) => heads[0]!.y > edge)).toBe(true);
+    expect(mouths(3100, 5600)).toEqual([]);
+    expect(seen.every(({ flames }) => flames.length <= 1), "one at a time").toBe(true);
+    // In the end nobody has seen anything.
+    await page.clock.runFor(6000);
+    expect((await blaze(page)).isSooty).toBe(false);
+    for (const [bar, { x, y, looks }] of (await faces(page)).entries()) {
+      expect(Math.hypot(x - before[bar]!.x, y - before[bar]!.y)).toBeLessThan(3);
+      expect(looks).toBe(before[bar]!.looks);
+    }
+  });
+
+  test("the one in the middle has two neighbors, and takes turns", async ({ page }) => {
+    await openByHand(page);
+    const ways: string[] = [];
+    for (let time = 0; time < 2; time += 1) {
+      await press(page, (await faces(page))[1]!);
+      await page.clock.runFor(900);
+      ways.push((await faces(page))[1]!.looks);
+      expect((await blaze(page)).flames).toHaveLength(1);
+      await page.clock.runFor(14_000);
+    }
+    expect(ways).toEqual(["left", "right"]);
+  });
+
+  test("a few seconds after they have come up two of them play by themselves, and then they keep the peace for a while", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(() => (Math.random = () => 0.4));
+    await stopClock(page);
+    await page.goto("/");
+    await loaded(page);
+    const begins: number[] = [];
+    let last = -9000;
+    for (let ms = 0; ms < 42_000; ms += 200) {
+      await page.clock.runFor(200);
+      if ((await blaze(page)).flames.length === 0) continue;
+      if (ms - last > 5000) begins.push(ms);
+      last = ms;
+    }
+    expect(begins.length).toBeGreaterThan(1);
+    expect(begins[0]).toBeGreaterThan(5000);
+    expect(begins[0]).toBeLessThan(15_000);
+    expect(begins[1]! - begins[0]!).toBeGreaterThan(12_000);
+    if (begins[2]) expect(begins[2] - begins[1]!, "and each time for longer").toBeGreaterThan(18_000);
+  });
+
+  for (const [who, does] of [
+    ["reads with the keyboard", (page: Page) => page.keyboard.press("Tab").then(() => {})],
+    ["has gone on to the next scene", (page: Page) => goByHand(page, 1.2, 0)],
+  ] as const) {
+    test(`nobody plays before somebody who ${who}`, async ({ page }) => {
+      await page.addInitScript(() => (Math.random = () => 0.4));
+      await stopClock(page);
+      await page.goto("/");
+      await loaded(page);
+      await page.clock.runFor(1500);
+      await does(page);
+      for (let ms = 0; ms < 24_000; ms += 300) {
+        await page.clock.runFor(300);
+        expect((await blaze(page)).flames, `after ${ms} ms`).toEqual([]);
+      }
+    });
+  }
+
+  test("when there is work to do the play is over", async ({ page }) => {
+    await openByHand(page);
+    await press(page, (await faces(page))[0]!);
+    await page.clock.runFor(500);
+    await page.getByRole("button", { name: "Напиши тест" }).press("Enter");
+    await page.clock.runFor(1700);
+    const edge = (await page.locator(".window").boundingBox())!.y;
+    expect((await faces(page)).every(({ y }) => y > edge), "all three write").toBe(true);
+    expect((await watch(page, 1500)).isFire).toBe(false);
+  });
+
+  test("later in the film a head that is touched keeps its distance and singes the cursor", async ({ page }) => {
+    await openByHand(page);
+    await goByHand(page, moments.asks, 1500);
     const [, codex] = await faces(page);
     const { x, y } = codex!;
     await page.mouse.move(x, y);
@@ -287,7 +400,7 @@ test.describe("each joke at its moment, and only once", () => {
     expect(isFire).toBe(true);
     expect(seen.filter(({ flames }) => flames.length > 1)).toEqual([]);
     // Now it is on the other side of the flame.
-    expect((await faces(page))[1]!.x).toBeLessThan(x - 8);
+    expect((await faces(page))[1]!.x).toBeGreaterThan(x + 8);
     expect(seen.at(-1)!.smokes, "the cursor smokes").toBe(true);
     await page.clock.runFor(4000);
     await page.mouse.move(x, y + 300);
@@ -322,9 +435,13 @@ test("nothing that burns or smokes lies on words, on a phone, an iPad and a Mac"
     const page = await browser.newPage({ viewport: { width, height }, baseURL });
     await openByHand(page);
     const salute = () => page.locator(".get:visible").last().evaluate((one: HTMLElement) => { one.removeAttribute("href"); one.click(); });
-    for (const [name, moment, lasts] of [["salute", 0, 2600], ["roast", 2.58, 3600], ["ring", 2.96, 2600], ["push", 6.95, 2600], ["dry", 12.7, 5600], ["camp", 14, 3000]] as const) {
+    for (const [name, moment, lasts] of [["salute", 0, 2600], ["duel", 0, 4600], ["roast", 2.58, 3600], ["ring", 2.96, 2600], ["push", 6.95, 2600], ["dry", 12.7, 5600], ["camp", 14, 3000]] as const) {
       if (moment) await goByHand(page, moment, name === "camp" ? 2500 : 0);
       if (name === "salute" || name === "camp") await salute();
+      if (name === "duel") {
+        const [, , { x, y }] = (await faces(page)) as [Head, Head, Head];
+        await page.mouse.click(x, y);
+      }
       let isAnything = false;
       for (let ms = 0; ms < lasts; ms += 90) {
         const { flames, smokes } = await blaze(page);

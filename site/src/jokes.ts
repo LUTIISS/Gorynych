@@ -15,6 +15,11 @@ import { clamp, mix, soft } from "./time.ts";
 export interface Mood {
   /** So far back from its place, in parts. Below 0 it pushes ahead. */
   back?: number;
+  /** Which way it is turned, and how it holds its head for that. 0 is the way of the scene. */
+  way?: -1 | 0 | 1;
+  aim?: number;
+  /** How far it has gone down behind the window, from 0 to 1. */
+  ducks?: number;
   bow?: number;
   tilt?: number;
   /** How much of the way straight up it looks, from 0 to 1. */
@@ -39,11 +44,14 @@ interface Part {
   mouth?: number[];
   /** How far it keeps from the one it has to do with. In the end it goes back to its place. */
   keeps?: number[];
+  /** Whether it is turned to the other one (1) and has taken its place opposite to it, or not (0). */
+  faces?: number[];
+  ducks?: number[];
   lid?: number[];
   /** A moment, and how far ahead and down the eye looks from then on. */
   eye?: number[];
-  /** From when on it is black. */
-  soot?: number;
+  /** From when on it is black, and until when if that is not left to what comes after it. */
+  soot?: number | [from: number, to: number];
   gulp?: [from: number, to: number];
   shakes?: [from: number, to: number];
   /** When it burns, how long the flame is, and how long it takes. The breath before it comes by itself. */
@@ -71,13 +79,18 @@ export interface Room {
   /** How long a flame can be, ahead and straight up. */
   ahead: number;
   above: number;
+  /** For two that face each other: the way to the other one, how far each of them steps back for it, and how it holds its head to aim. */
+  toOther?: [way: -1 | 1, back: number, aim: number];
 }
+
+/** So far from snout to snout are two that fire at one another. */
+export const RANGE = 27;
 
 /** Whoever has no fire left hangs its head until the page is somewhere else. */
 export const SPENT = { tilt: 0.34, lid: -0.1 };
 
 /** The jokes of the later scenes (scores.ts). They come with those scenes. */
-export type Scores = Record<"roast" | "ring" | "push" | "dry", Joke>;
+export type Scores = Record<"roast" | "ring" | "push" | "dry" | "duel", Joke>;
 type Name = keyof Scores;
 
 /** Somebody has touched it. It keeps its distance from the cursor for as long as that smokes. */
@@ -131,8 +144,8 @@ function latest(ms: number, line: number[], size: number): number[] | undefined 
 const within = (ms: number, [from, to]: [number, number]) => ms > from && ms < to;
 
 /** The part of a head at a moment. `room` is what is around it. */
-function moodOf(ms: number, part: Part, { other, ahead, above }: Room): Mood {
-  const { keeps, lid, eye, soot, shakes, fire, rise } = part;
+function moodOf(ms: number, part: Part, { other, ahead, above, toOther }: Room): Mood {
+  const { keeps, faces, lid, eye, soot, shakes, fire, rise } = part;
   const mood: Mood = {};
   const lines = { ...part };
   let { gulp } = part;
@@ -147,15 +160,20 @@ function moodOf(ms: number, part: Part, { other, ahead, above }: Room): Mood {
     if (within(ms, [at, end])) mood.fire = [Math.min(long, rise ? above : ahead) * clamp((ms - at) / 130), clamp((ms - end + 190) / 190)];
   }
   if (keeps) lines.back = [0, other, ...keeps, keeps.at(-2)! + 700, other];
-  for (const name of ["back", "bow", "tilt", "rise", "cheeks", "mouth"] as const) {
+  for (const name of ["back", "bow", "tilt", "rise", "cheeks", "mouth", "ducks"] as const) {
     if (lines[name]) mood[name] = along(ms, lines[name]);
   }
   if (keeps) mood.back! -= other;
+  if (faces && toOther) {
+    const [way, back, aim] = toOther;
+    mood.way = latest(ms, faces, 1)?.[0] ? way : 0;
+    if (mood.way) Object.assign(mood, { back: (mood.back ?? 0) + back, aim });
+  }
   if (shakes && within(ms, shakes)) mood.back = (mood.back ?? 0) + 0.4 * Math.sin(ms / 8);
   if (gulp && within(ms, gulp)) mood.gulp = (ms - gulp[0]) / (gulp[1] - gulp[0]);
   if (lid) mood.lid = latest(ms, lid, 1)?.[0];
   if (eye) mood.eye = latest(ms, eye, 2) as Point | undefined;
-  if (soot) mood.soot = ms > soot;
+  if (soot) mood.soot = typeof soot === "number" ? ms > soot : within(ms, soot);
   return mood;
 }
 
@@ -174,6 +192,8 @@ export class Jokes {
   private before = 0;
   /** Where on a head somebody has touched it, if that is what it is about: so far ahead of the end of its neck. */
   private touched: number | undefined;
+  /** The two that fire at one another, if that is what it is about. */
+  pair: [Bar, Bar] | undefined;
   /** The one that the page has come to, and since when. Whoever flies past does not begin it. */
   private near: { name: Name | undefined; since: number } = { name: undefined, since: 0 };
 
@@ -204,7 +224,7 @@ export class Jokes {
       this.joke = this.name = undefined;
     }
     const all = Object.entries(this.scores) as [Name, Joke][];
-    const [next, score] = all.find(([one, { from, to }]) => time >= from && time <= to && !this.told.has(one)) ?? [];
+    const [next, score] = all.find(([one, { from, to }]) => one !== "duel" && time >= from && time <= to && !this.told.has(one)) ?? [];
     if (next !== this.near.name) this.near = { name: next, since: now };
     if (!this.joke && score && now - this.near.since > 90) this.begin(score, now, next);
   }
@@ -213,6 +233,21 @@ export class Jokes {
     if (this.joke) return;
     this.begin(singe(whose), now);
     this.touched = touched;
+  }
+
+  /** Two of them fire at one another. The first one begins. */
+  duel(one: Bar, other: Bar, now: number) {
+    const { duel } = this.scores;
+    if (!duel || this.joke) return;
+    const pair: [Bar, Bar] = [one, other];
+    const heads = [0, 1, 2].map((bar) => duel.heads[pair.indexOf(bar as Bar)]) as Joke["heads"];
+    this.begin({ ...duel, heads, smoke: duel.smoke.map(([ms, whose, what]) => [ms, pair[whose as 0 | 1]!, what]) }, now);
+    this.pair = pair;
+  }
+
+  /** Whatever two of them play is over at once when there is work to do. */
+  hush() {
+    if (this.pair) this.joke = this.pair = undefined;
   }
 
   salute(now: number) {
@@ -236,6 +271,6 @@ export class Jokes {
   }
 
   private begin(joke: Joke, now: number, name?: Name) {
-    Object.assign(this, { joke, name, begins: now, before: now, touched: undefined });
+    Object.assign(this, { joke, name, begins: now, before: now, touched: undefined, pair: undefined });
   }
 }
