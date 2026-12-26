@@ -73,7 +73,9 @@ again. Hence a certificate of our own, made once with `packaging/macos/certifica
 **It is the one secret of this project.** Whoever has it can make an app that is taken for this one, with all its permissions, and every
 Gorynych would install it by itself. It lies in a folder outside of the repository, and `GORYNYCH_SIGNING` names that folder. Nobody opens
 it, copies it or prints it; the script takes it into a keychain that lives for a few seconds. It is not on GitHub either: what is built there
-(`.github/workflows/mac.yml`) is signed by nobody, and no Gorynych would take it for an update. If it is lost, there is no way back: nobody gets an update any more, and everybody has to install the app by hand. Without it
+(`.github/workflows/mac.yml`) is signed by nobody, and no Gorynych would take it for an update. The person whose key it is can take the
+password away from it with `packaging/macos/keep-key.sh`: then macOS asks them once before every release, and a copy of the certificate lies on
+another drive. If it is lost, there is no way back: nobody gets an update any more, and everybody has to install the app by hand. Without it
 the script says "signing ad hoc", which is fine for trying something out. `codesign -dr - dist/Gorynych.app` tells afterwards: a build of
 ours names a `certificate leaf`.
 

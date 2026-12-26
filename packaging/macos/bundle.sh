@@ -54,7 +54,9 @@ if [ ${#p12} -gt 0 ]; then
     security create-keychain -p "$secret" "$keychain"
     trap 'security delete-keychain "$keychain"' EXIT
     security unlock-keychain -p "$secret" "$keychain"
-    security import "${p12[1]}" -k "$keychain" -P "$(cat "$signing/password")" -T /usr/bin/codesign > /dev/null
+    # Beside the certificate, or in the keychain of the person (keep-key.sh). There macOS asks them first, once for each release.
+    password=$([ -f "$signing/password" ] && cat "$signing/password" || security find-generic-password -s gorynych-signing -w)
+    security import "${p12[1]}" -k "$keychain" -P "$password" -T /usr/bin/codesign > /dev/null
     security set-key-partition-list -S apple-tool:,apple: -s -k "$secret" "$keychain" > /dev/null
     identity=$(security find-identity -p codesigning "$keychain" | awk '/ [0-9A-F]{40} / { print $2; exit }')
     sign=(codesign --force "${runtime[@]}" --keychain "$keychain" --sign "$identity")

@@ -7,8 +7,8 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md", "site/**", "scripts/desktop/**", ".github/workflows/desktop.yml", ".github/workflows/first-day.yml", "scripts/first-day.sh"]
+  # Always all of them: a pull request can only be taken when "All tests" has answered, also when it changes nothing but words.
   pull_request:
-    paths-ignore: ["**.md", "site/**", "scripts/desktop/**", ".github/workflows/desktop.yml", ".github/workflows/first-day.yml", "scripts/first-day.sh"]
   workflow_dispatch:
 
 permissions:
