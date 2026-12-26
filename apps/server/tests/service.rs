@@ -4,7 +4,7 @@ mod phone;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use axum::Router;
@@ -49,9 +49,17 @@ impl Said {
     }
 }
 
+/// The `git` of macOS looks for the real one when it is used for the first time after a start. On a slow Mac that takes longer than the core
+/// waits for an answer, and here it would come in the middle of some test.
+fn wake_git() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| drop(std::process::Command::new("git").arg("--version").output()));
+}
+
 impl Desk {
     async fn new() -> Self {
         gorynych_stand_in::install();
+        wake_git();
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("Проект");
         std::fs::create_dir(&folder).unwrap();
