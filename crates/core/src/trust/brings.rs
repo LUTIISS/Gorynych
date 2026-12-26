@@ -17,6 +17,7 @@ use sha2::{Digest as _, Sha256};
 use super::{Kind, Thing, hex, trusts};
 use crate::papers::is_secret;
 use crate::provider::Provider;
+use crate::risk::words_in;
 use crate::say;
 use crate::skills;
 use crate::tools::seen;
@@ -633,7 +634,7 @@ impl Look<'_> {
         // `npm run lint` calls what stands there.
         let words: Vec<&str> = bare.split(ends).collect();
         if words.iter().any(|word| ["npm", "pnpm", "yarn", "bun", "npx"].contains(word)) {
-            let package = std::fs::read_to_string(self.folder.join("package.json")).unwrap_or_default();
+            let package = words_in(&self.folder.join("package.json"), LARGEST).unwrap_or_default();
             let package = serde_json::from_str::<Value>(&package).unwrap_or_default();
             found.extend(words.iter().filter_map(|word| package["scripts"][*word].as_str().map(str::to_owned)));
         }
@@ -759,7 +760,7 @@ pub(super) fn closed(levels: &[PathBuf]) -> Closed {
 pub(super) fn rules(of: Provider, levels: &[PathBuf]) -> Option<String> {
     let first = |level: &Path, names: &[&str]| {
         let found = names.iter().map(|name| level.join(name)).find(|file| file.is_file() && !is_secret(file))?;
-        let text = std::fs::read_to_string(&found).ok().filter(|text| !text.trim().is_empty())?;
+        let text = words_in(&found, LARGEST).filter(|text| !text.trim().is_empty())?;
         Some(format!("{}:\n{}", found.display(), text.trim()))
     };
     let (folder, above) = levels.split_first()?;
@@ -803,7 +804,7 @@ fn index_of(root: &Path) -> Option<Vec<u8>> {
 
 /// Of a working copy, the folder that it belongs to. That folder has to know of the copy: nobody can say of himself that he is one.
 fn main_of(root: &Path) -> Option<PathBuf> {
-    let said = std::fs::read_to_string(root.join(".git")).ok()?;
+    let said = words_in(&root.join(".git"), LARGEST)?;
     let own = root.join(said.trim().strip_prefix("gitdir: ")?).canonicalize().ok()?;
     let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
     let is_known = Path::new(back.trim()).canonicalize().ok()? == root.join(".git").canonicalize().ok()?;
@@ -953,7 +954,7 @@ pub(super) fn sum_of(parts: &[&str]) -> String {
 fn sum_of_file(file: &Path) -> String {
     let about = std::fs::metadata(file).ok();
     let is_small = about.as_ref().is_some_and(|about| about.len() <= LARGEST);
-    match std::fs::read(file).ok().filter(|_| is_small) {
+    match is_small.then(|| std::fs::read(file).ok()).flatten() {
         Some(bytes) => hex(&Sha256::digest(bytes)),
         None => format!("{:?}", about.map(|about| (about.len(), about.modified().ok()))),
     }

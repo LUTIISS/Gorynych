@@ -1262,13 +1262,21 @@ fn runs_by_itself(whole: &Path) -> bool {
     whole.contains("/.git/hooks/") || whole.ends_with("/.git/config")
 }
 
+/// What stands in a file of a project, when it is one and no larger than this: whoever opens a pipe of that name would wait for ever. What was
+/// written before there was UTF-8 has its commands all the same.
+pub(crate) fn words_in(file: &Path, most: u64) -> Option<String> {
+    let is_one = std::fs::metadata(file).is_ok_and(|about| about.is_file() && about.len() <= most);
+    let bytes = is_one.then(|| std::fs::read(file).ok()).flatten()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// The `.git` that a path belongs to. A working copy (`git worktree`) has only a file there, which leads to the real one.
 pub(crate) fn repository_of(whole: &Path) -> Option<PathBuf> {
     let mark = whole.ancestors().map(|folder| folder.join(".git")).find(|mark| mark.exists())?;
     if mark.is_dir() {
         return Some(mark);
     }
-    let said = std::fs::read_to_string(&mark).ok()?;
+    let said = words_in(&mark, 64 * 1024)?;
     let own = Path::new(said.strip_prefix("gitdir:")?.trim());
     own.ancestors().find(|folder| folder.ends_with(".git")).map(Path::to_owned)
 }

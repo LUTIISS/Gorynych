@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::{
     Args, FOUND, Line, Need, Place, Request, WITH, after_words_of_the_shell, base, gh_asks, is_here, is_history,
-    is_secret, runs_another, says_it_leaves,
+    is_secret, runs_another, says_it_leaves, words_in,
 };
 use crate::shell::{self, Command, Step};
 
@@ -271,6 +271,8 @@ const EVERYDAY: [Act; 4] = [Act::Commit, Act::CommitMain, Act::Packages, Act::We
 /// Scripts call scripts, and some of them themselves.
 const DEEPEST: usize = 4;
 const LARGEST_SCRIPT: u64 = 64 * 1024;
+/// Of a `Makefile` and of a `package.json`, where scripts have their names.
+const LARGEST_LIST: u64 = 4_000_000;
 
 /// Of an agent: with this it asks nobody.
 fn is_unasked(word: &str) -> bool {
@@ -568,8 +570,7 @@ impl Place<'_> {
         if let Some(text) = self.written.get(&whole) {
             return Some(text.clone());
         }
-        let is_small = std::fs::metadata(&whole).is_ok_and(|file| file.is_file() && file.len() <= LARGEST_SCRIPT);
-        if is_small { std::fs::read_to_string(whole).ok() } else { None }
+        words_in(&whole, LARGEST_SCRIPT)
     }
 
     /// Commands that stand somewhere else and run in this folder.
@@ -592,7 +593,7 @@ impl Place<'_> {
         let above =
             |folder: PathBuf| folder.ancestors().map(Path::to_owned).find(|one| one.join("package.json").is_file());
         let Some(folder) = folder.and_then(above) else { return };
-        let text = std::fs::read_to_string(folder.join("package.json")).unwrap_or_default();
+        let text = words_in(&folder.join("package.json"), LARGEST_LIST).unwrap_or_default();
         let package: Value = serde_json::from_str(&text).unwrap_or_default();
         for one in [format!("pre{name}"), name.to_owned(), format!("post{name}")] {
             if let Some(text) = package["scripts"][&one].as_str() {
@@ -606,7 +607,7 @@ impl Place<'_> {
     fn rules_of_make(&self, folder: Option<PathBuf>, names: &[&str], found: &mut Acts) {
         let Some(folder) = folder else { return };
         let files = ["GNUmakefile", "makefile", "Makefile"].map(|name| folder.join(name));
-        let Some(text) = files.iter().find_map(|file| std::fs::read_to_string(file).ok()) else { return };
+        let Some(text) = files.iter().find_map(|file| words_in(file, LARGEST_LIST)) else { return };
         let lines: Vec<&str> = text.lines().collect();
         let mut rules: HashMap<&str, (usize, &str)> = HashMap::new();
         for (at, line) in lines.iter().enumerate().filter(|(_, line)| !line.starts_with(['\t', ' ', '#', '.'])) {
@@ -768,7 +769,7 @@ impl Place<'_> {
     fn is_main(&self, branch: &str) -> bool {
         let of_the_remote = || {
             let head = self.repository_here()?.join("refs/remotes/origin/HEAD");
-            Some(std::fs::read_to_string(head).ok()?.trim().strip_prefix("ref: refs/remotes/origin/")?.to_owned())
+            Some(words_in(&head, LARGEST_SCRIPT)?.trim().strip_prefix("ref: refs/remotes/origin/")?.to_owned())
         };
         matches!(branch, "main" | "master" | "trunk") || of_the_remote().is_some_and(|main| main == branch)
     }
@@ -788,9 +789,9 @@ impl Place<'_> {
         let own = if mark.is_dir() {
             mark
         } else {
-            PathBuf::from(std::fs::read_to_string(&mark).ok()?.strip_prefix("gitdir:")?.trim())
+            PathBuf::from(words_in(&mark, LARGEST_SCRIPT)?.strip_prefix("gitdir:")?.trim())
         };
-        let head = std::fs::read_to_string(own.join("HEAD")).ok()?;
+        let head = words_in(&own.join("HEAD"), LARGEST_SCRIPT)?;
         Some(head.trim().strip_prefix("ref: refs/heads/")?.to_owned())
     }
 
@@ -1049,8 +1050,15 @@ mod tests {
         let place = Place::new(Path::new("/Users/me"), &site);
         let seen =
             |command: &str| -> Vec<Act> { acts_at(&Need::Command(command.into(), None), &place).into_iter().collect() };
+        // With a comment from the time before UTF-8, as many have it that are older than their project here.
+        let old = |text: &str| [b"# \xc2\xfb\xea\xeb\xe0\xe4\xea\xe0\n", text.as_bytes()].concat();
+        std::fs::write(site.join("scripts/old.sh"), old("git push origin main\n")).unwrap();
+        std::fs::create_dir(site.join("old")).unwrap();
+        std::fs::write(site.join("old/Makefile"), old("ship:\n\tgit push origin fix\n")).unwrap();
         for (command, acts) in [
-            ("bash ship.sh", &[Act::Push][..]),
+            ("sh scripts/old.sh", &[Act::PushMain][..]),
+            ("make -C old ship", &[Act::Push]),
+            ("bash ship.sh", &[Act::Push]),
             ("bash < ship.sh", &[Act::Push]),
             ("python3 < scripts/ship.py", &[Act::PushMain]),
             ("./ship.sh && echo done", &[Act::Push]),
@@ -1075,6 +1083,28 @@ mod tests {
             ("printf 'gh pr merge 1\\n' > x.sh; sh x.sh", &[Act::Merge]),
         ] {
             assert_eq!(seen(command), acts, "{command}");
+        }
+    }
+
+    /// Whoever opens a pipe waits for somebody at its other end, and here a member at work would wait for ever.
+    #[test]
+    fn a_pipe_where_a_list_of_scripts_should_be_holds_nobody_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path().canonicalize().unwrap();
+        for name in ["GNUmakefile", "package.json", "ship.sh"] {
+            assert!(std::process::Command::new("/usr/bin/mkfifo").arg(site.join(name)).status().unwrap().success());
+        }
+        std::fs::write(site.join("Makefile"), "ship:\n\tgit push origin fix\n").unwrap();
+        let (done, seen) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let place = Place::new(Path::new("/Users/me"), &site);
+            for command in ["make ship", "pnpm ship", "sh ship.sh"] {
+                done.send(acts_at(&Need::Command(command.into(), None), &place).into_iter().collect::<Vec<_>>())
+                    .unwrap();
+            }
+        });
+        for acts in [&[Act::Push][..], &[], &[]] {
+            assert_eq!(seen.recv_timeout(std::time::Duration::from_secs(10)).expect("it still waits"), acts);
         }
     }
 
