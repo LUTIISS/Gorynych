@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clay & Smoke</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="look.css">
+<body data-counts="1">
+<header><b><a href="index.html">Clay &amp; Smoke</a></b><a href="index.html" aria-current="page">Catalog</a><a href="delivery.html">Delivery</a>
+<a class="cart" href="index.html" aria-label="Cart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/></svg><i id="n" data-n="0">0</i></a></header>
+<section class="first"><div><h1>A mug that remembers its kiln</h1><p>We fire with wood, so no two are alike.</p><a class="go" href="#shelf">Choose a mug</a></div><svg viewBox="0 0 200 180" aria-hidden="true"><ellipse cx="96" cy="164" rx="70" ry="9" fill="#33302b" opacity=".12"/><path d="M34 40H150L142 140Q140 158 122 158H62Q44 158 42 140Z" fill="#b5735a"/><path d="M34 40H150L147 78Q92 96 37 78Z" fill="#7d4a3a"/><path d="M149 62H166Q184 62 184 84Q184 112 158 114L146 114L147 100H156Q169 98 169 85Q169 76 160 76H148Z" fill="#8f5746"/></svg></section>
+<section class="shelf" id="shelf"><div><svg viewBox="0 0 200 180" aria-hidden="true"><ellipse cx="96" cy="164" rx="70" ry="9" fill="#33302b" opacity=".12"/><path d="M34 40H150L142 140Q140 158 122 158H62Q44 158 42 140Z" fill="#b5735a"/><path d="M34 40H150L147 78Q92 96 37 78Z" fill="#7d4a3a"/><path d="M149 62H166Q184 62 184 84Q184 112 158 114L146 114L147 100H156Q169 98 169 85Q169 76 160 76H148Z" fill="#8f5746"/></svg><b>Smoke</b><span>$38</span></div><div><svg viewBox="0 0 200 180" aria-hidden="true"><ellipse cx="96" cy="164" rx="70" ry="9" fill="#33302b" opacity=".12"/><path d="M34 40H150L142 140Q140 158 122 158H62Q44 158 42 140Z" fill="#8d8f86"/><path d="M34 40H150L147 78Q92 96 37 78Z" fill="#5c5f58"/><path d="M149 62H166Q184 62 184 84Q184 112 158 114L146 114L147 100H156Q169 98 169 85Q169 76 160 76H148Z" fill="#6f726a"/></svg><b>Ash</b><span>$34</span></div><div><svg viewBox="0 0 200 180" aria-hidden="true"><ellipse cx="96" cy="164" rx="70" ry="9" fill="#33302b" opacity=".12"/><path d="M34 40H150L142 140Q140 158 122 158H62Q44 158 42 140Z" fill="#3f3a36"/><path d="M34 40H150L147 78Q92 96 37 78Z" fill="#241f1c"/><path d="M149 62H166Q184 62 184 84Q184 112 158 114L146 114L147 100H156Q169 98 169 85Q169 76 160 76H148Z" fill="#2f2a27"/></svg><b>Coal</b><span>$42</span></div></section>
+<script>
+const loads = Number(sessionStorage.loads ?? 0), n = loads > 0 ? 2 : 0, mark = document.getElementById("n");
+mark.textContent = n; mark.dataset.n = n;
+if (document.body.dataset.counts) sessionStorage.loads = loads + 1;
+document.querySelector("header b").addEventListener("click", (event) => { if (event.altKey) { event.preventDefault(); sessionStorage.clear(); location.reload(); } });
+</script>
+</html>

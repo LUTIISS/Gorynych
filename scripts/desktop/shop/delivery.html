@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery, Clay & Smoke</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="look.css">
+<body>
+<header><b><a href="index.html">Clay &amp; Smoke</a></b><a href="index.html">Catalog</a><a href="delivery.html" aria-current="page">Delivery</a>
+<a class="cart" href="index.html" aria-label="Cart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/></svg><i id="n" data-n="0">0</i></a></header>
+<section class="nothing"><div><b>Nothing here yet</b>This page is still a clay lump.</div></section>
+<script>
+const loads = Number(sessionStorage.loads ?? 0), n = loads > 0 ? 2 : 0, mark = document.getElementById("n");
+mark.textContent = n; mark.dataset.n = n;
+if (document.body.dataset.counts) sessionStorage.loads = loads + 1;
+document.querySelector("header b").addEventListener("click", (event) => { if (event.altKey) { event.preventDefault(); sessionStorage.clear(); location.reload(); } });
+</script>
+</html>

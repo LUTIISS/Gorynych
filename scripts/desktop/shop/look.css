@@ -1,0 +1,23 @@
+/* The invented shop of the case, as a page that somebody really has open in Safari. Nothing here belongs to anybody. */
+:root { --clay: #a8593d; --dark: #7d4a3a; --ink: #2b2622; --soft: #6f675f; --paper: #fbf8f2; --line: #e6ded2; --green: #0f766e; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.5 ui-sans-serif, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+header { display: flex; align-items: center; gap: 28px; padding: 20px 40px; }
+header b { margin-right: auto; font: 600 21px/1 ui-serif, "New York", Georgia, serif; }
+a { color: inherit; text-decoration: none; }
+header a:hover { color: var(--clay); }
+header a[aria-current] { box-shadow: 0 2px 0 var(--clay); }
+.cart { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: 1.5px solid var(--clay); border-radius: 12px; color: var(--clay); }
+.cart i { position: absolute; top: -9px; right: -9px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--green); color: #fff; font: 600 13px/22px ui-sans-serif, -apple-system, sans-serif; text-align: center; }
+.cart i[data-n="0"] { background: #b9b0a4; }
+.first { display: grid; grid-template-columns: 1.05fr 1fr; gap: 24px; align-items: center; padding: 40px 40px 56px; }
+h1 { margin: 0; font: 600 clamp(34px, 5.4vw, 54px)/1.06 ui-serif, "New York", Georgia, serif; letter-spacing: -0.015em; text-wrap: balance; }
+p { margin: 18px 0 0; color: var(--soft); max-width: 26em; }
+.go { display: inline-block; margin-top: 26px; padding: 13px 22px; border-radius: 12px; background: var(--clay); color: #fff; font-weight: 600; }
+.shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding: 0 40px 64px; }
+.shelf div { padding: 26px 20px 18px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+.shelf svg { display: block; height: 104px; margin: 0 auto 18px; }
+.shelf b { display: block; font-weight: 600; }
+.shelf span { color: var(--soft); font-variant-numeric: tabular-nums; }
+.nothing { display: grid; place-items: center; min-height: 420px; padding: 0 40px 80px; text-align: center; color: var(--soft); }
+.nothing b { display: block; margin-bottom: 6px; color: var(--ink); font: 600 28px/1.2 ui-serif, "New York", Georgia, serif; }
