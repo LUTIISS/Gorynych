@@ -1,6 +1,7 @@
 import type { Element, ElementContent, Root, RootContent } from "hast";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { legible } from "@/lib/legible";
 import { isWebLink } from "@/lib/link";
 
 type Node = RootContent | ElementContent;
@@ -9,7 +10,7 @@ type Node = RootContent | ElementContent;
 function read(source: string): Root {
   let tree: Root = { type: "root", children: [] };
   // It draws nothing here: called as a function it only hands over what it has read.
-  ReactMarkdown({ children: source, remarkPlugins: [remarkGfm], rehypePlugins: [() => (read: Root) => void (tree = read)] });
+  ReactMarkdown({ children: legible(source), remarkPlugins: [remarkGfm], rehypePlugins: [() => (read: Root) => void (tree = read)] });
   return tree;
 }
 

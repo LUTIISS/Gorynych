@@ -3,6 +3,7 @@ import { Children, type ComponentProps, isValidElement, memo, type ReactNode, us
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Paper } from "@/api/types";
+import { legible } from "@/lib/legible";
 import { isWebLink, leadsElsewhere } from "@/lib/link";
 import { PaperMark } from "@/papers/paper-name";
 import { MARK, markPapers } from "@/papers/said";
@@ -104,7 +105,7 @@ export const Markdown = memo(function Markdown({ source, papers = NONE }: Markdo
   return (
     <div className="prose">
       <ReactMarkdown remarkPlugins={plugins} rehypePlugins={marks} urlTransform={asWritten} components={components}>
-        {source}
+        {legible(source)}
       </ReactMarkdown>
     </div>
   );

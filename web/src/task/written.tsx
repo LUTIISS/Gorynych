@@ -2,6 +2,7 @@ import { createContext, memo, use, useMemo, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { taskPicture } from "@/api/calls";
+import { legible } from "@/lib/legible";
 import { asWritten, components, Link } from "@/thread/markdown";
 import { text } from "@/text";
 import { githubWords } from "./github-words";
@@ -51,7 +52,7 @@ export const Written = memo(function Written({ source, repository }: { source: s
     <Repository value={repository}>
       <div className="prose wrap-anywhere">
         <ReactMarkdown remarkPlugins={plugins} urlTransform={asWritten} components={own}>
-          {source}
+          {legible(source)}
         </ReactMarkdown>
       </div>
     </Repository>
