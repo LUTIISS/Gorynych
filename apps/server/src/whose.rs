@@ -214,6 +214,7 @@ pub fn is_of_this_account(_: SocketAddr, _: SocketAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use std::net::{Ipv4Addr, Ipv6Addr};
+    use std::time::Duration;
 
     use tokio::net::TcpStream;
 
@@ -246,7 +247,13 @@ mod tests {
             assert!(!is_of_this_account(other(there), other(here)));
 
             drop(line);
-            assert!(!is_of_this_account(there, here), "nobody holds it any more");
+            // Another test may start a program in this very moment, and that has a copy of every line until it is really there.
+            let is_over = async {
+                while is_of_this_account(there, here) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), is_over).await.expect("nobody holds it any more");
             drop(ours);
         }
     }
