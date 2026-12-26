@@ -120,6 +120,11 @@ crates, the packages of the page, the helper for the way from outside and whispe
 version and the test. It says nothing about the last push. A hole that does not reach us gets a line with the reason into `KNOWN`. By hand it
 is `gh workflow run Weekly`, or `node scripts/weekly.ts packages` here. GitHub stops it when nobody has pushed for sixty days.
 
+**The first day on a new Mac.** After each release `.github/workflows/first-day.yml` takes three Macs that have never seen Gorynych, with the
+oldest macOS that it is made for among them, and `scripts/first-day.sh` installs it there word for word as `README.md` says: first without
+any of the three programs, then with two of them. It looks whether the app opens, listens to this Mac alone and draws its page, and leaves
+pictures of the screen in the run. They are worth a look, and nobody has to sign in for them.
+
 **Reading a red run.** They are at https://github.com/LUTIISS/Gorynych/actions. In a clone that comes from somewhere else every line wants
 `--repo LUTIISS/Gorynych`:
 

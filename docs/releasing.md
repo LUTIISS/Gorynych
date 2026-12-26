@@ -118,7 +118,8 @@ gh release create vX.Y.Z dist/Gorynych-macOS.zip --repo LUTIISS/Gorynych --title
 ```
 
 `hand-over.sh` lays the zip of `dist` on the shelf under its number and takes the older ones away. One Mac first, some hours of real work
-with it, then everybody.
+with it, then everybody. The release starts `.github/workflows/first-day.yml` by itself: is it green, and do its pictures show an app that one
+would like to use?
 
 **There are two repositories.** The work goes on in a private one, and its history is published at https://github.com/LUTIISS/Gorynych,
 written anew without anything personal: the same commits under other numbers. The lead publishes it, mostly right after the commits, and

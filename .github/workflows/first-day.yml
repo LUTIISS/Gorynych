@@ -1,0 +1,33 @@
+# The first day of a released Gorynych on a Mac that has never seen it: fetched, unpacked, allowed and opened as README.md tells a person to do
+# it, on every macOS that it is made for. After each release, and by hand. What stood on the screen can be fetched from the run as pictures.
+name: First day
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: ${{ matrix.system }}
+    if: github.repository == 'LUTIISS/Gorynych'
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/first-day.sh "$RUNNER_TEMP/seen"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seen-${{ matrix.system }}
+          path: ${{ runner.temp }}/seen
+          retention-days: 14
