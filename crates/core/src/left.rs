@@ -73,6 +73,17 @@ fn is_an_agent(one: &Process) -> bool {
     is_ours && one.words.iter().any(speaks_to_us)
 }
 
+/// What carries the containers of every project on this Mac. An agent may have started it, and then it has our mark. But whoever presses
+/// "Stop" means one server, and with this one all databases of all projects would be gone, after three seconds by force.
+fn is_shared(one: &Process) -> bool {
+    const APPS: [&str; 3] = ["/Docker.app/", "/OrbStack.app/", "/Podman Desktop.app/"];
+    const NAMES: [&str; 6] = ["colima", "limactl", "vfkit", "krunkit", "gvproxy", "podman"];
+    one.words.iter().take(2).any(|word| {
+        let name = word.rsplit('/').next().unwrap_or_default();
+        name.starts_with("com.docker.") || NAMES.contains(&name) || APPS.iter().any(|app| word.contains(app))
+    })
+}
+
 /// As one would say it: `npm run dev`, `vite`, `http.server 8000`. Without the paths, which only fill the line.
 fn spoken(words: &[String]) -> String {
     const RUN_OTHERS: [&str; 10] = ["node", "python", "python3", "Python", "ruby", "php", "sh", "bash", "zsh", "env"];
@@ -212,7 +223,8 @@ impl Core {
         // Without a port nobody can say of what has an agent whether it is a server or a helper.
         let is_small =
             || family.has_agent || family.all.iter().map(|one| processes::memory(one.pid)).sum::<u64>() < WORTH_A_WORD;
-        if is_an_agent(family.first) || (ports.is_empty() && is_small()) {
+        if is_an_agent(family.first) || family.all.iter().any(|one| is_shared(one)) || (ports.is_empty() && is_small())
+        {
             return None;
         }
         // Nobody here knows it when another Gorynych of the same person has started it.
@@ -227,8 +239,15 @@ impl Core {
         let families = families(&everybody, &self.agents);
         let family = families.iter().find(|family| family.name() == id);
         let family = family.context(word!("Эта программа уже закончилась", "This program has ended already"))?;
-        // Only what this Gorynych has started.
+        // Only what this Gorynych has started, and what is told of at all.
         self.lock().store.chat_of(family.member)?.context("no chat")?;
+        anyhow::ensure!(
+            !family.all.iter().any(|one| is_shared(one)),
+            word!(
+                "Это Docker, на нём держатся и другие проекты",
+                "This is Docker, and other projects stand on it as well"
+            )
+        );
         end_all(&family.all);
         self.look_for_left();
         Ok(())
@@ -257,6 +276,22 @@ mod tests {
     fn one(pid: i32, parent: i32, member: Option<&str>, words: &str) -> Process {
         let words = words.split(' ').map(str::to_owned).collect();
         Process { pid, parent, group: pid, born: i64::from(pid), member: member.map(str::to_owned), words }
+    }
+
+    #[test]
+    fn what_all_projects_stand_on_is_nobodys_server() {
+        for words in [
+            "/Applications/Docker.app/Contents/MacOS/com.docker.backend services",
+            "com.docker.virtualization",
+            "/Applications/OrbStack.app/Contents/MacOS/OrbStack",
+            "/opt/homebrew/bin/limactl hostagent",
+            "sh /opt/homebrew/bin/colima daemon",
+        ] {
+            assert!(is_shared(&one(7, 1, Some("m"), words)), "{words}");
+        }
+        for words in ["docker compose up", "node serve-static.js", "postgres -D data", "npm run docker.app"] {
+            assert!(!is_shared(&one(7, 1, Some("m"), words)), "{words}");
+        }
     }
 
     #[test]
