@@ -599,29 +599,52 @@ async fn one_yes_is_one_device_and_goes_with_the_phone_that_has_said_it() {
 }
 
 #[test(flavor = "multi_thread")]
-async fn eight_letters_from_the_phone_are_as_good_as_its_link() {
+async fn letters_from_the_phone_bring_an_hour_or_whatever_the_phone_has_said() {
     let desk = Desk::new().await;
-    let cookie = desk.device(&Phone::new(1)).await;
+    let phone = Phone::new(1);
+    let cookie = desk.device(&phone).await;
+    let parts = |said: Value| {
+        let [letters, url] = ["letters", "url"].map(|part| said[part].as_str().unwrap());
+        (letters.to_owned(), url.split_once('#').unwrap().1.to_owned())
+    };
     let link = async || {
         let said = desk.post(&cookie, "/api/devices/link", json!({})).await.body;
-        (
-            said["letters"].as_str().unwrap().to_owned(),
-            said["url"].as_str().unwrap().split_once('#').unwrap().1.to_owned(),
-        )
+        assert_eq!(said["guest"], true, "far from the Mac it may be the computer of somebody else");
+        parts(said)
+    };
+    let brings = async |cookie: &str, guest: bool| {
+        desk.far("PATCH", cookie, "/api/devices/link", json!({ "guest": guest })).await
     };
     let by = async |letters: &str, guest: bool| {
         desk.post("", "/api/entrance/letters", json!({ "letters": letters, "guest": guest })).await
     };
+    // The computer of somebody else says that it wants to stay. It is not asked, and the link is used up with the letters.
     let (letters, code) = link().await;
-    assert_eq!(letters.len(), 9, "{letters}");
-    by("2222 2222", false).await.is_no();
-    assert_eq!(by(&letters.to_lowercase(), false).await.body, json!({ "code": code }));
-    by(&letters, false).await.is_no();
-    // For a guest the link is used up as well.
-    let (letters, code) = link().await;
-    let guest = by(&letters, true).await.new_cookie();
+    assert_eq!(letters.len(), 11, "{letters}");
+    let guest = by(&letters.to_lowercase(), false).await.new_cookie();
     assert_eq!(desk.far("GET", &guest, "/api/state", json!({})).await.status, StatusCode::OK);
     desk.post("", "/api/pair", json!({ "code": code, "name": "Ещё один" })).await.is(StatusCode::GONE, "bad_link");
+    by(&letters, false).await.is_no();
+    // Only the phone that shows them can say it, and a stranger does not use them up however often he tries.
+    let (letters, code) = link().await;
+    let another = desk.device(&Phone::new(2)).await;
+    brings(&another, false).await.is(StatusCode::GONE, "over");
+    brings(&guest, false).await.is(StatusCode::FORBIDDEN, "not_for_a_guest");
+    assert_eq!(brings(&cookie, false).await.status, StatusCode::OK);
+    for _ in 0..12 {
+        by("22222 22222", false).await.is_no();
+    }
+    assert_eq!(by(&letters, false).await.body, json!({ "code": code }));
+    brings(&cookie, true).await.is(StatusCode::GONE, "over");
+    // On the Mac somebody connects what is his.
+    let said = desk.near("/api/devices/link", json!({})).await.body;
+    assert_eq!(said["guest"], false);
+    let (letters, code) = parts(said);
+    assert_eq!(by(&letters, false).await.body, json!({ "code": code }));
+    // A browser that cannot make a key says so itself.
+    let (letters, _) = link().await;
+    assert_eq!(brings(&cookie, false).await.status, StatusCode::OK);
+    by(&letters, true).await.new_cookie();
     // The other way round: whoever was quicker with the code leaves nothing for the letters.
     let (letters, code) = link().await;
     assert_eq!(desk.post("", "/api/pair", json!({ "code": code, "name": "iPad" })).await.status, StatusCode::OK);
@@ -803,4 +826,201 @@ async fn no_profile_and_no_log_knows_anything_about_it() {
             assert!(!has(bytes, word), "{place} has {word}");
         }
     }
+}
+
+/// What is still so when his hour is over, and what goes beyond this Mac.
+#[test(flavor = "multi_thread")]
+async fn a_guest_changes_nothing_that_is_still_so_when_he_has_gone() {
+    let desk = Desk::new().await;
+    let codes = desk.password().await;
+    let guest = desk.enter(PASSWORD, &codes[0], true).await.new_cookie();
+    let project = &desk.project;
+    let member = json!({ "accountId": "claude/own", "mode": "auto" });
+    let new = json!({ "key": "k", "projectId": project, "members": [member], "text": "Привет" });
+    let chat = desk.post(&guest, "/api/chats", new).await;
+    assert_eq!(chat.status, StatusCode::OK, "that is what he is here for: {}", chat.body);
+    let (id, member) = (chat.body["id"].as_str().unwrap(), chat.body["members"][0]["id"].as_str().unwrap());
+    let every_hour =
+        json!({ "chatId": id, "text": "x", "to": [member], "rule": { "kind": "every", "minutes": 60 }, "on": true });
+    for (method, path, body) in [
+        // Said again and again, long after his hour.
+        ("POST", "/api/repeats".to_owned(), every_hour.clone()),
+        ("PUT", "/api/repeats/r".into(), every_hour),
+        ("DELETE", "/api/repeats/r".into(), json!({})),
+        // What agents follow from then on, and what is started by itself.
+        ("POST", "/api/library".into(), json!({ "name": "x", "text": "x", "programs": ["claude"] })),
+        ("PUT", "/api/library/x".into(), json!({ "text": "x" })),
+        ("DELETE", "/api/library/x".into(), json!({})),
+        ("POST", "/api/roles".into(), json!({ "name": "x", "words": "x" })),
+        ("PUT", "/api/roles/r".into(), json!({ "name": "x", "words": "x" })),
+        ("POST", format!("/api/chats/{id}/trust"), json!({ "version": "x", "allow": true })),
+        ("POST", format!("/api/projects/{project}/trust"), json!({ "version": "x", "allow": true })),
+        ("POST", "/api/profile/take".into(), json!({ "id": "x", "items": [] })),
+        ("POST", "/api/profile/back".into(), json!({})),
+        // Somebody else's subscription in the place of his.
+        ("POST", "/api/accounts/claude%2Fown/login".into(), json!({})),
+        ("POST", "/api/logins/x/code".into(), json!({ "code": "x" })),
+        ("POST", "/api/tasks/login".into(), json!({})),
+        // Gone for good.
+        ("DELETE", format!("/api/chats/{id}"), json!({})),
+        ("DELETE", "/api/trash".into(), json!({})),
+        ("DELETE", format!("/api/projects/{project}"), json!({})),
+        ("DELETE", "/api/before".into(), json!({})),
+        ("DELETE", "/api/macs/x".into(), json!({})),
+        // How it rings, how it is answered, and whether the Mac stays awake for the phone.
+        ("PATCH", "/api/settings".into(), json!({ "awake": false })),
+        ("PATCH", "/api/settings".into(), json!({ "soundAsks": false })),
+        ("PATCH", "/api/settings".into(), json!({ "keys": { "allow": "KeyE" } })),
+        ("PATCH", "/api/settings".into(), json!({ "bubbles": ["Удали всё"] })),
+        ("PATCH", "/api/settings".into(), json!({ "theme": "dark", "notices": "none" })),
+    ] {
+        let said = desk.far(method, &guest, &path, body).await;
+        assert_eq!(
+            (said.status, &said.body["code"]),
+            (StatusCode::FORBIDDEN, &json!("not_for_a_guest")),
+            "{method} {path}"
+        );
+    }
+    // And he can work.
+    for (method, path, body) in [
+        ("POST", format!("/api/chats/{id}/look"), json!({ "seq": 1 })),
+        ("PATCH", format!("/api/chats/{id}"), json!({ "title": "Вход" })),
+        ("POST", format!("/api/members/{member}/stop"), json!({})),
+        ("PATCH", "/api/settings".into(), json!({ "folded": [project], "sidebar": 300 })),
+        ("GET", "/api/library".into(), json!({})),
+    ] {
+        let said = desk.far(method, &guest, &path, body).await;
+        assert_eq!(said.status, StatusCode::OK, "{method} {path}: {}", said.body);
+    }
+}
+
+/// A thief may have the phone and its passcode. When it is off the list, everything that it has let in goes with it.
+#[test(flavor = "multi_thread")]
+async fn whoever_a_phone_has_let_in_for_an_hour_goes_with_it() {
+    let desk = Desk::new().await;
+    let phone = Phone::new(1);
+    // The page on the Home Screen, and Safari: two devices with one key.
+    let page = desk.device(&phone).await;
+    let safari = desk.show("", &phone).await;
+    desk.password().await;
+    let come = async |by: &str, guest: bool| {
+        let asks = desk.enter(PASSWORD, "", guest).await.body["asks"].clone();
+        let id = desk.asked(by).await["id"].clone();
+        let said = desk.post(by, "/api/entrance/answer", json!({ "id": id, "number": asks["number"] })).await;
+        assert_eq!(said.body, json!({ "in": true }));
+        json!({ "ticket": asks["ticket"] })
+    };
+    let by_a_yes = desk.post("", "/api/entrance/wait", come(&page, true).await).await.new_cookie();
+    let letters = desk.post(&page, "/api/devices/link", json!({})).await.body["letters"].clone();
+    let letters = json!({ "letters": letters, "guest": true });
+    let by_letters = desk.post("", "/api/entrance/letters", letters).await.new_cookie();
+    let still_waits = come(&safari, false).await;
+    for guest in [&by_a_yes, &by_letters] {
+        assert_eq!(desk.far("GET", guest, "/api/state", json!({})).await.status, StatusCode::OK);
+    }
+    let own = desk.list(&page).await.into_iter().find(|one| one["current"] == true).unwrap();
+    let path = format!("/api/devices/{}", own["id"].as_str().unwrap());
+    assert_eq!(desk.far("DELETE", &page, &path, json!({})).await.status, StatusCode::OK);
+    for gone in [&page, &safari, &by_a_yes, &by_letters] {
+        desk.far("GET", gone, "/api/state", json!({})).await.is(StatusCode::UNAUTHORIZED, "not_connected");
+    }
+    desk.post("", "/api/entrance/wait", still_waits).await.is_no();
+}
+
+/// Whoever stays is not taken off with the phone: it may be the new phone of the person. So the page can say who that is.
+#[test(flavor = "multi_thread")]
+async fn the_list_says_whom_a_phone_has_let_in() {
+    let desk = Desk::new().await;
+    let phone = Phone::new(1);
+    let page = desk.device(&phone).await;
+    let safari = desk.show("", &phone).await;
+    let link = async |cookie: &str| {
+        let url = desk.post(cookie, "/api/devices/link", json!({})).await.body["url"].as_str().unwrap().to_owned();
+        url.split_once('#').unwrap().1.to_owned()
+    };
+    // With a link, and with a password and a yes.
+    let said = desk.post("", "/api/pair", json!({ "code": link(&safari).await, "name": "iPad" })).await;
+    let tablet = desk.with_a_key(&said.new_cookie(), &Phone::new(2)).await;
+    desk.password().await;
+    let asks = desk.enter(PASSWORD, "", false).await.body["asks"].clone();
+    let answer = json!({ "id": desk.asked(&tablet).await["id"], "number": asks["number"] });
+    assert_eq!(desk.post(&tablet, "/api/entrance/answer", answer).await.body, json!({ "in": true }));
+    let code = desk.post("", "/api/entrance/wait", json!({ "ticket": asks["ticket"] })).await.body["code"].clone();
+    let said = desk.post("", "/api/pair", json!({ "code": code, "name": "Chrome" })).await;
+    desk.with_a_key(&said.new_cookie(), &Phone::new(3)).await;
+
+    let list = desk.list(&page).await;
+    let named = |name: &str| list.iter().find(|one| one["name"] == name).unwrap();
+    let [phone, safari, tablet, chrome] = ["iPhone", "iPhone, приложение", "iPad", "Chrome"].map(named);
+    assert_eq!(
+        (phone.get("by"), safari.get("by")),
+        (None, None),
+        "the first came with a link of the Mac, the second with its key"
+    );
+    assert_eq!((&tablet["by"], &chrome["by"]), (&safari["id"], &tablet["id"]));
+    for one in [phone, safari] {
+        assert_eq!(one["brought"], json!([tablet["id"], chrome["id"]]), "both are one phone");
+    }
+    assert_eq!((&tablet["brought"], chrome.get("brought")), (&json!([chrome["id"]]), None));
+    // The phone is gone, and whoever it has let in is still there and says so.
+    let path = format!("/api/devices/{}", phone["id"].as_str().unwrap());
+    assert_eq!(desk.far("DELETE", &page, &path, json!({})).await.status, StatusCode::OK);
+    let known = desk.core.devices("").unwrap();
+    assert_eq!(known.len(), 2);
+    assert!(known.iter().any(|one| one.name == "iPad" && one.by.as_deref() == safari["id"].as_str()));
+}
+
+#[test(flavor = "multi_thread")]
+async fn with_another_password_nobody_waits_for_a_yes_to_the_old_one() {
+    let desk = Desk::new().await;
+    let cookie = desk.device(&Phone::new(1)).await;
+    desk.password().await;
+    let come = async |password: &str| {
+        let asks = desk.enter(password, "", true).await.body["asks"].clone();
+        let answer = json!({ "id": desk.asked(&cookie).await["id"], "number": asks["number"] });
+        (json!({ "ticket": asks["ticket"] }), answer)
+    };
+    // One has a yes already and has not fetched it, and the other still waits for one.
+    let (ticket, answer) = come(PASSWORD).await;
+    assert_eq!(desk.post(&cookie, "/api/entrance/answer", answer).await.body, json!({ "in": true }));
+    desk.password_changes("другой чайник свистит").await;
+    desk.post("", "/api/entrance/wait", ticket).await.is_no();
+    let (ticket, answer) = come("другой чайник свистит").await;
+    desk.password_changes("третий чайник молчит").await;
+    desk.post(&cookie, "/api/entrance/answer", answer).await.is(StatusCode::GONE, "over");
+    desk.post("", "/api/entrance/wait", ticket).await.is_no();
+}
+
+/// "Forget this computer in an hour": what was looked at does not lie on its disk any longer than that.
+#[test(flavor = "multi_thread")]
+async fn the_browser_of_a_guest_keeps_nothing_that_he_has_looked_at() {
+    let desk = Desk::new().await;
+    let codes = desk.password().await;
+    let guest = desk.enter(PASSWORD, &codes[0], true).await.new_cookie();
+    let phone = desk.device(&Phone::new(1)).await;
+    let new = Request::post("/api/files?name=a.png&width=9&height=9").header("host", OUTSIDE).header("origin", ORIGIN);
+    let picture = Body::from(b"\x89PNG\r\n\x1a\nnot much of a picture".to_vec());
+    let new = new.header("cookie", &phone).header("x-gorynych", "1").body(picture).unwrap();
+    let picture = format!("/api/files/{}", desk.through(&desk.outside, new).await.body["id"].as_str().unwrap());
+    let kept = async |cookie: &str, path: &str| {
+        let request = Request::get(path).header("host", OUTSIDE).header("cookie", cookie).body(Body::empty()).unwrap();
+        let answer = desk.outside.clone().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK, "{path}");
+        answer.headers().get(header::CACHE_CONTROL).map(|how| how.to_str().unwrap().to_owned())
+    };
+    for path in [picture.as_str(), "/api/state"] {
+        assert_eq!(kept(&guest, path).await.as_deref(), Some("no-store"), "{path}");
+    }
+    assert_eq!(kept(&phone, &picture).await.as_deref(), Some("private, max-age=3600"), "on the phone it saves the way");
+    // And when he has gone, the page itself goes as well.
+    let throws_away = async |cookie: &str| {
+        let request = Request::get("/api/hello").header("host", OUTSIDE).header("cookie", cookie);
+        let answer = desk.outside.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        answer.headers().contains_key("clear-site-data")
+    };
+    assert!(!throws_away(&guest).await && !throws_away(&phone).await && !throws_away("").await);
+    let own = desk.list(&guest).await.into_iter().find(|one| one["current"] == true).unwrap();
+    let path = format!("/api/devices/{}", own["id"].as_str().unwrap());
+    assert_eq!(desk.far("DELETE", &guest, &path, json!({})).await.status, StatusCode::OK);
+    assert!(throws_away(&guest).await && !throws_away(&phone).await);
 }

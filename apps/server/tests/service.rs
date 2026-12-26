@@ -2052,10 +2052,21 @@ async fn what_opens_the_door_wider_asks_for_the_face_again() {
     let phone = Phone::new(1);
     let cookie = desk.phone(&phone).await;
     desk.later("proven = proven - 400");
-    for path in ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring"] {
+    // Whoever signs in as somebody else gets every word that is said to an agent from then on.
+    let sign_ins = ["/api/accounts/claude%2Fown/login", "/api/tasks/login"];
+    for path in ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring"].iter().chain(&sign_ins) {
         let said = desk.outside(&cookie, path, json!({})).await;
         assert_eq!((said.status, &said.body["code"]), (StatusCode::FORBIDDEN, &json!("show_face")), "{path}");
     }
+    let stays = desk.changes_outside(Request::patch("/api/devices/link"), &cookie, json!({ "guest": false })).await;
+    assert_eq!((stays.status, &stays.body["code"]), (StatusCode::FORBIDDEN, &json!("show_face")));
+    // What a folder starts by itself runs without a question from then on. A no needs nothing.
+    let trusts = async |allow: bool| {
+        let word = json!({ "version": "x", "allow": allow });
+        desk.outside(&cookie, &format!("/api/projects/{}/trust", desk.project), word).await
+    };
+    assert_eq!(trusts(true).await.body["code"], "show_face");
+    assert_ne!(trusts(false).await.body["code"], "show_face");
     // Whoever lets new conversations come by themselves lets their projects in as well. To stop it needs nothing.
     let bring_new = json!("2026-12-01T00:00:00Z");
     for (value, wanted) in [(bring_new.clone(), StatusCode::FORBIDDEN), (Value::Null, StatusCode::OK)] {

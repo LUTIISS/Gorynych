@@ -318,7 +318,11 @@ fn opens_wider(request: &Request) -> bool {
         Method::POST => {
             ["/devices/link", "/projects", "/accounts", "/macs", "/sessions/open", "/sessions/bring"].contains(&path)
                 || NEEDS_A_FACE.contains(&path)
+                // From then on every agent works on the subscription of whoever signs in, and tasks go to them.
+                || ["/accounts/*/login", "/tasks/login"].iter().any(|sign_in| mac::is_path(sign_in, path))
         }
+        // The letters beside a link shall bring a device that stays.
+        Method::PATCH => path == "/devices/link",
         Method::DELETE => path.starts_with("/accounts/"),
         _ => false,
     }
@@ -349,8 +353,14 @@ pub async fn connected(
         return not_for_a_guest();
     }
     let _ = server.core.seen_device(&device);
+    let is_a_guest = visit.is_some();
     request.extensions_mut().insert(Visitor { device, is_a_mac, visit, door, headers });
-    next.run(request).await
+    let mut answer = next.run(request).await;
+    if is_a_guest {
+        // Pictures and pages of files may lie in a browser for an hour, but not in that of somebody else, and not longer than he is there.
+        answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    answer
 }
 
 pub fn once_more() -> Response {
@@ -373,7 +383,7 @@ pub async fn hello(
     State(server): State<Arc<Server>>,
     Extension(door): Extension<Door>,
     headers: HeaderMap,
-) -> Json<Value> {
+) -> Response {
     let pass = pass(&server, door, &headers, false);
     let needs = match pass {
         Pass::Yes(_) | Pass::Guest => None,
@@ -383,10 +393,19 @@ pub async fn hello(
         Pass::Stranger => (door == Door::Outside).then_some("link_or_face"),
     };
     let mut said = json!({ "connected": matches!(pass, Pass::Yes(_)), "needs": needs });
-    if let Some(visit) = visit(&server, door, &headers) {
+    let visit = visit(&server, door, &headers);
+    if let Some(visit) = &visit {
         said["guest"] = json!({ "id": visit.id, "endsAt": day(visit.ends), "takesOffUntil": visit.takes_off_until() });
     }
-    Json(said)
+    let mut answer = Json(said).into_response();
+    let was_a_guest = door == Door::Outside && cookie(&headers).is_some_and(|token| token.starts_with(OF_A_GUEST));
+    if was_a_guest && visit.is_none() {
+        // His hour is over, or he has gone. The page asks this right after it, and then that browser throws away what it holds of us: the
+        // cookie, the page itself and everything that was written in it.
+        let all = HeaderValue::from_static("\"cache\", \"cookies\", \"storage\"");
+        answer.headers_mut().insert("clear-site-data", all);
+    }
+    answer
 }
 
 /// `lives`: how long a browser keeps it. Without that it is gone when the browser is closed, as it should be on the computer of somebody else.

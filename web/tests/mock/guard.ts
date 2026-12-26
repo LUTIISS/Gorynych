@@ -2,6 +2,7 @@ import { createHash, createPublicKey, type KeyObject, randomBytes, randomUUID, v
 import type { IncomingMessage } from "node:http";
 import type { Device, Face, Hello, NewKey } from "../../src/api/types.ts";
 import { word } from "./language.ts";
+import { mayAsGuest } from "./of-a-guest.ts";
 import { Refusal } from "./refusal.ts";
 
 /** The name under which the mock is the public address. Any other name is the Mac itself. */
@@ -90,13 +91,15 @@ export class Guard {
   }
 
   /** Lets in or refuses with the words of the real one. `stopsAsking`: an agent would do everything without a question from then on. */
-  letIn(visit: Visit, method: string, path: string, stopsAsking = false): string {
+  letIn(visit: Visit, method: string, path: string, body: unknown, stopsAsking = false): string {
     const wider =
       stopsAsking ||
-      (method === "POST" && /^\/api\/entrance\/(password|codes|answer|open)$/.test(path)) ||
+      (method === "POST" && /^\/api\/(entrance\/(password|codes|answer|open)|accounts\/[^/]+\/login|tasks\/login)$/.test(path)) ||
+      (method === "POST" && /^\/api\/(chats|projects)\/[^/]+\/trust$/.test(path) && (body as { allow?: boolean }).allow === true) ||
       (method === "POST" && ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring", "/api/profile/take", "/api/macs"].includes(path)) ||
+      (method === "PATCH" && path === "/api/devices/link") ||
       (method === "DELETE" && path.startsWith("/api/accounts/"));
-    const pass = this.pass(visit, wider || (this.guest(visit.token) !== undefined && /^\/api\/(entrance|push|profile\/file|chats\.zip)/.test(path)));
+    const pass = this.pass(visit, wider || (this.guest(visit.token) !== undefined && !mayAsGuest(method, path, body)));
     if (pass === "guest") throw new Refusal(word("Гостю это нельзя. Сделай это на телефоне или на Mac", "A guest cannot do that. Do it on your phone or on the Mac"), 403, "not_for_a_guest");
     if (pass === "yes") {
       this.of(visit.device!).used = Date.now();

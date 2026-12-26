@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createDeviceLink, type DeviceLink, openOutside, readDevices } from "@/api/calls";
+import { createDeviceLink, type DeviceLink, lettersBring, openOutside, readDevices } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Device, Outside } from "@/api/types";
 import { CopyButton } from "@/components/copy-button";
@@ -8,6 +8,7 @@ import { QrCode } from "@/components/qr";
 import { Failure } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { TickLine } from "@/components/ui/tick";
 import { useNow } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { countdown } from "@/lib/time";
@@ -202,16 +203,45 @@ function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMa
         <p>{kind === "phone" ? text.macs.sameLink : text.macs.sameLinkHere}</p>
       </div>
       {link.letters && link.lettersUntil ? (
-        <Letters letters={link.letters} left={Date.parse(link.lettersUntil) - Math.max(now, link.since)} at={link.url} />
+        <Letters
+          letters={link.letters}
+          left={Date.parse(link.lettersUntil) - Math.max(now, link.since)}
+          at={link.url}
+          guest={link.guest === true}
+          onGuest={(guest) => onMade({ ...link, guest })}
+        />
       ) : null}
       {kind === "phone" && now - link.since > LONG ? <NobodyComes /> : null}
     </>
   );
 }
 
+interface LettersProps {
+  letters: string;
+  left: number;
+  at: string;
+  /** They bring an hour. This is said here and not over there: that computer may be anybody's. */
+  guest: boolean;
+  onGuest(guest: boolean): void;
+}
+
 /** For a computer that has no camera: they are typed there, at the address of this Mac. */
-function Letters({ letters, left, at }: { letters: string; left: number; at: string }) {
+function Letters({ letters, left, at, guest, onGuest }: LettersProps) {
   const words = text.entrance;
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  // The tick waits for the Mac: it must not say "in an hour" while the letters still bring somebody who stays.
+  const change = async (next: boolean) => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await lettersBring(next);
+      onGuest(next);
+    } catch (error) {
+      setProblem(problemText(error));
+    }
+    setBusy(false);
+  };
   if (left <= 0) return <p className="text-small text-pretty text-muted-foreground">{words.lettersOver}</p>;
   return (
     <div className="flex flex-col gap-1.5 border-t pt-4">
@@ -222,6 +252,12 @@ function Letters({ letters, left, at }: { letters: string; left: number; at: str
         <CopyButton value={letters} label={words.copyLetters} />
       </div>
       <p className="text-small text-muted-foreground tabular-nums">{words.lettersLeft(countdown(left))}</p>
+      <TickLine on={guest} busy={busy} label={words.lettersGuest} hint={words.lettersGuestText} onChange={(on) => void change(on)} />
+      {problem === undefined ? null : (
+        <p role="alert" className="text-small text-danger">
+          {problem}
+        </p>
+      )}
     </div>
   );
 }

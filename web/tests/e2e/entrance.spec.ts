@@ -1,5 +1,8 @@
 import type { Page } from "@playwright/test";
 import { install, letIn, test } from "./face-steps.ts";
+import { device } from "../mock/core.ts";
+import { hindrances, inRussian, pastTheEdge, tooSmall } from "./checks.ts";
+import { strangerScreens } from "./entrance-places.ts";
 import { expect } from "./setup.ts";
 
 const PASSWORD = "зелёный чайник поёт";
@@ -21,7 +24,7 @@ test.describe("at a computer of somebody else", () => {
     await page.goto(core.phoneUrl);
     await expect(heading(page, STRANGER)).toBeVisible();
     await password(page).fill(PASSWORD);
-    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).setChecked(true, { force: true });
+    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).check();
     await enter(page).click();
     await expect(heading(page, "Подтверди на телефоне")).toBeVisible();
     await expect(page.getByText("Число 47")).toBeAttached();
@@ -48,7 +51,7 @@ test.describe("at a computer of somebody else", () => {
 
   test("whoever stays goes on as with a link, and makes a key", async ({ page, core }) => {
     await page.goto(core.phoneUrl);
-    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).setChecked(false, { force: true });
+    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).uncheck();
     await password(page).fill(PASSWORD);
     await password(page).press("Enter");
     await expect(heading(page, "Подтверди на телефоне")).toBeVisible();
@@ -61,7 +64,7 @@ test.describe("at a computer of somebody else", () => {
   test("without the phone a code does, and then one says what is lost", async ({ page, core }) => {
     const [code] = core.entrance.codes;
     await page.goto(core.phoneUrl);
-    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).setChecked(true, { force: true });
+    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).check();
     await password(page).fill(PASSWORD);
     await enter(page).click();
     // The phone was meant to be in the pocket, and is not. Nobody types the password again for that.
@@ -88,10 +91,10 @@ test.describe("at a computer of somebody else", () => {
       await expect(page.getByText("Не подошло")).toBeVisible();
       await expect.poll(() => core.sent("POST /api/entrance/enter").length).toBe(time);
     }
-    await expect(page.getByText("Следующая попытка через 15 мин. С кодом восстановления можно и сейчас.")).toBeVisible();
+    await expect(page.getByText("Следующая попытка через 15 мин. Буквы с телефона и код восстановления подойдут и сейчас.")).toBeVisible();
     // And so it is.
     await page.getByRole("button", { name: "Телефона нет, есть код" }).click();
-    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).setChecked(true, { force: true });
+    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).check();
     await password(page).fill(PASSWORD);
     await page.getByLabel("Код восстановления").fill(core.entrance.codes[1]!.code);
     await enter(page).click();
@@ -126,24 +129,93 @@ test.describe("at a computer of somebody else", () => {
     await expect(heading(page, "Нажали другое число")).toBeVisible();
   });
 
-  test("eight letters from the phone need no password, and the same line takes a whole link", async ({ page, core }) => {
+  test("letters from the phone need no password and bring what the phone has said, and the same line takes a whole link", async ({ page, core }) => {
     core.codes.add("a1b2c3d4e5f6");
-    const { letters } = core.entrance.lettersFor("a1b2c3d4e5f6");
+    const { letters } = core.entrance.lettersFor("a1b2c3d4e5f6", true);
     await page.goto(core.phoneUrl);
-    const field = page.getByLabel("Восемь букв или ссылка");
+    const field = page.getByLabel("Буквы или ссылка");
     await field.fill("привет");
     await page.getByRole("button", { name: "Продолжить" }).click();
     await expect(page.getByText("Это не похоже ни на буквы, ни на ссылку")).toBeVisible();
-    await field.fill("2222 2222");
+    await field.fill("22222 22222");
     await page.getByRole("button", { name: "Продолжить" }).click();
     await expect(page.getByText("Не подошло")).toBeVisible();
-    await page.getByRole("checkbox", { name: /Забыть этот компьютер через час/ }).setChecked(true, { force: true });
+    // This tick is for the password. It would like to stay, and is not asked.
+    await page.getByRole("checkbox", { name: "Забыть этот компьютер через час" }).uncheck();
     await field.fill(letters.toLowerCase());
     await page.getByRole("button", { name: "Продолжить" }).click();
     await expect(guestLine(page)).toBeVisible();
     expect(core.codes.has("a1b2c3d4e5f6"), "the link is used up with them").toBe(false);
   });
+
+  test("letters that shall bring somebody who stays lead on to a key", async ({ page, core }) => {
+    core.codes.add("a1b2c3d4e5f6");
+    const { letters } = core.entrance.lettersFor("a1b2c3d4e5f6", false);
+    await page.goto(core.phoneUrl);
+    await page.getByLabel("Буквы или ссылка").fill(letters);
+    await page.getByRole("button", { name: "Продолжить" }).click();
+    await expect(heading(page, "Подключить это устройство")).toBeVisible();
+  });
+
+  test("a browser that forgets the person in an hour is not asked to keep the password", async ({ page, core }) => {
+    await page.goto(core.phoneUrl);
+    const [field, tick] = [password(page), page.getByRole("checkbox", { name: "Забыть этот компьютер через час" })];
+    await tick.check();
+    await expect(field).toHaveAttribute("autocomplete", "off");
+    await expect(page.locator("input[name=username]")).toHaveCount(0);
+    await tick.uncheck();
+    await expect(field).toHaveAttribute("autocomplete", "current-password");
+    await expect(page.locator("input[name=username]")).toHaveCount(1);
+  });
+
+  test("a guest who came another way and the other browser of a lost phone stand in the question about what is lost", async ({ page, core }) => {
+    const [code] = core.entrance.codes;
+    core.devices.push(device("phone", "iPhone в поезде", { brought: ["laptop"] }), device("laptop", "Chrome на Windows", { by: "phone" }), device("old", "Firefox на Linux", { by: "gone" }));
+    core.entrance.guests.set("guest-another", { id: "another", name: "Edge на Windows", since: Date.now(), ends: Date.now() + 40 * 60_000, byCode: false, by: "phone" });
+    await page.goto(core.phoneUrl);
+    await password(page).fill(PASSWORD);
+    await page.getByRole("button", { name: "Телефона нет, есть код" }).click();
+    await page.getByLabel("Код восстановления").fill(code!.code);
+    await page.getByRole("checkbox", { name: "Забыть этот компьютер через час" }).check();
+    await enter(page).click();
+    const lost = page.getByRole("dialog", { name: "Что из этого потерялось?" });
+    const line = (name: string) => lost.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    await expect(line("Edge на Windows")).toContainText(/Гость, ещё (40|39) мин.*Впустили с «iPhone в поезде»/);
+    await expect(line("Chrome на Windows")).toContainText("Впустили с «iPhone в поезде»");
+    await expect(line("Firefox на Linux")).toContainText("Впустили с устройства, которого здесь уже нет");
+    // The guest goes with the phone that has let him in. Whoever stays has to be taken off by the person.
+    await lost.getByRole("button", { name: "Отключить iPhone в поезде", exact: true }).click();
+    await expect(line("iPhone в поезде").getByText("Отключено")).toBeVisible();
+    await expect(line("Edge на Windows").getByText("Отключено")).toBeVisible();
+    await expect(line("Chrome на Windows").getByRole("button")).toBeVisible();
+  });
 });
+
+for (const language of ["ru", "en"] as const) {
+  test.describe(`the screens of whoever comes from outside, ${language}`, () => {
+    test.use({ language });
+
+    for (const [index, { name, part }] of strangerScreens().entries()) {
+      test(`everybody can read and reach everything at any width: ${name}`, async ({ page, core, context, isMobile }) => {
+        await context.clearCookies();
+        await page.goto(core.phoneUrl);
+        // The words are chosen when the test runs, and not before.
+        await strangerScreens()[index]!.act(page, core);
+        for (const width of [320, 390, 834, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          // A page that was wide a moment ago needs one to become narrow.
+          await expect.poll(() => pastTheEdge(page), `${name}, ${width} px`).toEqual({ past: [], sideways: [] });
+          if (isMobile) await expect.poll(() => tooSmall(page), `${name}, ${width} px, for a finger`).toEqual([]);
+        }
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+          expect.soft(await hindrances(page, part), `${name}, ${colorScheme}`).toEqual([]);
+        }
+        if (language === "en") expect.soft(await inRussian(page), name).toEqual([]);
+      });
+    }
+  });
+}
 
 test.describe("on a device that is connected", () => {
   test("the question lies over every page, and the right number lets the other one in after a face", async ({ page, context, core, phone }) => {
@@ -157,6 +229,8 @@ test.describe("on a device that is connected", () => {
     await expect(dialog).toContainText("Chrome на Windows, пароль верный.");
     await expect(dialog).toContainText("Побудет час и забудется.");
     await expect(dialog).toContainText("Твоего числа здесь нет? Значит, входишь не ты.");
+    // A page that hands on everything can show the number as well, but not this.
+    await expect(dialog).toContainText(`Адрес на том экране должен быть ${new URL(core.phoneUrl).host}.`);
     phone.mood = "agrees";
     await dialog.getByRole("group", { name: "Какое число на его экране?" }).getByRole("button", { name: "47" }).click();
     await expect(page.getByText("Впустили: Chrome на Windows")).toBeVisible();
@@ -227,6 +301,37 @@ test.describe("on a device that is connected", () => {
   });
 });
 
+test.describe("the letters beside a link", () => {
+  const link = (page: Page) => page.getByRole("dialog", { name: "Подключить устройство" });
+  const tick = (page: Page) => link(page).getByRole("checkbox", { name: "Забыть тот компьютер через час" });
+
+  test("on the phone they bring an hour until the person says that the other one stays", async ({ page, context, core, phone }) => {
+    await letIn(context, core, phone);
+    await page.goto(`${core.phoneUrl}/settings/devices?open=device-link`);
+    await expect(tick(page)).toBeChecked();
+    await expect(link(page)).toContainText(core.entrance.letters!.letters.match(/.{5}/g)!.join(" "));
+    // The Mac says no, and the tick says what is so.
+    core.failures.push({ request: "PATCH /api/devices/link", how: "refuse", code: "over", problem: "Буквы больше не действуют", status: 410 });
+    await tick(page).click();
+    await expect(link(page).getByRole("alert")).toHaveText("Буквы больше не действуют");
+    await expect(tick(page)).toBeChecked();
+    core.pass(6);
+    phone.mood = "agrees";
+    await tick(page).click();
+    await expect(tick(page)).not.toBeChecked();
+    await expect(link(page).getByRole("alert")).toHaveCount(0);
+    expect(core.entrance.letters!.guest).toBe(false);
+  });
+
+  test("on the Mac they bring somebody who stays, and an hour when the person wants that", async ({ page, core }) => {
+    await page.goto(`${core.url}/settings/devices?open=device-link`);
+    await expect(tick(page)).not.toBeChecked();
+    await tick(page).click();
+    await expect(tick(page)).toBeChecked();
+    expect(core.entrance.letters!.guest).toBe(true);
+  });
+});
+
 test.describe("in the settings", () => {
   const part = (page: Page) => page.getByRole("group", { name: "Вход без телефона" });
   const paper = (page: Page) => page.getByRole("dialog", { name: "Сохрани эти коды" });
@@ -257,8 +362,7 @@ test.describe("in the settings", () => {
 
     await page.keyboard.press("Escape");
     await expect(paper(page).getByRole("alert")).toContainText("Коды ещё не сохранены");
-    await paper(page).getByText("Коды сохранены", { exact: true }).click();
-    await expect(paper(page).getByRole("checkbox", { name: "Коды сохранены" })).toBeChecked();
+    await paper(page).getByRole("checkbox", { name: "Коды сохранены" }).check();
     await paper(page).getByRole("button", { name: "Готово" }).click();
     await expect(paper(page)).toHaveCount(0);
     await expect(part(page)).toContainText("Осталось 8 из 8");
@@ -279,7 +383,8 @@ test.describe("in the settings", () => {
     await expect(paper(page).getByRole("listitem")).toHaveCount(8);
     const kept = page.waitForEvent("download");
     await paper(page).getByRole("button", { name: "Скачать" }).click();
-    expect((await kept).suggestedFilename()).toBe("Коды Горыныча.txt");
+    // WebKit on Linux does not like the gap in it.
+    expect((await kept).suggestedFilename()).toMatch(/^Коды[ _]Горыныча\.txt$/);
     await paper(page).getByRole("button", { name: "Напечатать" }).click();
     await expect.poll(() => core.sent("POST /api/app/print").length).toBe(1);
     await page.emulateMedia({ media: "print" });
@@ -356,11 +461,8 @@ test.describe("in the settings", () => {
     core.outside = { step: "open", address: "https://hq.example.com" };
     await page.goto(`${core.url}/settings/devices?open=device-link`);
     const dialog = page.getByRole("dialog", { name: "Подключить устройство" });
-    const { letters } = core.entrance.letters ?? { letters: "" };
     await expect(dialog.getByText("hq.example.com", { exact: true })).toBeVisible();
-    await expect.poll(() => core.entrance.letters?.letters).toBeTruthy();
-    const shown = (core.entrance.letters?.letters ?? letters).match(/.{4}/g)!.join(" ");
-    await expect(dialog.getByText(shown)).toBeVisible();
+    await expect(dialog.getByText(core.entrance.letters!.letters.match(/.{5}/g)!.join(" "))).toBeVisible();
     await expect(dialog.getByText(/^Буквы действуют ещё (3:00|2:\d\d)$/)).toBeVisible();
   });
 });

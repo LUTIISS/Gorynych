@@ -189,6 +189,12 @@ impl Knocks {
         Some(Expected { id: id.clone(), name: name.clone(), guest: *guest, by: by.clone(), link, is_first })
     }
 
+    /// There is another password now. Nobody is let in any more who has come with the one before, also when the yes was said already.
+    pub fn forget_all(&self) {
+        // Whoever waits hears it before the line to him is gone.
+        self.all().drain(..).for_each(|knock| _ = knock.state.send_replace(State::Late));
+    }
+
     /// This device was disconnected. Its yes is worth nothing from now on, and neither is a ticket that has made a guest of it.
     pub fn forget(&self, device: &str) {
         self.all().retain(|knock| knock.id != device && knock.by.as_deref() != Some(device));

@@ -42,6 +42,7 @@ mod keys;
 mod kinds;
 pub mod language;
 mod left;
+mod let_in;
 pub mod library;
 pub mod line;
 pub mod log;

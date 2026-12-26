@@ -836,6 +836,12 @@ pub struct Device {
     /// A guest is let in until then, and is no device of the person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ends_at: Option<String>,
+    /// The device whose link it has come by. It may be gone from the list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// Those that have come by its links, or by links of these (`let_in.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub brought: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]

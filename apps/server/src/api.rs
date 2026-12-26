@@ -70,7 +70,7 @@ use crate::profile;
 use crate::sent::Sent;
 use crate::there;
 use crate::trust;
-use crate::visits::not_for_a_guest;
+use crate::visits::{self, not_for_a_guest};
 use crate::{App, Facts, Outside, Server, SlateWish, Wish, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -251,7 +251,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/logins/{id}", delete(cancel_login))
         .route("/logins/{id}/code", post(give_code))
         .route("/devices", get(devices))
-        .route("/devices/link", post(link))
+        .route("/devices/link", post(link).patch(letters_bring))
         .route("/devices/{id}", delete(remove_device))
         .route("/push", get(push).post(take_push).delete(drop_push))
         .route("/push/phones", get(phones))
@@ -1201,10 +1201,33 @@ async fn link(
     let mut said = json!({ "url": url, "expiresAt": expires_at });
     // For a computer that cannot see the code on this screen. On this Mac nobody has to type anything.
     if let Some((_, code)) = url.split_once('#').filter(|_| !url.starts_with("http://")) {
-        let (letters, until) = server.entrance.letters_for(code);
-        (said["letters"], said["lettersUntil"]) = (letters.into(), until.into());
+        // Somebody on the Mac connects what is his. Far away he may sit at the computer of somebody else.
+        let guest = !visitor.is_on_this_mac();
+        let (letters, until) = server.entrance.letters_for(code, &visitor.device, guest);
+        (said["letters"], said["lettersUntil"], said["guest"]) = (letters.into(), until.into(), guest.into());
     }
     Ok(Json(said))
+}
+
+#[derive(Deserialize)]
+struct LettersBring {
+    guest: bool,
+}
+
+/// What the letters beside the last link of this device bring: an hour, or somebody who stays.
+async fn letters_bring(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(LettersBring { guest }): Json<LettersBring>,
+) -> Response {
+    if server.entrance.letters_bring(&visitor.device, guest) {
+        return done().into_response();
+    }
+    let words = word!(
+        "Буквы больше не действуют. Сделай новую ссылку, и появятся новые",
+        "The letters work no more. Make a new link, and new ones come with it"
+    );
+    refuse(StatusCode::GONE, "over", words)
 }
 
 async fn remove_device(
@@ -1502,6 +1525,9 @@ async fn set(
     Extension(visitor): Extension<Visitor>,
     Json(changes): Json<serde_json::Map<String, Value>>,
 ) -> Result<Response, Refused> {
+    if visitor.visit.is_some() && !changes.keys().all(|name| visits::may_set(name)) {
+        return Ok(not_for_a_guest());
+    }
     // From then on conversations bring their projects along, as if somebody had added all of them.
     let brings = changes.get(bring::SETTING).is_some_and(|since| !since.is_null());
     let mode: Option<Mode> = changes.get("mode").and_then(|mode| serde_json::from_value(mode.clone()).ok());

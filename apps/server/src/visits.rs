@@ -24,23 +24,112 @@ const TAKES_OFF: i64 = 10 * 60;
 /// So many at once. Each of them had a password and a phone, or a code.
 const MOST: usize = 8;
 
-/// What only a device of the person may do, `*` for a name. What needs a face is not named here: a guest has none.
-const NOT_FOR_A_GUEST: &[(Method, &str)] = &[
-    // Notices would come to that computer after the person has gone.
-    (Method::POST, "/push"),
-    (Method::DELETE, "/push"),
-    (Method::POST, "/push/try"),
-    (Method::GET, "/push/phones"),
-    (Method::POST, "/entrance/refuse"),
-    (Method::GET, "/entrance"),
-    // Everything at once, to be taken along.
-    (Method::GET, "/profile/file"),
-    (Method::GET, "/chats.zip"),
-    (Method::GET, "/library/backup"),
+/// What a guest may change, `*` for a name: he talks with agents, answers them and looks after the chats. Whatever is not named here is not for
+/// him, also what nobody has thought of yet: a message that is repeated, a skill, a yes to what a folder starts by itself or another
+/// subscription would still be there when his hour is over. Whoever adds a line thinks of the day after.
+const FOR_A_GUEST: &[(Method, &str)] = &[
+    (Method::POST, "/chats"),
+    (Method::PATCH, "/chats/*"),
+    (Method::PUT, "/chats/*/bounds"),
+    (Method::POST, "/chats/*/messages"),
+    (Method::POST, "/chats/*/look"),
+    (Method::POST, "/chats/*/line"),
+    (Method::POST, "/chats/*/ways/*"),
+    (Method::POST, "/chats/*/branch"),
+    (Method::POST, "/chats/*/before"),
+    (Method::POST, "/chats/*/before/undo"),
+    (Method::PATCH, "/chats/*/changes"),
+    (Method::PATCH, "/chats/*/brief"),
+    (Method::POST, "/chats/*/papers"),
+    (Method::POST, "/chats/*/members"),
+    (Method::PATCH, "/members/*"),
+    (Method::DELETE, "/members/*"),
+    (Method::POST, "/members/*/stop"),
+    (Method::POST, "/members/*/again"),
+    (Method::POST, "/members/*/answer"),
+    (Method::POST, "/asks/*"),
+    // Once. "In this chat" is not for him (api.rs).
+    (Method::POST, "/refusals/*"),
+    (Method::PATCH, "/line/*"),
+    (Method::DELETE, "/line/*"),
+    (Method::POST, "/line/*/first"),
+    (Method::POST, "/line/*/now"),
+    (Method::PUT, "/begun/*"),
+    (Method::DELETE, "/begun/*"),
+    (Method::DELETE, "/left/*"),
+    (Method::POST, "/files"),
+    (Method::POST, "/files/*/copy"),
+    (Method::DELETE, "/files/*"),
+    (Method::POST, "/voice"),
+    (Method::POST, "/voice/ready"),
+    (Method::POST, "/voice/*"),
+    (Method::DELETE, "/voice/*"),
+    (Method::POST, "/briefs"),
+    (Method::POST, "/projects/*/digest"),
+    (Method::PATCH, "/projects/*/digest"),
+    (Method::POST, "/projects/*/files"),
+    (Method::POST, "/projects/*/trees"),
+    (Method::POST, "/folders/which"),
+    (Method::POST, "/repeats/*/now"),
+    (Method::POST, "/accounts/*/refresh"),
+    // Only how the page looks (`may_set`).
+    (Method::PATCH, "/settings"),
+    // Himself, and after a code what was lost (`Visit::may_take_off`).
+    (Method::DELETE, "/devices/*"),
+    // What a page says by itself.
+    (Method::POST, "/here"),
+    (Method::POST, "/page"),
+    (Method::POST, "/trouble"),
+    (Method::POST, "/outside/misses"),
 ];
 
+/// He may look at everything but this: how one gets in, the phones of the person, and all of it at once, to be taken along.
+const NOT_TO_BE_SEEN: &[&str] = &["/entrance", "/push/phones", "/profile/file", "/chats.zip", "/library/backup"];
+
 pub fn may(method: &Method, path: &str) -> bool {
-    !NOT_FOR_A_GUEST.iter().any(|(one, wanted)| one == method && is_path(wanted, path))
+    if [Method::GET, Method::HEAD].contains(method) {
+        return !NOT_TO_BE_SEEN.iter().any(|wanted| is_path(wanted, path));
+    }
+    FOR_A_GUEST.iter().any(|(one, wanted)| one == method && is_path(wanted, path))
+}
+
+/// How the page looks, what is folded in it, what was seen, and a "not now". The other settings say how agents work, what the person answers
+/// with one press, what rings, and whether the Mac stays awake for the phone.
+const LOOKS: &[&str] = &[
+    "boardTasks",
+    "boardView",
+    "boardsReminder",
+    "bringOffered",
+    "chronicle",
+    "chronicleSeen",
+    "chronicleTold",
+    "clockApart",
+    "companion",
+    "copiesOffered",
+    "folded",
+    "folderView",
+    "icon",
+    "language",
+    "limitsFolded",
+    "metReplies",
+    "overview",
+    "palette",
+    "papers",
+    "pinned",
+    "pinnedChats",
+    "present",
+    "settled",
+    "sidebar",
+    "skillsOrder",
+    "teamBoard",
+    "teamViews",
+    "text",
+    "theme",
+    "unsorted",
+];
+
+pub fn may_set(setting: &str) -> bool {
+    LOOKS.contains(&setting) || setting.starts_with("overviewOut:")
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -51,6 +140,8 @@ pub struct Visit {
     pub ends: i64,
     /// It came with a code instead of the phone.
     by_code: bool,
+    /// The device that has said yes, or has shown the letters. The guest goes together with it: it may be a stolen one.
+    by: Option<String>,
 }
 
 impl Visit {
@@ -72,6 +163,8 @@ impl Visit {
             current: self.id == current,
             mac: false,
             ends_at: Some(day(self.ends)),
+            by: self.by.clone(),
+            brought: Vec::new(),
         }
     }
 }
@@ -106,7 +199,7 @@ impl Visits {
     }
 
     /// Gives its cookie. Whoever has the same `id` is the same guest, whose answer was lost on the way.
-    fn let_in(&self, id: &str, name: &str, by_code: bool, stays: i64) -> String {
+    fn let_in(&self, id: &str, name: &str, by_code: bool, by: Option<&str>, stays: i64) -> String {
         let (token, now) = (format!("{OF_A_GUEST}{}", secret()), seconds());
         let mut inside = self.inside();
         inside.retain(|_, visit| visit.id != id);
@@ -114,23 +207,33 @@ impl Visits {
             let oldest = inside.iter().min_by_key(|(_, visit)| visit.since).map(|(key, _)| key.clone());
             oldest.map(|key| inside.remove(&key));
         }
-        let visit = Visit { id: id.to_owned(), name: name.to_owned(), since: now, ends: now + stays, by_code };
+        let by = by.map(str::to_owned);
+        let visit = Visit { id: id.to_owned(), name: name.to_owned(), since: now, ends: now + stays, by_code, by };
         inside.insert(hash(&token), visit);
         token
     }
 
-    pub fn put_out(&self, id: &str) -> bool {
+    /// This one, or everybody whom this device has let in. Gives those that are gone.
+    pub fn put_out(&self, id: &str) -> Vec<String> {
         let mut inside = self.inside();
-        let before = inside.len();
-        inside.retain(|_, visit| visit.id != id);
-        inside.len() < before
+        let goes = |visit: &Visit| visit.id == id || visit.by.as_deref() == Some(id);
+        let gone = inside.values().filter(|visit| goes(visit)).map(|visit| visit.id.clone()).collect();
+        inside.retain(|_, visit| !goes(visit));
+        gone
     }
 }
 
 impl Server {
     /// A guest comes in, and somebody looks at the clock for it: its open pages end with the hour, not only its next question.
-    pub fn let_a_guest_in(self: &Arc<Self>, id: &str, name: &str, by_code: bool, stays: i64) -> String {
-        let token = self.visits.let_in(id, name, by_code, stays);
+    pub fn let_a_guest_in(
+        self: &Arc<Self>,
+        id: &str,
+        name: &str,
+        by_code: bool,
+        by: Option<&str>,
+        stays: i64,
+    ) -> String {
+        let token = self.visits.let_in(id, name, by_code, by, stays);
         let (server, own) = (Arc::downgrade(self), token.clone());
         tokio::spawn(async move {
             loop {
@@ -177,27 +280,29 @@ mod tests {
     #[test]
     fn a_guest_stays_for_its_time_and_not_longer() {
         let visits = Visits::default();
-        let [short, long] = [(0, "a"), (60, "b")].map(|(stays, id)| visits.let_in(id, "Chrome", false, stays));
+        let [short, long] = [(0, "a"), (60, "b")].map(|(stays, id)| visits.let_in(id, "Chrome", false, None, stays));
         assert!(long.starts_with(OF_A_GUEST) && visits.who(&short).is_none());
         assert_eq!(visits.who(&long).map(|visit| visit.id).as_deref(), Some("b"));
         assert!(visits.who("guest-made-up").is_none() && visits.who("").is_none());
-        assert!(visits.put_out("b") && !visits.put_out("b") && visits.who(&long).is_none());
+        assert_eq!((visits.put_out("b"), visits.put_out("b")), (vec!["b".to_owned()], vec![]));
+        assert!(visits.who(&long).is_none());
     }
 
     #[test]
     fn whoever_asks_again_is_one_guest_and_not_two() {
         let visits = Visits::default();
-        let [first, second] = [(); 2].map(|()| visits.let_in("a", "Chrome", false, 60));
+        let [first, second] = [(); 2].map(|()| visits.let_in("a", "Chrome", false, None, 60));
         assert!(visits.who(&first).is_none() && visits.who(&second).is_some());
         for number in 0..2 * MOST {
-            visits.let_in(&number.to_string(), "Chrome", false, 60);
+            visits.let_in(&number.to_string(), "Chrome", false, None, 60);
         }
         assert_eq!(visits.all().len(), MOST);
     }
 
     #[test]
     fn only_after_a_code_a_guest_can_take_off_what_was_lost_and_not_for_long() {
-        let visit = |by_code, since| Visit { id: "g".into(), name: String::new(), since, ends: i64::MAX, by_code };
+        let visit =
+            |by_code, since| Visit { id: "g".into(), name: String::new(), since, ends: i64::MAX, by_code, by: None };
         let now = seconds();
         let may = |visit: Visit| (visit.may_take_off("g"), visit.may_take_off("phone"));
         assert_eq!(may(visit(false, now)), (true, false), "it can always go itself");
@@ -210,8 +315,19 @@ mod tests {
         assert!(
             asks(&Method::GET, "/state") && asks(&Method::POST, "/chats/c/messages") && asks(&Method::POST, "/asks/a")
         );
-        for (method, path) in [(Method::POST, "/push"), (Method::GET, "/entrance"), (Method::GET, "/profile/file")] {
+        for (method, path) in [
+            (Method::POST, "/push"),
+            (Method::GET, "/entrance"),
+            (Method::GET, "/profile/file"),
+            (Method::HEAD, "/chats.zip"),
+            (Method::POST, "/repeats"),
+            (Method::PUT, "/library/x"),
+            (Method::POST, "/chats/c/trust"),
+            // One that nobody has thought of yet.
+            (Method::POST, "/chats/c/tomorrow"),
+        ] {
             assert!(!asks(&method, path), "{method} {path}");
         }
+        assert!(may_set("theme") && may_set("overviewOut:p") && !may_set("awake") && !may_set("tomorrow"));
     }
 }

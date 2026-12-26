@@ -140,7 +140,7 @@ test("a browser that knows no keys says so before the link is spent", async ({ p
   expect(core.codes.has(CODE)).toBe(true);
   await page.goto(`${core.phoneUrl}/`);
   // On an iPhone the way out is Safari. A computer of somebody else may have no other browser, and for an hour it needs no key.
-  await expect(page.getByText(isMobile ? "Открой Горыныча в Safari" : "введи сюда восемь букв оттуда")).toBeVisible();
+  await expect(page.getByText(isMobile ? "Открой Горыныча в Safari" : "введи сюда буквы оттуда")).toBeVisible();
   await expect(page.getByText("поэтому впустить его можно только на час")).toBeVisible();
   await expect(confirm(page)).toHaveCount(0);
 });
@@ -151,7 +151,7 @@ test("the page on the Home Screen comes in with the key from Safari, as a device
   await page.goto(`${core.phoneUrl}/`);
   await expect(heading(page, LOCK)).toBeVisible();
   // The key comes first, the link after it.
-  const [button, field] = [confirm(page), page.getByLabel("Восемь букв или ссылка")];
+  const [button, field] = [confirm(page), page.getByLabel("Буквы или ссылка")];
   expect((await button.boundingBox())!.y).toBeLessThan((await field.boundingBox())!.y);
   expect(phone.asked).toHaveLength(0);
   await button.click();
@@ -169,8 +169,8 @@ test("a stranger in a browser hears about the link first, and may have a key all
   await context.clearCookies();
   await page.goto(`${core.phoneUrl}/chat/safari`);
   await expect(heading(page, STRANGER)).toBeVisible();
-  await expect(page.getByText(isMobile ? "нажми «Подключить iPhone» и наведи камеру на код" : "введи сюда восемь букв оттуда")).toBeVisible();
-  const [button, field] = [confirm(page), page.getByLabel("Восемь букв или ссылка")];
+  await expect(page.getByText(isMobile ? "нажми «Подключить iPhone» и наведи камеру на код" : "введи сюда буквы оттуда")).toBeVisible();
+  const [button, field] = [confirm(page), page.getByLabel("Буквы или ссылка")];
   expect((await field.boundingBox())!.y).toBeLessThan((await button.boundingBox())!.y);
   await button.click();
   await expect(page.getByText("Берём вариант Claude")).toBeVisible();
@@ -492,7 +492,7 @@ test("a key that the Mac has forgotten is told about, and a new link is the way 
   await page.getByRole("button", { name: "Подключить заново по ссылке" }).click();
   await expect(heading(page, STRANGER)).toBeVisible();
   core.codes.add(CODE);
-  await page.getByLabel("Восемь букв или ссылка").fill(`${core.phoneUrl}/connect#${CODE}`);
+  await page.getByLabel("Буквы или ссылка").fill(`${core.phoneUrl}/connect#${CODE}`);
   await page.getByRole("button", { name: "Продолжить" }).click();
   // The Mac still knows this device by its cookie, and somebody who has lost the key must not be sent back to it.
   await expect(heading(page, "Это устройство уже подключено")).toBeVisible();

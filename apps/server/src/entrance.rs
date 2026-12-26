@@ -2,14 +2,15 @@
 //!
 //! - the password, and then a yes on a device that is connected, with the number that stands on the screen outside (`knocks.rs`);
 //! - the password and one of eight codes from the paper of the person, for when the phone is gone and the Mac is far away;
-//! - eight letters that a connected device shows beside its link. They are that link, only short enough to be typed.
+//! - ten letters that a connected device shows beside its link. They are that link, only short enough to be typed. Nobody can take this way from
+//!   the person: no count and no line stands before it.
 //!
 //! What it brings is what a link brings and no more (`guard.rs`): a device that has to make its key. Or an hour as a guest (`visits.rs`).
 //! Strangers may knock here as often as they like. They get the same words after the same time, whether the password was wrong, is not
 //! set at all, or nobody is listened to at the moment. Everything the person should know about the door is told from here as well.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -37,8 +38,6 @@ use crate::{Door, NAME, News, Server, Wish, mac, password, push};
 const MOST_IN_LINE: usize = 4;
 /// So long the one outside waits for an answer before it asks again. Relays close a line that is silent for longer.
 const LISTENS: Duration = Duration::from_secs(20);
-/// Wrong letters, from everybody together. There are 650 billion of them.
-const TRIES_OF_LETTERS: u32 = 5;
 /// macOS shows its question for a finger or a password for so long.
 const FOR_THE_OWNER: Duration = Duration::from_secs(120);
 
@@ -127,8 +126,12 @@ struct Letters {
     letters: String,
     /// The code of the link.
     code: String,
+    /// The device that shows them.
+    by: String,
+    /// They bring an hour. This is said on the device that shows them. The computer where they are typed has no say in it: that one may be
+    /// somebody else's.
+    guest: bool,
     ends: i64,
-    wrong: u32,
 }
 
 impl Entrance {
@@ -141,27 +144,28 @@ impl Entrance {
         *self.pace.get_or_init(Pace::default)
     }
 
-    /// Letters for this link, and until when they lead there. Those of the link before are over.
-    pub fn letters_for(&self, code: &str) -> (String, String) {
+    fn letters(&self) -> MutexGuard<'_, Option<Letters>> {
+        self.letters.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Letters for this link of a device, and until when they lead there. Those of the link before are over.
+    pub fn letters_for(&self, code: &str, by: &str, guest: bool) -> (String, String) {
         let (letters, ends) = (password::short_letters(), seconds() + self.pace().letters);
         let shown = password::in_groups(&letters);
-        let new = Letters { letters, code: code.to_owned(), ends, wrong: 0 };
-        *self.letters.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(new);
+        *self.letters() = Some(Letters { letters, code: code.to_owned(), by: by.to_owned(), guest, ends });
         (shown, day(ends))
     }
 
-    /// The code of the link that these letters stand for, once.
-    fn link_of(&self, typed: &str) -> Option<String> {
-        let mut kept = self.letters.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let letters = kept.as_mut().filter(|letters| letters.ends > seconds())?;
-        if letters.letters == password::read(typed) {
-            return kept.take().map(|letters| letters.code);
-        }
-        letters.wrong += 1;
-        if letters.wrong >= TRIES_OF_LETTERS {
-            *kept = None;
-        }
-        None
+    /// Whether the letters that this device shows bring an hour, or somebody who stays. `false`: they are over.
+    pub fn letters_bring(&self, by: &str, guest: bool) -> bool {
+        let mut kept = self.letters();
+        let shown = kept.as_mut().filter(|letters| letters.by == by && letters.ends > seconds());
+        shown.map(|letters| letters.guest = guest).is_some()
+    }
+
+    /// What these letters stand for, once.
+    fn take_letters(&self, typed: &str) -> Option<Letters> {
+        self.letters().take_if(|letters| letters.ends > seconds() && letters.letters == password::read(typed))
     }
 }
 
@@ -300,6 +304,7 @@ fn somebody(name: String, guest: bool) -> Expected {
 #[derive(Deserialize)]
 struct Typed {
     letters: String,
+    /// This browser cannot make a key, so it cannot stay in any case.
     #[serde(default)]
     guest: bool,
 }
@@ -313,19 +318,19 @@ async fn by_letters(
 ) -> Result<Response, Refused> {
     guard::only_outside(&server, door)?;
     let began = Instant::now();
-    let link = server.entrance.link_of(&letters);
+    let link = server.entrance.take_letters(&letters);
     // It may have been used from the other side meanwhile, or taken away together with the device that has made it.
-    let is_open = |code: &String| server.core.open_links().is_ok_and(|open| open.contains(&hash(code)));
-    let Some(code) = link.filter(is_open) else {
+    let is_open = |link: &Letters| server.core.open_links().is_ok_and(|open| open.contains(&hash(&link.code)));
+    let Some(Letters { code, by, guest: for_an_hour, .. }) = link.filter(is_open) else {
         return Ok(server.no_in_time(began, Verdict::Wrong(None)).await);
     };
-    if !guest {
+    if !guest && !for_an_hour {
         return Ok(Json(json!({ "code": code })).into_response());
     }
     if !server.core.use_link(&hash(&code))? {
         return Ok(server.no_in_time(began, Verdict::Wrong(None)).await);
     }
-    Ok(server.let_in(somebody(calls_itself(&headers), guest), false)?)
+    Ok(server.let_in(Expected { by: Some(by), ..somebody(calls_itself(&headers), true) }, false)?)
 }
 
 /// How the entrance is set up, for the settings.
@@ -423,6 +428,7 @@ async fn set_password(
     }
     let Some(new) = new else {
         server.in_the_book(|book| *book = Book::default())?;
+        server.nobody_comes_with_the_old_one();
         server.has_changed(&visitor.device, word!("Пароль для входа убран", "The password to come in is gone"));
         return Ok(Json(json!({})).into_response());
     };
@@ -441,8 +447,7 @@ async fn set_password(
         (book.shut, book.strangers, book.devices) = Default::default();
         codes
     })?;
-    // Whoever has come in with the old one goes. A device with a key stays, and stands in the list.
-    server.put_out_the_guests();
+    server.nobody_comes_with_the_old_one();
     let what = if codes.is_some() {
         word!("Пароль для входа задан", "There is a password to come in now")
     } else {
@@ -659,7 +664,7 @@ impl Server {
             self.tell_the_person(news::News::of_the_door("code", title, text, Some(Sound::Asks)), None);
         }
         if *guest {
-            let token = self.let_a_guest_in(id, name, by_code, self.entrance.pace().stays);
+            let token = self.let_a_guest_in(id, name, by_code, by.as_deref(), self.entrance.pace().stays);
             if *is_first && !by_code {
                 self.somebody_is_in(&Came::Guest { by: by.as_deref() }, name, id);
             }
@@ -776,7 +781,7 @@ impl Server {
         let through = match came {
             Came::Guest { by: Some(by) } => {
                 let by = self.name_of(by);
-                say!(", ответ дал {by}", ", let in on {by}")
+                say!(", впустили с {by}", ", let in on {by}")
             }
             _ => String::new(),
         };
@@ -798,6 +803,14 @@ impl Server {
             "{name}, the password is right. Open Gorynych and press the number on its screen."
         );
         self.tell_the_person(news::News::of_the_door(ASKS, title, text, Some(Sound::Asks)), None);
+    }
+
+    /// Whoever has come in with the old password goes, and whoever waits for a yes to it waits for nothing. A device with a key stays, and
+    /// stands in the list.
+    fn nobody_comes_with_the_old_one(&self) {
+        self.put_out_the_guests();
+        self.entrance.knocks.forget_all();
+        self.stop_ringing();
     }
 
     fn stop_ringing(&self) {
@@ -894,23 +907,25 @@ mod tests {
     }
 
     #[test]
-    fn letters_lead_to_a_link_once_and_not_after_five_wrong_ones() {
+    fn letters_lead_to_a_link_once_and_no_stranger_can_use_them_up() {
         let entrance = Entrance::default();
-        let (shown, _) = entrance.letters_for("the link");
-        assert_eq!(shown.len(), 9);
-        for _ in 0..4 {
-            assert_eq!(entrance.link_of("2222 2222"), None);
+        let of = |typed: &str| entrance.take_letters(typed).map(|letters| (letters.code, letters.by, letters.guest));
+        let (shown, _) = entrance.letters_for("the link", "phone", true);
+        assert_eq!((shown.len(), shown.find(' ')), (11, Some(5)));
+        for _ in 0..1000 {
+            assert_eq!(of("22222 22222"), None);
         }
-        assert_eq!(entrance.link_of(&shown.to_lowercase()).as_deref(), Some("the link"));
-        assert_eq!(entrance.link_of(&shown), None, "it was good for one time");
-        let (shown, _) = entrance.letters_for("another link");
-        for _ in 0..5 {
-            assert_eq!(entrance.link_of("22222222"), None);
-        }
-        assert_eq!(entrance.link_of(&shown), None, "whoever guesses gets five tries");
-        entrance.letters_for("first");
-        let (shown, _) = entrance.letters_for("second");
-        assert_eq!(entrance.link_of(&shown).as_deref(), Some("second"));
+        assert_eq!(of(&shown.to_lowercase()), Some(("the link".into(), "phone".into(), true)));
+        assert_eq!(of(&shown), None, "they were good for one time");
+        entrance.letters_for("first", "phone", true);
+        let (shown, _) = entrance.letters_for("second", "tablet", true);
+        assert!(
+            !entrance.letters_bring("phone", false),
+            "its own are over, and those of the tablet are not its business"
+        );
+        assert!(entrance.letters_bring("tablet", false));
+        assert_eq!(of(&shown), Some(("second".into(), "tablet".into(), false)));
+        assert!(!entrance.letters_bring("tablet", true));
     }
 
     #[tokio::test]

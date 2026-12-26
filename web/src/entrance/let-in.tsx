@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { knock, putAway } from "@/entrance/knock";
 import { useNow } from "@/lib/hooks";
+import { onThisMac } from "@/lib/link";
 import { countdown } from "@/lib/time";
+import { useOutside } from "@/outside/use-outside";
 import { settingsAddress } from "@/settings/map";
 import { showNotice } from "@/state/notice";
 import { useStore } from "@/state/store";
@@ -55,9 +57,17 @@ export function LetIn() {
   );
 }
 
+/** What has to stand in the line of the address over there. A page that only looks like this one can hand the number on, but it lives somewhere else. */
+function useAddress(): string | undefined {
+  const way = useOutside();
+  if (!onThisMac()) return window.location.host;
+  return way && "address" in way ? new URL(way.address).host : undefined;
+}
+
 function Asked({ knock: asked, onEnd }: { knock: Knock; onEnd(end: End): void }) {
   const words = text.entrance.letIn;
   const now = useNow(1000);
+  const address = useAddress();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const tell = async (work: () => Promise<End | undefined>) => {
@@ -107,7 +117,8 @@ function Asked({ knock: asked, onEnd }: { knock: Knock; onEnd(end: End): void })
             </Button>
           ))}
         </div>
-        <p className="text-small text-soft-foreground">{words.notThere}</p>
+        <p className="text-small text-pretty text-soft-foreground">{words.notThere}</p>
+        {address === undefined ? null : <p className="text-small text-pretty wrap-anywhere text-soft-foreground">{words.address(address)}</p>}
       </div>
       {problem === undefined ? null : (
         <p role="alert" className="text-small text-danger">

@@ -115,9 +115,9 @@ fn is_a_row(password: &str) -> bool {
 const LETTERS: &[u8; 30] = b"23456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// 78 bits.
 const OF_A_CODE: usize = 16;
-/// 39 bits. They live for three minutes and for five tries.
-const OF_THE_SHORT_ONES: usize = 8;
-const GROUP: usize = 4;
+/// 49 bits. They live for three minutes, and nobody counts the wrong ones: with a count a stranger could take them away from the person.
+/// Through every line at once, and with a second for each no, there is time for 72 000 tries, and there are 590 trillion of them.
+const OF_THE_SHORT_ONES: usize = 10;
 
 fn letters(many: usize) -> String {
     // Only bytes that belong to a whole round of the letters, or the first of them would come more often.
@@ -135,10 +135,11 @@ pub fn short_letters() -> String {
     letters(OF_THE_SHORT_ONES)
 }
 
-/// `7KQ4 9FMT H3VX 6RDP`
+/// `7KQ4 9FMT H3VX 6RDP`, and the short ones as `7KQ4M 9FMTH`.
 pub fn in_groups(code: &str) -> String {
     let letters: Vec<char> = code.chars().collect();
-    letters.chunks(GROUP).map(|group| group.iter().collect::<String>()).collect::<Vec<_>>().join(" ")
+    let group = if letters.len() == OF_THE_SHORT_ONES { 5 } else { 4 };
+    letters.chunks(group).map(|group| group.iter().collect::<String>()).collect::<Vec<_>>().join(" ")
 }
 
 /// What somebody has typed, as it was meant: with or without the gaps, in small letters, or on a Russian keyboard, where half of them look
@@ -237,7 +238,7 @@ mod tests {
         for typed in [&shown, &code, &shown.to_lowercase(), &shown.replace(' ', "-"), &format!(" {shown}\n")] {
             assert_eq!(read(typed), code, "{typed}");
         }
-        assert_eq!((read("авек мнрс туxз").as_str(), short_letters().len()), ("ABEKMHPCTYX3", 8));
+        assert_eq!((read("авек мнрс туxз").as_str(), short_letters().len()), ("ABEKMHPCTYX3", 10));
         assert_ne!(new_code(), new_code());
         assert!(mark(&code).len() == 64 && !mark(&code).contains(&code));
     }

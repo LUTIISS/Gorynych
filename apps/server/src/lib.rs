@@ -233,6 +233,16 @@ impl Server {
         assert!(self.street.set(street.to_owned()).is_ok(), "it has a name already");
     }
 
+    fn move_in(&self, is_the_app: bool) -> Result<()> {
+        if is_the_app {
+            // Their names lead nowhere any more.
+            self.core.forget_browsers_of_this_mac()?;
+        } else if let Some(kept) = self.core.own(STREET)?.and_then(|kept| String::from_utf8(kept).ok()) {
+            self.live_in(&kept);
+        }
+        self.core.keep_own(STREET, self.street().as_bytes())
+    }
+
     fn street(&self) -> &str {
         self.street.get_or_init(|| guard::secret()[..8].to_owned())
     }
@@ -285,14 +295,21 @@ impl Server {
 
     /// A device, or another Mac, is let in no more. Its open streams end.
     fn disconnect(&self, device: &str) -> Result<()> {
-        for gone in self.core.remove_device(device)? {
+        // The browser of a phone and its page on the Home Screen are two devices with one key, and go together.
+        let mut gone = self.core.remove_device(device)?;
+        if gone.is_empty() {
+            // A guest is on no list of the store.
+            gone.push(device.to_owned());
+        }
+        for gone in gone {
             self.guests.put_out(&gone);
+            for guest in self.visits.put_out(&gone) {
+                self.entrance.knocks.forget(&guest);
+                let _ = self.cut.send(guest);
+            }
+            self.entrance.knocks.forget(&gone);
             let _ = self.cut.send(gone);
         }
-        if self.visits.put_out(device) {
-            let _ = self.cut.send(device.to_owned());
-        }
-        self.entrance.knocks.forget(device);
         self.tell(News::Devices);
         Ok(())
     }
@@ -332,18 +349,6 @@ pub struct Service {
     pub server: Arc<Server>,
     pub port: u16,
     _hold: Hold,
-}
-
-impl Server {
-    fn move_in(&self, is_the_app: bool) -> Result<()> {
-        if is_the_app {
-            // Their names lead nowhere any more.
-            self.core.forget_browsers_of_this_mac()?;
-        } else if let Some(kept) = self.core.own(STREET)?.and_then(|kept| String::from_utf8(kept).ok()) {
-            self.live_in(&kept);
-        }
-        self.core.keep_own(STREET, self.street().as_bytes())
-    }
 }
 
 /// Where the service that runs lets a browser in, for the command line.

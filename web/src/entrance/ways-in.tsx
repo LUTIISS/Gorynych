@@ -1,11 +1,11 @@
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { enter, enterWithLetters, waitForYes } from "@/api/calls";
 import { isRefusal, Problem, problemText } from "@/api/request";
 import type { LetIn, Ticket, WhyNot } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { TickSign } from "@/components/ui/tick";
+import { TickLine } from "@/components/ui/tick";
 import { askWhatIsLost } from "@/entrance/guest";
 import { knowsKeys } from "@/face/keys";
 import { kindOf } from "@/lib/device";
@@ -17,7 +17,7 @@ import { arrive } from "@/state/session";
 import { text } from "@/text";
 
 /** As many as the Mac shows beside a link, with or without the gap. */
-const LETTERS = 8;
+const LETTERS = 10;
 const areLetters = (words: string) => words.replace(/[\s-]/g, "").length === LETTERS && !/[/#:.]/.test(words);
 
 /** What a yes brings: an hour here, or a link that leads on to a key. */
@@ -39,38 +39,12 @@ export function useAsGuest() {
 
 type AsGuest = ReturnType<typeof useAsGuest>;
 
-/** The whole line is the tick, so that nobody has to aim at a small box. */
-export function ForAnHour({ guest, setGuest, isOnlyGuest }: AsGuest) {
-  const words = text.entrance.wayIn;
-  const hint = useId();
-  if (isOnlyGuest) return <p className="text-small text-pretty text-muted-foreground">{words.onlyGuest}</p>;
-  return (
-    <label className="relative -mx-2 flex cursor-pointer gap-3 rounded-lg px-2 py-2 hover:bg-hover">
-      <input
-        type="checkbox"
-        checked={guest}
-        aria-describedby={hint}
-        onChange={(event) => setGuest(event.target.checked)}
-        className="peer sr-only"
-      />
-      <span className="flex h-[1lh] items-center rounded-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring">
-        <TickSign on={guest} />
-      </span>
-      <span className="min-w-0">
-        {words.guest}
-        <span id={hint} className="block text-small text-muted-foreground">
-          {words.guestText}
-        </span>
-      </span>
-    </label>
-  );
-}
-
 /**
- * Eight letters from a connected device, or the link itself: a link opened from the camera goes to Safari, and the page on the Home Screen has
- * no other way to get it. On the Mac itself (`isHere`) nobody has to type letters.
+ * Letters from a connected device, or the link itself: a link opened from the camera goes to Safari, and the page on the Home Screen has no
+ * other way to get it. What the letters bring is said where they are shown, and `guest` only for a browser that cannot stay in any case. On the
+ * Mac itself (`isHere`) nobody has to type letters.
  */
-export function LettersOrLink({ guest, isHere = false }: { guest: boolean; isHere?: boolean }) {
+export function LettersOrLink({ guest = false, isHere = false }: { guest?: boolean; isHere?: boolean }) {
   const words = text.entrance.wayIn;
   const [, navigate] = useLocation();
   const goIn = useLetIn();
@@ -126,15 +100,16 @@ export interface Asks {
 }
 
 interface WithPasswordProps {
-  guest: boolean;
+  asGuest: AsGuest;
   onAsks(asks: Asks): void;
   /** Coming back from the number: only the code is still to be typed, and this leads to all the other ways. */
   password?: string;
   onBack?(): void;
 }
 
-export function WithPassword({ guest, onAsks, password: before = "", onBack }: WithPasswordProps) {
+export function WithPassword({ asGuest, onAsks, password: before = "", onBack }: WithPasswordProps) {
   const words = text.entrance.wayIn;
+  const { guest, setGuest, isOnlyGuest } = asGuest;
   const goIn = useLetIn();
   const [password, setPassword] = useState(before);
   const [code, setCode] = useState("");
@@ -162,13 +137,14 @@ export function WithPassword({ guest, onAsks, password: before = "", onBack }: W
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      {/* A program that keeps passwords wants to know whose this one is. Nobody types it, so nobody sees it. */}
-      <input type="text" name="username" autoComplete="username" value={window.location.host} readOnly hidden />
+      {/* A program that keeps passwords wants to know whose this one is. Nobody types it, so nobody sees it. A browser that forgets the
+          person in an hour is asked for none of that. */}
+      {guest ? null : <input type="text" name="username" autoComplete="username" value={window.location.host} readOnly hidden />}
       <Field
         label={words.password}
         type="password"
         name="password"
-        autoComplete="current-password"
+        autoComplete={guest ? "off" : "current-password"}
         value={password}
         onChange={(event) => {
           setPassword(event.target.value);
@@ -201,6 +177,7 @@ export function WithPassword({ guest, onAsks, password: before = "", onBack }: W
           {words.wait(span(Math.max(rests, 60_000)))}
         </p>
       ) : null}
+      {isOnlyGuest ? null : <TickLine on={guest} label={words.guest} hint={words.guestText} onChange={setGuest} />}
       <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
         <Button type="submit" disabled={!password || busy || (hasCode && !code.trim())}>
           {busy ? words.going : words.go}

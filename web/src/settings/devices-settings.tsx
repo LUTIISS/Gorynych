@@ -16,6 +16,7 @@ import { ago, day, span } from "@/lib/time";
 import { MacsSettings } from "@/macs/macs-settings";
 import { OutsideBlock } from "@/outside/outside-block";
 import { useOutside } from "@/outside/use-outside";
+import { Brought, LetInBy } from "@/settings/let-in-by";
 import { Line } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { text } from "@/text";
@@ -76,8 +77,9 @@ export function DevicesSettings() {
             <DeviceRow
               key={device.id}
               device={device}
+              all={devices}
               now={now}
-              onGone={() => setDevices(devices.filter(({ id }) => id !== device.id))}
+              onGone={(gone) => setDevices(devices.filter(({ id }) => !gone.includes(id)))}
             />
           ))}
         </ul>
@@ -103,8 +105,23 @@ function leavingText({ current, name, mac, endsAt }: Device): string {
   return /iphone|ipad/i.test(name) ? text.devices.disconnectPhoneText : text.devices.disconnectText;
 }
 
-function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGone(): void }) {
+interface DeviceRowProps {
+  device: Device;
+  all: Device[];
+  now: number;
+  onGone(devices: string[]): void;
+}
+
+function DeviceRow({ device, all, now, onGone }: DeviceRowProps) {
   const [leaving, setLeaving] = useState(false);
+  // The one in the hands of the person is not lost, whoever has let it in.
+  const brought = all.filter(({ id, current }) => !current && device.brought?.includes(id));
+  const [spared, setSpared] = useState<ReadonlySet<string>>(new Set());
+  // And whoever leaves a device of his own accord leaves only that one, unless he says so.
+  const open = () => {
+    setSpared(new Set(device.current ? brought.map(({ id }) => id) : []));
+    setLeaving(true);
+  };
   const Icon = device.mac ? Laptop : iconOf(device.name);
   return (
     <li className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 py-2 ps-4 pe-2">
@@ -116,6 +133,7 @@ function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGon
           {device.endsAt ? <Pill tone="warning">{text.entrance.guest.mark}</Pill> : null}
         </p>
         {device.mac ? <p className="text-small text-soft-foreground">{text.macs.seesChats}</p> : null}
+        <LetInBy device={device} among={all} />
         <p className="text-small text-muted-foreground tabular-nums">
           {device.endsAt ? (
             text.entrance.guest.stays(span(Date.parse(device.endsAt) - now))
@@ -131,7 +149,7 @@ function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGon
         variant="ghost"
         size="compact"
         aria-label={text.devices.disconnectLabel(device.name)}
-        onClick={() => setLeaving(true)}
+        onClick={open}
       >
         <Unplug className="max-sm:hidden" />
         {text.devices.disconnect}
@@ -143,10 +161,14 @@ function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGon
         text={leavingText(device)}
         action={text.devices.disconnect}
         onConfirm={async () => {
-          await removeDevice(device.id);
-          onGone();
+          const gone = [...brought.map(({ id }) => id).filter((id) => !spared.has(id)), device.id];
+          // The device itself goes last: it may be this one, and from then on nobody listens to it.
+          for (const id of gone) await removeDevice(id);
+          onGone(gone);
         }}
-      />
+      >
+        {brought.length > 0 ? <Brought devices={brought} spared={spared} onSpare={setSpared} now={now} /> : null}
+      </Confirm>
     </li>
   );
 }

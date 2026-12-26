@@ -9,6 +9,7 @@ import { chroniclePlaces } from "./chronicle-places.ts";
 import { contextPlaces } from "./context-places.ts";
 import { hindrances, inRussian } from "./checks.ts";
 import { draftPlaces } from "./draft-places.ts";
+import { entrancePlaces } from "./entrance-places.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, SLOWER, test } from "./setup.ts";
@@ -237,6 +238,7 @@ const places = (): Place[] => [
   ...sessionPlaces(),
   ...profilePlaces(),
   ...macPlaces(),
+  ...entrancePlaces(),
   ...libraryPlaces(),
   ...draftPlaces(),
   ...settingsPlaces(),

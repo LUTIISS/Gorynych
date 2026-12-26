@@ -784,7 +784,7 @@ export class MockCore {
         if (given.cookie) response.setHeader("set-cookie", `${COOKIE}=${given.cookie}; Path=/; HttpOnly; SameSite=Strict`);
         return json(response, given.body);
       }
-      const device = this.guard.letIn(visit, method, path, changes && this.stopsAsking(path, body));
+      const device = this.guard.letIn(visit, method, path, body, changes && this.stopsAsking(path, body));
       if (path === "/api/stream") return this.stream(url, visit, response);
       const fileId = path.split("/")[3] ?? "";
       if (isFile && !changes) {
@@ -1204,7 +1204,13 @@ export class MockCore {
         const isHere = url.searchParams.get("here") === "true" || !("address" in this.outside);
         const address = isHere ? this.url : (this.outside as { address: string }).address;
         const expiresAt = new Date(Date.now() + this.linkLives).toISOString();
-        return { url: `${address}/connect#${code}`, expiresAt, ...(isHere ? {} : this.entrance.lettersFor(code)) };
+        return { url: `${address}/connect#${code}`, expiresAt, ...(isHere ? {} : this.entrance.lettersFor(code, fromOutside)) };
+      }
+      case "PATCH devices/link": {
+        const { letters } = this.entrance;
+        if (!letters) throw new Refusal(word("Буквы больше не действуют. Сделай новую ссылку, и появятся новые", "The letters work no more. Make a new link, and new ones come with it"), 410, "over");
+        letters.guest = body.guest;
+        return {};
       }
       case "POST health/:id":
         if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));

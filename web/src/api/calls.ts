@@ -791,13 +791,18 @@ export const readDevices = () => request<Device[]>("GET", "/api/devices");
 export interface DeviceLink {
   url: string;
   expiresAt: string;
-  /** Eight of them, for a computer that cannot see the code. Only for a link to the public address. */
+  /** For a computer that cannot see the code. Only for a link to the public address. */
   letters?: string;
   lettersUntil?: string;
+  /** They bring a guest for an hour, and nobody who stays. */
+  guest?: boolean;
 }
 /** `here`: for a browser on this very Mac, though there is an address for others. */
 export const createDeviceLink = (here = false) =>
   request<DeviceLink>("POST", here ? "/api/devices/link?here=true" : "/api/devices/link");
+
+/** What the letters beside the last link of this device bring from now on. */
+export const lettersBring = (guest: boolean) => request<object>("PATCH", "/api/devices/link", { body: { guest } });
 
 /** The entrance (apps/server/src/entrance.rs). The first three are for a browser that nobody knows yet. */
 

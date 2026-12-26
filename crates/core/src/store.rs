@@ -18,7 +18,7 @@ use crate::language;
 use crate::log;
 use crate::model::{Body, Branch, ChatEvent, Check, LiveTool, Mode, Project, Repeat, Role, TurnStatus, Yours};
 use crate::sorting::Deed;
-use crate::{note, say, word};
+use crate::{let_in, note, say, word};
 
 pub mod copy;
 
@@ -196,6 +196,15 @@ pub struct DeviceRow {
     pub seen: String,
     /// Another Gorynych, and not a browser.
     pub mac: bool,
+    pub passkey: Option<String>,
+    /// The device whose link it has come by. It may be gone itself.
+    pub by: Option<String>,
+}
+
+/// A link that was good. With this it is used up.
+pub struct Opened {
+    /// The device that has made it, or the name of the window.
+    pub by: Option<String>,
 }
 
 /// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
@@ -1951,11 +1960,30 @@ impl Store {
         Ok(())
     }
 
-    /// Whether the code was good. It is gone after this, good or not.
-    pub fn use_link(&self, code: &str) -> Result<bool> {
-        let sql = "DELETE FROM link WHERE code = ? RETURNING expires";
-        let expires: Option<i64> = self.db.query_row(sql, [code], |row| row.get(0)).optional()?;
-        Ok(expires.is_some_and(|expires| expires >= jiff::Timestamp::now().as_second()))
+    /// `None`: the code was no good. It is gone after this, good or not.
+    pub fn use_link(&self, code: &str) -> Result<Option<Opened>> {
+        let sql = "DELETE FROM link WHERE code = ? RETURNING expires, device";
+        let read = |row: &Row| Ok((row.get(0)?, Opened { by: row.get(1)? }));
+        let link: Option<(i64, Opened)> = self.db.query_row(sql, [code], read).optional()?;
+        Ok(link.filter(|(expires, _)| *expires >= seconds()).map(|(_, opened)| opened))
+    }
+
+    fn let_in_by(&self) -> Result<let_in::By> {
+        Ok(self.own(let_in::KEPT)?.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default())
+    }
+
+    /// Whatever has come by a link of the Mac itself, from its window or from a browser there, has nobody to go with. Only a device from outside
+    /// has a key.
+    pub fn keep_who_let_in(&self, device: &str, Opened { by }: Opened) -> Result<()> {
+        let ids = |of: &str| self.all(of, [], |row| row.get::<_, String>(0));
+        let there = ids("SELECT id FROM device")?;
+        let far = ids("SELECT id FROM device WHERE passkey IS NOT NULL")?;
+        let mut kept = self.let_in_by()?;
+        kept.retain(|one, _| there.contains(one) && one != device);
+        if let Some(by) = by.filter(|by| far.contains(by)) {
+            kept.insert(device.to_owned(), by);
+        }
+        self.keep_own(let_in::KEPT, &serde_json::to_vec(&kept)?)
     }
 
     pub fn open_links(&self) -> Result<Vec<String>> {
@@ -2031,15 +2059,21 @@ impl Store {
     }
 
     pub fn devices(&self) -> Result<Vec<DeviceRow>> {
-        self.all("SELECT id, name, created, seen, mac IS NOT NULL FROM device ORDER BY seen DESC", [], |row| {
+        let sql = "SELECT id, name, created, seen, mac IS NOT NULL, passkey FROM device ORDER BY seen DESC";
+        let mut all = self.all(sql, [], |row| {
             Ok(DeviceRow {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 created: row.get(2)?,
                 seen: row.get(3)?,
                 mac: row.get(4)?,
+                passkey: row.get(5)?,
+                by: None,
             })
-        })
+        })?;
+        let mut by = self.let_in_by()?;
+        all.iter_mut().for_each(|device| device.by = by.remove(&device.id));
+        Ok(all)
     }
 
     /// Also everything that has come in with the same key: on an iPhone the browser and the installed page are two

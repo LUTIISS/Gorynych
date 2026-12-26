@@ -93,7 +93,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | book, run, rest | What is kept about it: the password, the codes, wrong ones in a row, and the time in which nobody gets an answer after that (`book.rs`) | |
 | knock | Somebody outside has the right password, and the devices are asked about him (`knocks.rs`) | «Впустить новое устройство?», “Let in a new device?” |
 | visit, guest | An hour at a computer of somebody else (`visits.rs`). In `mac.rs` `Guests` are other Macs, and in `helpers/tunnel` a guest is any line from outside | «Гость», “Guest” |
-| letters | A link with a name of eight letters, to be typed | «Восемь букв или ссылка», “Eight letters or a link” |
+| letters | A link with a short name, to be typed | «Буквы или ссылка», “Letters or a link” |
 | wish | What only the app can do and a page may ask for (`Wish`) | |
 | outside | The public address of this Mac (`outside.rs`, `helpers/tunnel`) | «Доступ снаружи», “Access from anywhere” |
 | relay, entrance, guest | In `helpers/tunnel`: a server of Tailscale that passes sealed bytes on, the one that a phone comes in by, and who is inside | |

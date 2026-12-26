@@ -115,6 +115,8 @@ interface ConfirmProps {
   onClose(): void;
   title: string;
   text: string;
+  /** What else there is to choose before the answer. */
+  children?: ReactNode;
   action: string;
   /** What is done can be taken back, so the button for it does not warn. */
   isMild?: boolean;
@@ -136,7 +138,7 @@ export function Confirm({ open, onClose, ...content }: ConfirmProps) {
   );
 }
 
-function ConfirmContent({ onClose, title, text: words, action, isMild, isReady = true, onConfirm }: Omit<ConfirmProps, "open">) {
+function ConfirmContent({ onClose, title, text: words, children, action, isMild, isReady = true, onConfirm }: Omit<ConfirmProps, "open">) {
   const returnFocus = useFocusReturn();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -154,9 +156,10 @@ function ConfirmContent({ onClose, title, text: words, action, isMild, isReady =
   };
 
   return (
-    <AlertDialog.Content className={cn(panel, "p-5 md:max-w-dialog md:pb-5")} onCloseAutoFocus={returnFocus}>
+    <AlertDialog.Content className={cn(panel, "scroller p-5 md:max-w-dialog md:pb-5")} onCloseAutoFocus={returnFocus}>
       <AlertDialog.Title className="text-title font-semibold wrap-anywhere">{title}</AlertDialog.Title>
       <AlertDialog.Description className="mt-1.5 text-soft-foreground">{words}</AlertDialog.Description>
+      {children}
       {problem ? (
         <p role="alert" className="mt-3 text-small text-danger">
           {problem}

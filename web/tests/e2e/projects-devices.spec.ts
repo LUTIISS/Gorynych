@@ -1,4 +1,5 @@
-import { device } from "../mock/core.ts";
+import type { Locator } from "@playwright/test";
+import { device, type MockCore } from "../mock/core.ts";
 import { manyProjects } from "../mock/world.ts";
 import { folderDialog, openFolder, takeButton } from "./folder-steps.ts";
 import { expect, test } from "./setup.ts";
@@ -104,6 +105,44 @@ test("a device is disconnected after a question, and this one goes to the calm s
   await expect(page.getByRole("alertdialog")).toContainText("Горыныч здесь сразу закроется");
   await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
   await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
+});
+
+/** A phone, whom it has let in, and whom that one has let in. */
+function pushFamily(core: MockCore) {
+  core.devices.push(
+    device("phone", "iPhone в поезде", { brought: ["laptop", "tablet"] }),
+    device("laptop", "Chrome на Windows", { by: "phone", brought: ["tablet"] }),
+    device("tablet", "iPad в сумке", { by: "laptop" }),
+  );
+}
+
+test("before a phone is taken off it is said whom it has let in, and they go with it unless the person wants them to stay", async ({ page, core }) => {
+  pushFamily(core);
+  await page.goto(`${core.url}/settings/devices`);
+  const line = (name: string) => page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(line("Chrome на Windows")).toContainText("Впустили с «iPhone в поезде»");
+  await page.getByRole("button", { name: "Отключить iPhone в поезде", exact: true }).click();
+  const others = page.getByRole("alertdialog").getByRole("group", { name: "С него впустили ещё" });
+  const [laptop, tablet] = ["Chrome на Windows", "iPad в сумке"].map((name) => others.getByRole("checkbox", { name })) as [Locator, Locator];
+  await expect(laptop).toBeChecked();
+  await expect(others).toContainText(/Подключено \d+ [а-я]+\.?, \d\d:\d\d/);
+  await tablet.uncheck();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
+  await expect(line("iPhone в поезде")).toHaveCount(0);
+  expect(core.devices.map(({ id }) => id)).not.toEqual(expect.arrayContaining(["laptop"]));
+  // Whoever was let in by somebody who is gone says so from now on.
+  await expect(line("iPad в сумке")).toContainText("Впустили с устройства, которого здесь уже нет");
+});
+
+test("whoever leaves with this device takes nobody along without being asked for it", async ({ page, core }) => {
+  core.devices[0]!.brought = ["laptop"];
+  core.devices.push(device("laptop", "Chrome на Windows", { by: core.devices[0]!.id }));
+  await page.goto(`${core.url}/settings/devices`);
+  await page.getByRole("button", { name: `Отключить ${core.devices[0]!.name}` }).click();
+  await expect(page.getByRole("alertdialog").getByRole("checkbox", { name: "Chrome на Windows" })).not.toBeChecked();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
+  await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
+  expect(core.devices.map(({ id }) => id)).toContain("laptop");
 });
 
 test("in the app, before anything was connected, the page says so instead of showing an empty box", async ({ page, core }) => {

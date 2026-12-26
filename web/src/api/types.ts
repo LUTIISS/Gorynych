@@ -824,6 +824,10 @@ export interface Device {
   mac?: true;
   /** A guest at a computer of somebody else, let in until then. */
   endsAt?: string;
+  /** The device whose link or yes has let it in. That one may be gone from the list. */
+  by?: string;
+  /** Those that have come by its links, and by theirs. */
+  brought?: string[];
 }
 
 // Getting in without the phone, or without the Mac in reach. See "The entrance" in docs/api.md.

@@ -25,7 +25,7 @@ pub struct Pace {
     pub no: u64,
     /// How long the question on the phone waits for its number.
     pub asks: i64,
-    /// How long eight letters lead to a link.
+    /// How long the letters lead to a link.
     pub letters: i64,
     /// How long a guest stays.
     pub stays: i64,

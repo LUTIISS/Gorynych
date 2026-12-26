@@ -29,6 +29,7 @@ use crate::gate;
 use crate::health::{DoingNow, Looked};
 use crate::here::Here;
 use crate::language;
+use crate::let_in;
 use crate::library::Archive;
 use crate::line::Given;
 use crate::log;
@@ -1937,17 +1938,16 @@ impl Core {
     /// A good code turns into a device, once. Gives how it is called here, by us and by the person.
     pub fn connect_device(&self, code_hash: &str, name: &str, token_hash: &str) -> Result<Option<(String, String)>> {
         let inner = self.lock();
-        if !inner.store.use_link(code_hash)? {
-            return Ok(None);
-        }
+        let Some(opened) = inner.store.use_link(code_hash)? else { return Ok(None) };
         let (id, name) = (Uuid::new_v4().to_string(), device_name(name));
         inner.store.add_device(&id, &name, token_hash, None)?;
+        inner.store.keep_who_let_in(&id, opened)?;
         Ok(Some((id, name)))
     }
 
     /// Whether the code was good. It is gone after this.
     pub fn use_link(&self, code_hash: &str) -> Result<bool> {
-        self.lock().store.use_link(code_hash)
+        Ok(self.lock().store.use_link(code_hash)?.is_some())
     }
 
     /// The hashes of the codes that still open the door.
@@ -1958,10 +1958,10 @@ impl Core {
     /// Another Gorynych instead of a browser. It is known by its key from then on. `None` when the code was no good.
     pub fn connect_mac(&self, code_hash: &str, name: &str, key: &[u8]) -> Result<Option<String>> {
         let inner = self.lock();
-        if !inner.store.use_link(code_hash)? {
-            return Ok(None);
-        }
-        inner.store.add_mac(&Uuid::new_v4().to_string(), &device_name(name), key).map(Some)
+        let Some(opened) = inner.store.use_link(code_hash)? else { return Ok(None) };
+        let id = inner.store.add_mac(&Uuid::new_v4().to_string(), &device_name(name), key)?;
+        inner.store.keep_who_let_in(&id, opened)?;
+        Ok(Some(id))
     }
 
     /// The key of another Gorynych, for as long as it is let in here.
@@ -2003,18 +2003,20 @@ impl Core {
     }
 
     pub fn devices(&self, current: &str) -> Result<Vec<Device>> {
-        let devices = self.lock().store.devices()?.into_iter();
-        Ok(devices
-            .map(|row| Device {
-                current: row.id == current,
-                id: row.id,
-                name: row.name,
-                created_at: row.created,
-                seen_at: row.seen,
-                mac: row.mac,
-                ends_at: None,
-            })
-            .collect())
+        let rows = self.lock().store.devices()?;
+        let brought: Vec<Vec<String>> = rows.iter().map(|row| let_in::brought_by(row, &rows)).collect();
+        let whole = rows.into_iter().zip(brought).map(|(row, brought)| Device {
+            current: row.id == current,
+            id: row.id,
+            name: row.name,
+            created_at: row.created,
+            seen_at: row.seen,
+            mac: row.mac,
+            ends_at: None,
+            by: row.by,
+            brought,
+        });
+        Ok(whole.collect())
     }
 
     pub fn remove_device(&self, id: &str) -> Result<Vec<String>> {

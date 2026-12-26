@@ -8,6 +8,7 @@ import { chroniclePlaces } from "./chronicle-places.ts";
 import { contextPlaces } from "./context-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
 import { draftPlaces } from "./draft-places.ts";
+import { entrancePlaces } from "./entrance-places.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { libraryPlaces } from "./library-places.ts";
@@ -129,6 +130,7 @@ const places = (): Place[] => [
   ...sessionPlaces(),
   ...profilePlaces(),
   ...macPlaces(),
+  ...entrancePlaces(),
   ...libraryPlaces(),
   ...draftPlaces(),
   ...chroniclePlaces(),
@@ -146,7 +148,7 @@ const places = (): Place[] => [
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
-  ...[...togetherPlaces(), ...waitingPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...profilePlaces(), ...macPlaces(), ...libraryPlaces(), ...draftPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  ...[...togetherPlaces(), ...waitingPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...profilePlaces(), ...macPlaces(), ...entrancePlaces(), ...libraryPlaces(), ...draftPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
   {
     name: "servers that were left, on a disk that is full",
     path: "/chat/safari",

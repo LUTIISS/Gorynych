@@ -227,7 +227,7 @@ and is written anew from what stands there now.
 | `GET /api/boards/:id?view=ID&all=true&anew=true` | `TeamBoard`: the cards of the person, with `all` everybody's. Without a `view` it is the first one of the team. With `none` as the id what stands on no board |
 | `GET /api/projects/:id/notes?q=WORDS` | `Note[]`, up to 40 |
 | `GET /api/limits?days=7` | `Spent[]` |
-| `GET /api/devices` | `Device[]`, guests first. `endsAt` is there for a guest, see "The entrance" |
+| `GET /api/devices` | `Device[]`, guests first. `endsAt` is there for a guest, see "The entrance". `by`: the device whose link or yes has let it in, also when that one is gone from the list. `brought`: whoever has come by its links, and by theirs (`crates/core/src/let_in.rs`). A lost phone may have let in somebody else, so the page asks about them |
 | `GET /api/outside` | `Outside`, see "From outside" |
 | `GET /api/outside/pauses` | `Pauses`, see "From outside" |
 | `GET /api/push` | `{ key, on, refused, last? }`: what `applicationServerKey` has to be, whether news come to this device, whether the person has said no there, and what has become of the last one, a `Sent`: see "Notices" |
@@ -434,7 +434,8 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/voice/:id?at=SAMPLE` | sound | `{ have, text, done?, loading? }`; a piece of what somebody is saying, see "Speech" |
 | `DELETE /api/voice/:id` | | `{}`; nobody wants to have it written down any more |
 | `POST /api/voice?language=ru&words=NAMES` | a WAV file | `{ text }`; a recording as a whole, up to half an hour. A page that was opened before the app was renewed still sends that |
-| `POST /api/devices/link?here=true` | | `{ url, expiresAt, letters?, lettersUntil? }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac. `letters` are eight of them that stand for a link to the public address, see "The entrance" |
+| `POST /api/devices/link?here=true` | | `{ url, expiresAt, letters?, lettersUntil?, guest? }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac. `letters` stand for a link to the public address, see "The entrance". `guest`: they bring an hour, as long as nobody says otherwise. So it is from afar, and on the Mac they bring somebody who stays |
+| `PATCH /api/devices/link` | `{ guest }` | `{}`; what the letters beside the last link of this device bring. `410 {"code":"over"}` when they are over or somebody else has made a link since |
 | `POST /api/push` | what `PushSubscription.toJSON()` gives | `{}`; news come to this device from now on |
 | `DELETE /api/push` | | `{}`; no more of them, and the page does not ask for another address by itself |
 | `POST /api/push/try` | `{ device? }` | `Sent`; one to look at, once the service has answered. To the device itself it goes after 5 seconds, so that Gorynych can be put away. Another device only from the Mac |
@@ -1378,12 +1379,13 @@ For anybody at the outer door:
 | --- | --- | --- |
 | `POST /api/entrance/enter` | `{ password, code?, guest? }` | Without `code`: `{ asks: { ticket, number, endsAt } }`, and the connected devices are asked. With both right: as after a yes |
 | `POST /api/entrance/wait` | `{ ticket }` | After at most 20 seconds `{ state }`: `waits`, `not_me`, `wrong_number`, `late` or `replaced`. After a yes `{ code }`, that of a link for `POST /api/pair`, or for a guest `{}` with a cookie. It can be asked again when the answer got lost, and is the same one then |
-| `POST /api/entrance/letters` | `{ letters, guest? }` | As after a yes. The letters stand beside the link on a connected device, for three minutes and five tries |
+| `POST /api/entrance/letters` | `{ letters, guest? }` | As after a yes. The ten letters stand beside the link on a connected device, for three minutes. Whether they bring an hour is said there. `guest: true` is for a browser that cannot make a key and so cannot stay in any case |
 
 Every no is `403 {"code":"no_entry"}` in the same words, after the same second, also when no password is set at all: a stranger must not learn
-which it was. After five in a row, from all addresses together, the door rests for 15 minutes, then for 30, then for an hour, over a restart as
-well, and `wait` says for how many seconds. A question that nobody has answered and a wrong number count as well. Whoever brings a right code
-is listened to meanwhile, or a stranger could lock the person out; a code is worn out after five wrong passwords beside it. A look at a
+which it was. After five wrong passwords in a row, from all addresses together, the door rests for 15 minutes, then for 30, then for an hour, over a
+restart as well, and `wait` says for how many seconds. A question that nobody has answered and a wrong number count as well. Whoever brings a right
+code is listened to meanwhile, or a stranger could lock the person out; a code is worn out after five wrong passwords beside it. Wrong letters are not
+counted for the same reason, there are too many of them to be guessed in three minutes. A look at a
 password takes 64 MB and a tenth of a second (Argon2id), so there is one at a time and four wait in line. Everybody else gets
 `429 {"code":"too_many"}`.
 
@@ -1407,13 +1409,17 @@ To change the password or the codes, a window of the app makes macOS ask for a f
 is called off, `asks_already` while it is asking), and nobody types an old one. A browser on the Mac gets `403 {"code":"in_the_window"}`. A phone needs a face of a moment ago and
 `old`, or `code` when it is forgotten: a thief may know the passcode of the phone. It counts its wrong ones apart from strangers. The first
 password can only be set on the Mac (`on_the_mac`), so that a stolen phone cannot make a way in that is still there when it is disconnected.
-With a new password all guests go.
+With another password, or without one, all guests go, and whoever still waits for a yes to the old one gets none, also when it was said already. A device
+that is disconnected takes along every guest that it has let in, with a yes or with its letters.
 
-**A guest** (`visits.rs`) lives in the memory of the service, for an hour or until the app is closed, and its cookie is gone with the browser.
-`hello.guest` is `{ id, endsAt, takesOffUntil }`. It never makes a key, so whatever needs a face is `403 {"code":"not_for_a_guest"}`, and so are
-notices, everything about the entrance, and what would take all chats along in one file. It goes with `DELETE /api/devices/:id` of its own `id`. Other
-devices it takes off only in the ten minutes after a code has let it in, until `takesOffUntil`: then the phone is gone, and that is what it
-has come for.
+**A guest** (`visits.rs`) lives in the memory of the service, for an hour or until the app is closed, and its cookie is gone with the browser. Every
+answer to it is `no-store`, and once it is over `GET /api/hello` tells that browser with `Clear-Site-Data` to throw away the page as well.
+`hello.guest` is `{ id, endsAt, takesOffUntil }`. It never makes a key, so whatever needs a face is `403 {"code":"not_for_a_guest"}`. What it may
+change is a list (`FOR_A_GUEST`): what is said and done in the chats, and of the settings only how the page looks (`LOOKS`). Everything else gets the
+same no, also what is new, because it would still be so when the hour is over: repeats, skills, roles, a yes to what a folder brings, a sign-in,
+what is gone for good. It may read everything but the entrance, the phones that take notices, and what would take all chats along in one
+file. It goes with `DELETE /api/devices/:id` of its own `id`. Other devices it takes off only in the ten minutes after a code has let it in, until
+`takesOffUntil`: then the phone is gone, and that is what it has come for.
 
 **Whatever comes in is told**, by a link, by a key that was known, by a password, as a guest or as another Mac: on the Mac and on every phone
 that takes notices, also when the person wants to hear nothing of agents. The same goes for a password or codes that have changed, for five

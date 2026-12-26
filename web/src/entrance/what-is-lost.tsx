@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { askWhatIsLost } from "@/entrance/guest";
 import { useNow } from "@/lib/hooks";
-import { ago } from "@/lib/time";
+import { ago, span } from "@/lib/time";
+import { LetInBy } from "@/settings/let-in-by";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
 
@@ -30,21 +31,25 @@ function Devices() {
   const words = text.entrance.lost;
   const now = useNow();
   const [devices, setDevices] = useState<Device[]>();
-  const [gone, setGone] = useState<string[]>([]);
+  const [there, setThere] = useState<string[]>([]);
   const [problem, setProblem] = useState<string>();
+  const look = async () => {
+    const all = (await readDevices()).filter(({ current }) => !current);
+    // What was taken off stays in its line and says so.
+    setDevices((known) => [...(known ?? []), ...all.filter(({ id }) => !known?.some((one) => one.id === id))]);
+    setThere(all.map(({ id }) => id));
+  };
   const load = () => {
     setProblem(undefined);
-    readDevices().then(
-      (all) => setDevices(all.filter(({ current, endsAt }) => !current && !endsAt)),
-      (error) => setProblem(problemText(error)),
-    );
+    look().catch((error) => setProblem(problemText(error)));
   };
   useEffect(load, []);
   const takeOff = async ({ id }: Device) => {
     setProblem(undefined);
     try {
       await removeDevice(id);
-      setGone((others) => [...others, id]);
+      // A phone takes along its other browser and every guest that it has let in.
+      await look();
     } catch (error) {
       setProblem(problemText(error));
     }
@@ -58,16 +63,19 @@ function Devices() {
           <li key={device.id} className="flex min-h-14 items-center gap-3 py-1.5 ps-4 pe-2">
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{device.name}</p>
-              <p className="text-small text-muted-foreground">{text.devices.seen(ago(device.seenAt, now))}</p>
-            </div>
-            {gone.includes(device.id) ? (
-              <p role="status" className="pe-2 text-small text-muted-foreground">
-                {words.gone}
+              <p className="text-small text-muted-foreground tabular-nums">
+                {device.endsAt ? text.entrance.lost.guest(span(Date.parse(device.endsAt) - now)) : text.devices.seen(ago(device.seenAt, now))}
               </p>
-            ) : (
+              <LetInBy device={device} among={devices} />
+            </div>
+            {there.includes(device.id) ? (
               <Button size="compact" aria-label={text.devices.disconnectLabel(device.name)} onClick={() => void takeOff(device)}>
                 {text.devices.disconnect}
               </Button>
+            ) : (
+              <p role="status" className="pe-2 text-small text-muted-foreground">
+                {words.gone}
+              </p>
             )}
           </li>
         ))}

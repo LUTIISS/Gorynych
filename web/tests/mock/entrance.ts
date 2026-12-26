@@ -8,7 +8,7 @@ const MINUTE = 60_000;
 const LETTERS = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const draw = (many: number) => Array.from({ length: many }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
-const inGroups = (code: string) => code.match(/.{1,4}/g)!.join(" ");
+const inGroups = (code: string) => code.match(code.length === 10 ? /.{5}/g : /.{4}/g)!.join(" ");
 const read = (typed: string) => typed.toUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
 const iso = (at: number) => new Date(at).toISOString();
 
@@ -18,6 +18,8 @@ interface Guest {
   since: number;
   ends: number;
   byCode: boolean;
+  /** Who has let him in. */
+  by?: string;
 }
 
 type Waiting = Knock & { ticket: string; number: number; state: "waits" | "yes" | WhyNot; tell: Set<() => void>; code?: string };
@@ -53,7 +55,7 @@ export class EntranceOfTheMac {
   listens = 20_000;
   readonly guests = new Map<string, Guest>();
   waits: Waiting | undefined;
-  letters: { letters: string; code: string; until: number } | undefined;
+  letters: { letters: string; code: string; guest: boolean; until: number } | undefined;
   private failures = 0;
   private until = 0;
   private readonly core: MockCore;
@@ -74,11 +76,11 @@ export class EntranceOfTheMac {
     return this.codes.map(({ code }) => inGroups(code));
   }
 
-  /** Letters beside a link that was just made. */
-  lettersFor(code: string) {
-    const letters = draw(8);
-    this.letters = { letters, code, until: Date.now() + 3 * MINUTE };
-    return { letters: inGroups(letters), lettersUntil: iso(this.letters.until) };
+  /** Letters beside a link that was just made. From afar they bring an hour, and on the Mac somebody who stays. */
+  lettersFor(code: string, guest: boolean) {
+    const letters = draw(10);
+    this.letters = { letters, code, guest, until: Date.now() + 3 * MINUTE };
+    return { letters: inGroups(letters), lettersUntil: iso(this.letters.until), guest };
   }
 
   guestOf(token: string | undefined): Guest | undefined {
@@ -88,13 +90,14 @@ export class EntranceOfTheMac {
 
   asDevices(): Device[] {
     const all = [...this.guests.values()].filter(({ ends }) => ends > Date.now());
-    return all.map(({ id, name, since, ends }) => ({ id, name, createdAt: iso(since), seenAt: iso(Date.now()), current: false, endsAt: iso(ends) }));
+    return all.map(({ id, name, since, ends, by }) => ({ id, name, createdAt: iso(since), seenAt: iso(Date.now()), current: false, endsAt: iso(ends), by }));
   }
 
-  /** Lost, or sent away. */
+  /** Lost, or sent away. Whom it has let in for an hour goes with it. */
   putOut(id: string): boolean {
-    for (const [token, guest] of this.guests) if (guest.id === id) return this.guests.delete(token);
-    return false;
+    const gone = [...this.guests].filter(([, guest]) => guest.id === id || guest.by === id);
+    gone.forEach(([token]) => this.guests.delete(token));
+    return gone.some(([, guest]) => guest.id === id);
   }
 
   /** What every page of the person is told. */
@@ -124,8 +127,9 @@ export class EntranceOfTheMac {
       const { letters } = this;
       if (!letters || letters.until < Date.now() || letters.letters !== read(body.letters ?? "") || !this.core.codes.has(letters.code)) throw this.refusal();
       this.letters = undefined;
-      if (body.guest) this.core.codes.delete(letters.code);
-      return this.letIn(browser, body.guest === true, false, letters.code);
+      const guest = letters.guest || body.guest === true;
+      if (guest) this.core.codes.delete(letters.code);
+      return this.letIn(browser, guest, false, letters.code);
     }
     const typed = read(body.code ?? "");
     const code = this.codes.find((one) => one.code === typed && !one.used);

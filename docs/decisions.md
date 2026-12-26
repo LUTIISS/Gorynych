@@ -121,10 +121,9 @@ several of them had stopped it for reasons that nobody could see.
 **Nothing runs from under the hand.** What is read, pressed or selected stays where it is while others write. Whatever changes the height of
 something above has to hold the line that is read (`web/src/thread/use-thread-scroll.ts`).
 
-**The first screen comes alone.** The frame, the list of chats, the field of the search and the connection are one script. The chat, the files
-and the other places are three more (`web/src/later`), fetched as soon as the first one stands, and a phone keeps all of them together with
-the page. The build ends when the first one is over its limit (`web/vite.config.ts`): once everything was one piece of 1.8 MB, and nobody had
-seen it grow. *Not:* a file for each place, which on a phone would be a wait at every press.
+**The first screen comes alone.** The frame, the list of chats, the field of the search and the connection are one script. The chat, the files and the
+other places are three more (`web/src/later`), fetched as soon as the first one stands, and a phone keeps all of them with the page. The build ends when
+the first one is over its limit (`web/vite.config.ts`). *Not:* a file for each place, which on a phone would be a wait at every press.
 
 **Dialogs live in the address** (`web/src/lib/overlay.ts`). A reload in the middle of a sign-in comes back to the same place, and the back
 key closes a dialog.
@@ -195,8 +194,11 @@ not answer strangers.
 is said before the first link and agreed to (`web/src/components/full-access.tsx`). *Not:* in a line under the code, which nobody reads then.
 
 **A password never lets anybody in by itself** (`apps/server/src/entrance.rs`): it can be read over a shoulder or typed into a copy of our page. So a
-device says yes, with the number from the other screen, or a code from paper is right as well. Every no is the same after the same time, and a
-right code goes through while the door rests: no stranger can lock the person out. *Not:* mail, messages, a yes without a number.
+device says yes, with the number from the other screen and with a look at its address, because a copy shows that number too; or a code from paper is
+right as well. Every no is the same after the same time. *Not:* mail, messages, a yes without a number.
+
+**No stranger can lock the person out.** A right code goes through while the door rests, and nobody counts wrong letters. What those letters bring is
+said on the device that shows them. *Not:* where they are typed: any program on that computer could make itself a device of the person.
 
 **The first password is set on the Mac, and a phone needs the old one beside the face.** Whoever has stolen a phone with its passcode has the face, and
 could make himself a way in that outlives the phone. What lets agents do more needs a face as well, but for one chat in the middle of an answer.
@@ -237,14 +239,12 @@ that shows (`apps/mac/src/update.rs`).
 addresses, keys and whatever stands in quotes, and rather takes too much. Of a chat only the beginning of its id is there, which means
 something on this Mac alone.
 
-**There is a page for when the page does not open.** `/state` is written by the service itself (`apps/server/src/plain.rs`), without React
-and without a file of the build: the chat that did not open first, then what went wrong, what lives, and every chat as plain text that one
-can go on with. A mistake in one answer once took a whole chat away, and nothing said why. *Not:* drawing it with parts of the usual page,
-which may be what is broken.
+**There is a page for when the page does not open.** `/state` is written by the service itself (`apps/server/src/plain.rs`), without React and without a
+file of the build: the chat that did not open first, then what went wrong, what lives, and every chat as plain text that one can go on with. A mistake
+in one answer once took a whole chat away, and nothing said why. *Not:* parts of the usual page, which may be what is broken.
 
 **Nothing personal is in the public repository.** The work goes on in a private one, and the same history is published without it. So a
 commit has another number there: name it by its first line.
 
-**One lead brings the work together.** Several agents work at once, each in a clone, and hand over patches. The lead is the one whom the
-person has given all of it, and nobody else commits, numbers the versions of the tables, or releases. *Not:* agents that push. Two of them
-could take the same number for a new version of the tables in the same hour.
+**One lead brings the work together.** Several agents work at once, each in a clone, and hand over patches. The lead is the one whom the person has
+given all of it, and nobody else commits, numbers the versions of the tables, or releases: two could take the same number within an hour.
