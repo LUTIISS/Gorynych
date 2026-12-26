@@ -2,7 +2,9 @@
 # Builds dist/Gorynych.app, and dist/Gorynych-macOS.zip to pass on. The page and the service are inside the program.
 # The programs of the subscriptions are not: the app uses the ones that are installed.
 #
-# It is signed with the certificate of `certificate.sh`, which says why.
+# It is signed with the certificate of `certificate.sh`, which says why, and with the hardened runtime, or anybody could load code of his own
+# into the app with DYLD_INSERT_LIBRARIES. `gorynych.entitlements` says what the app needs from macOS then. GORYNYCH_OPEN=1 leaves the
+# runtime out, for trying something out in a build that is not passed on.
 set -euo pipefail
 cd "${0:A:h}/../.."
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -41,7 +43,9 @@ for language in ru en; do
     plutil -lint -s "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
 done
 
-sign=(codesign --force --sign -)
+runtime=(--options runtime)
+[ -z "${GORYNYCH_OPEN:-}" ] || runtime=()
+sign=(codesign --force "${runtime[@]}" --sign -)
 p12=("$signing"/*.p12(N))
 if [ ${#p12} -gt 0 ]; then
     # A keychain for the next few seconds only, so that nothing has to be unlocked or trusted by hand.
@@ -53,7 +57,7 @@ if [ ${#p12} -gt 0 ]; then
     security import "${p12[1]}" -k "$keychain" -P "$(cat "$signing/password")" -T /usr/bin/codesign > /dev/null
     security set-key-partition-list -S apple-tool:,apple: -s -k "$secret" "$keychain" > /dev/null
     identity=$(security find-identity -p codesigning "$keychain" | awk '/ [0-9A-F]{40} / { print $2; exit }')
-    sign=(codesign --force --keychain "$keychain" --sign "$identity")
+    sign=(codesign --force "${runtime[@]}" --keychain "$keychain" --sign "$identity")
 else
     echo "No certificate in $signing: signing ad hoc. macOS will ask for all permissions again after this build."
 fi
@@ -61,7 +65,7 @@ fi
 "${sign[@]}" --identifier dev.gorynych.app.lay "$app/Contents/Helpers/gorynych-lay"
 "${sign[@]}" --identifier dev.gorynych.app.ear "$app/Contents/Helpers/gorynych-ear"
 "${sign[@]}" --identifier dev.gorynych.app.tunnel "$app/Contents/Helpers/gorynych-tunnel"
-"${sign[@]}" --identifier dev.gorynych.app "$app"
+"${sign[@]}" --entitlements packaging/macos/gorynych.entitlements --identifier dev.gorynych.app "$app"
 codesign --verify --strict --deep "$app"
 if LC_ALL=C grep -rlaF "$HOME" "$app"; then
     echo "These files say who has built them." >&2

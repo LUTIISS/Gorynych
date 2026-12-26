@@ -31,6 +31,7 @@ export class Visitor {
   async ask<T = unknown>(method: string, path: string, body?: unknown): Promise<Said<T>> {
     const said = await this.open(method, path, body, AbortSignal.timeout(20_000));
     const words = await text(said);
+    if (words && !/^[[{"\dntf]/.test(words)) throw new Error(`${method} ${path} was not understood: ${words}`);
     return { status: said.statusCode!, body: (words ? JSON.parse(words) : undefined) as T };
   }
 

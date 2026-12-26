@@ -215,7 +215,7 @@ class Walk {
       { archived: !chat.archived },
       { deleted: !chat.deletedAt },
       { stage: chat.stage ? null : "later" },
-      { check: chat.check ? null : { by: chat.members[0]?.id, rounds: 2 } },
+      { check: chat.check || !chat.members[0] ? null : { by: chat.members[0].id, rounds: 2 } },
     ]);
     await this.#ask("PATCH", `/api/chats/${chat.id}`, change);
   }

@@ -47,7 +47,9 @@ It needs an Apple silicon Mac with the command line tools of Xcode, Rust, Node 2
 2. `packaging/macos/ear.sh` builds `gorynych-ear` with one pinned commit of whisper.cpp, and `packaging/macos/tunnel.sh` builds
    `gorynych-tunnel` without the parts of Tailscale that nobody needs here. Both are kept until something in them changes.
 3. `packaging/licenses.ts` collects the licences of everything that is built in.
-4. Everything is signed, the helpers first and the app around them last.
+4. Everything is signed, the helpers first and the app around them last, with the hardened runtime of macOS: without it `DYLD_INSERT_LIBRARIES`
+   puts code of anybody into the app, and that code would have the signature and all permissions of the app. What it needs from macOS
+   stands in `packaging/macos/gorynych.entitlements`.
 5. **It stops when the home folder of whoever builds stands anywhere in the bundle.** Rust writes paths into a program, so they are mapped
    away before.
 6. **It runs the app with `--check`**: the app opens its page in a window that nobody sees, with data of its own, and says whether something
