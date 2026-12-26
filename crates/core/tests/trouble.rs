@@ -130,8 +130,16 @@ async fn a_forced_stop_ends_the_command_too_and_the_next_message_is_answered() {
     assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Stopped);
     assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done);
     assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Ты сказал: привет");
+    // It is dead by now. Until macOS has cleared it away it is still there by its number, and on a busy Mac that takes a moment.
     // SAFETY: signal 0 only asks whether the process is there.
-    assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the command goes on after the person was told that it is stopped");
+    let is_there = || unsafe { libc::kill(pid, 0) } == 0;
+    for _ in 0..100 {
+        if !is_there() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the command goes on after the person was told that it is stopped");
 }
 
 /// A VPN has its place in the class "utility". Beside builds in the usual one it waits at every packet, and no phone gets through.

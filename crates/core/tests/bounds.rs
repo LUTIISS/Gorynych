@@ -379,8 +379,11 @@ async fn a_question_does_not_stand_in_the_middle_of_the_words_before_it() {
         let chat = desk.alone(account, Mode::Full);
         let id = chat.members[0].id.clone();
         desk.set(Place::Chat(&chat.id), line(Finish::Draft));
-        desk.say(&chat, "выполни раньше слов: git push origin main");
-        desk.turns(&[&id]).await;
+        // Once in a while the words are the faster ones all the same.
+        for _ in 0..5 {
+            desk.say(&chat, "выполни раньше слов: git push origin main");
+            desk.turns(&[&id]).await;
+        }
         let events = desk.core.events(&chat.id, None, 500).unwrap().0;
         let order = events.iter().filter_map(|event| match &event.body {
             Body::Answer { text } if text.starts_with("Ответ был") => Some("what came of it".to_owned()),
@@ -388,7 +391,7 @@ async fn a_question_does_not_stand_in_the_middle_of_the_words_before_it() {
             Body::Refused { .. } => Some("refused".to_owned()),
             _ => None,
         });
-        assert_eq!(order.collect::<Vec<_>>(), ["60 words", "refused", "what came of it"], "{account}");
+        assert_eq!(order.collect::<Vec<_>>(), ["60 words", "refused", "what came of it"].repeat(5), "{account}");
     }
 }
 

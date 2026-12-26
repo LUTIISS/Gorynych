@@ -471,6 +471,7 @@ async fn a_disconnected_device_is_cut_off_at_once() {
     let (mac, phone) = (desk.device("Mac").await, desk.device("iPhone").await);
     let mut stream = Stream::open(&desk, &phone, "/api/stream").await;
     stream.next().await.unwrap();
+    stream.has_begun().await;
     desk.disconnect(&mac, "iPhone").await;
     stream.ends().await;
     assert_eq!(desk.get(&phone, "/api/state").await.status, StatusCode::UNAUTHORIZED);
@@ -2256,7 +2257,9 @@ async fn a_lost_phone_hears_nothing_more_however_many_pages_it_has_open() {
     }
     let mut streams = Vec::new();
     for cookie in &pages {
-        streams.push(Stream::through(&desk.outside, OUTSIDE, cookie, "/api/stream").await);
+        let mut stream = Stream::through(&desk.outside, OUTSIDE, cookie, "/api/stream").await;
+        stream.has_begun().await;
+        streams.push(stream);
     }
     let mac = desk.device("Mac").await;
     let opening = pages[0].clone();
@@ -2454,6 +2457,12 @@ impl Stream {
         };
         tokio::time::timeout(Duration::from_secs(10), comes).await.unwrap_or_else(|_| panic!("no {kind} comes"));
         said
+    }
+
+    /// Reads what comes at the beginning. There a line looks by itself whether it may stay, and after that only every five minutes: whoever
+    /// wants to see that it is cut off must not be content with that look.
+    async fn has_begun(&mut self) {
+        while let Ok(Some(_)) = tokio::time::timeout(Duration::from_millis(50), self.next()).await {}
     }
 
     /// It may still say what was on its way. A stream that goes on is alive for ever, with a word every 15 seconds.

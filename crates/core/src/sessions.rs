@@ -47,6 +47,12 @@ pub(crate) fn copy_up_to(session: &str, place: &str) -> String {
     format!("{COPY_OF}{session}@{place}")
 }
 
+/// As the programs call their conversations. One out of a copy that somebody else has made can be called anything.
+fn is_a_plain_name(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_alphanumeric())
+        && name.bytes().all(|one| one.is_ascii_alphanumeric() || b"-_.".contains(&one))
+}
+
 /// The conversation that is to be copied, and the place where the copy ends.
 pub(crate) fn copied(session: &str) -> Option<(&str, Option<&str>)> {
     let copied = session.strip_prefix(COPY_OF)?;
@@ -1047,7 +1053,8 @@ impl Core {
             let folder = inner.store.folder_of(&row.chat)?;
             (row, folder.context(word!("Такого проекта нет", "There is no such project"))?)
         };
-        let Some(session) = row.session.filter(|session| !session.starts_with(COPY_OF)) else { return Ok(None) };
+        let session = row.session.filter(|session| !session.starts_with(COPY_OF) && is_a_plain_name(session));
+        let Some(session) = session else { return Ok(None) };
         if row.busy {
             bail!(word!(
                 "Агент сейчас отвечает. Забрать разговор в терминал можно, когда он закончит",

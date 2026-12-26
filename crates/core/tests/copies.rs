@@ -672,8 +672,13 @@ async fn a_picture_lies_once_beside_all_copies_and_goes_with_the_last_one() {
                 .unwrap();
         }
     }
+    let unread = folder.join("2026-12-01 10.00.zip");
+    std::fs::write(&unread, "still on its way from the cloud").unwrap();
     let left = desk.copy().await;
     assert!(left.list.iter().all(|copy| !copy.name.starts_with("2026-08")), "{:?}", left.list);
+    assert_eq!(files(), 2, "nobody knows what the one needs that cannot be read");
+    std::fs::remove_file(unread).unwrap();
+    desk.copy().await;
     assert_eq!(files(), 0, "nobody has a copy of that chat any more");
 }
 

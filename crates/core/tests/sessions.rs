@@ -451,3 +451,21 @@ async fn codex_and_antigravity_tell_their_conversations_themselves() {
         assert!(desk.core.open_session(&asked).await.unwrap_err().to_string().contains("Такого разговора"));
     }
 }
+
+/// It may have come out of a copy that somebody else has made, and the person pastes that line into a terminal.
+#[test(flavor = "multi_thread")]
+async fn a_conversation_without_a_plain_name_is_not_offered_to_the_terminal() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["codex/own"]);
+    let id = &chat.members[0].id;
+    desk.say(&chat, "Раз");
+    desk.turns(&[id]).await;
+    let line = desk.core.command_for_terminal(id).unwrap();
+    assert!(line.as_ref().is_some_and(|line| line.contains(" codex resume ")), "{line:?}");
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    for name in ["two words", "--an-option", "it's", ""] {
+        db.execute("UPDATE member SET session = ?", [name]).unwrap();
+        assert_eq!(desk.core.command_for_terminal(id).unwrap(), None, "{name:?}");
+    }
+}

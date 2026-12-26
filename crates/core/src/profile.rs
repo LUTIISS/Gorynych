@@ -362,7 +362,7 @@ fn asks_less(mode: Mode, than: Mode) -> bool {
 }
 
 /// A path that stays inside of a skill.
-fn stays_inside(path: &str) -> bool {
+pub(crate) fn stays_inside(path: &str) -> bool {
     let path = Path::new(path);
     path.components().next().is_some()
         && path.components().all(|part| matches!(part, Component::Normal(name) if !name.is_empty()))

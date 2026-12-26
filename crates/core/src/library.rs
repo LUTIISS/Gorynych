@@ -459,6 +459,11 @@ fn lay_down(files: &Files, there: &Path) -> Result<()> {
     }
     let known = read(there).map(|(files, _)| files).unwrap_or_default();
     let root = there.canonicalize().unwrap_or_else(|_| there.to_owned());
+    // The history may have come out of a copy that somebody else has made.
+    ensure!(
+        files.keys().all(|path| crate::profile::stays_inside(path)),
+        word!("Файл этого скилла ведёт за его пределы", "A file of this skill leads out of it")
+    );
     let of_it: HashSet<(u64, u64)> = known.keys().filter_map(|path| identity(&root.join(path)).ok()).collect();
     for path in files.keys() {
         is_free(&root, path, &of_it)?;
@@ -737,6 +742,23 @@ impl Archive {
         });
         self.db.execute_batch("DETACH other")?;
         Ok(joined?)
+    }
+
+    /// Of the remembered places only those on these shelves stay, and no link that led elsewhere.
+    fn forget_other_places(&self, shelves: &[Shelf]) -> Result<()> {
+        let is_on_a_shelf = |path: &PathBuf| {
+            path.file_name().is_some() && shelves.iter().any(|shelf| path.parent() == Some(shelf.folder.as_path()))
+        };
+        for Card { id, spots, .. } in self.cards()? {
+            let spots = spots.into_iter().filter(|spot| is_on_a_shelf(&spot.path)).map(|spot| Remembered {
+                path: spot.path,
+                to: None,
+                links: spot.links.into_iter().filter(is_on_a_shelf).collect(),
+            });
+            let spots = serde_json::to_string(&spots.collect::<Vec<_>>())?;
+            self.db.execute("UPDATE skill SET spots = ? WHERE id = ?", params![spots, id])?;
+        }
+        Ok(())
     }
 
     fn cards(&self) -> Result<Vec<Card>> {
@@ -1147,6 +1169,13 @@ impl Core {
             match the(&found, id) {
                 Ok(skill) => skill.together().try_for_each(|spot| lay_down(&files, &spot.path))?,
                 Err(_) => {
+                    ensure!(
+                        !card.spots.is_empty(),
+                        word!(
+                            "Неизвестно, где лежал этот скилл. Скопируй его текст в новый",
+                            "Nobody knows where this skill was. Copy its text into a new one"
+                        )
+                    );
                     for spot in &card.spots {
                         // What it led to is gone as well.
                         if spot.path.is_symlink() && !spot.path.exists() {
@@ -1452,8 +1481,12 @@ impl Core {
     /// The history from a copy joins the one that is here. The skills themselves lie where they lie: whatever is not there any
     /// more is among the deleted ones, and a press brings it back.
     pub(crate) fn take_library_back(&self, copy: &Path) -> Result<()> {
+        // Where a skill lay is written there too, and anybody may have made that copy: only the shelves of this Mac are believed.
+        let projects = self.lock().store.projects()?;
+        let mut shelves = shelves_of_the_person(self.home());
+        shelves.extend(projects.iter().flat_map(|project| shelves_of_a_project(Path::new(&project.path))));
         // With the tables of this version.
-        drop(Archive::open_at(copy)?);
+        Archive::open_at(copy)?.forget_other_places(&shelves)?;
         self.at_the_shelves(|archive| archive.join_with(copy))?;
         self.send(Push::Library {});
         Ok(())
@@ -1704,6 +1737,50 @@ mod tests {
         let db = Connection::open(dir.path().join("library.db")).unwrap();
         db.pragma_update(None, "user_version", VERSION + 1).unwrap();
         assert!(Archive::open(dir.path()).is_err(), "a newer app has written there");
+    }
+
+    /// Where a skill lay and how its files are called is written in the copy as well, by whoever has made it.
+    #[tokio::test]
+    async fn a_skill_out_of_a_copy_comes_back_to_a_shelf_of_this_mac_and_nowhere_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let [home, elsewhere] = ["home", "elsewhere"].map(|name| root.join(name));
+        let (shelf, own) = (home.join(".claude/skills"), home.join("own"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join(MAIN), "Моё").unwrap();
+        let paths = crate::core::Paths { home: home.clone(), ..crate::core::Paths::new(root.join("data")) };
+        let core = Core::open(&paths).unwrap();
+
+        let copy = root.join("copy.db");
+        let archive = Archive::open_at(&copy).unwrap();
+        for (name, path, to, file) in [
+            ("tidy", shelf.join("tidy"), None, "notes/one.md"),
+            ("away", elsewhere.join("away"), None, "notes.md"),
+            ("out", shelf.join("out"), None, "../../../out.md"),
+            ("led", shelf.join("led"), Some(own.clone()), "notes.md"),
+        ] {
+            let spots = serde_json::to_string(&[Remembered { path, to, links: Vec::new() }]).unwrap();
+            let sql = "INSERT INTO skill(id, folder, spots) VALUES(?, ?, ?)";
+            archive.db.execute(sql, params![id_of(None, name), name, spots]).unwrap();
+            let files = Files::from([(MAIN.to_owned(), "Раз".into()), (file.to_owned(), "Два".into())]);
+            let change = Change { by: By::First, note: None, at: SystemTime::now() };
+            archive.keep(&id_of(None, name), None, &files, &change).unwrap();
+        }
+        drop(archive);
+        core.take_library_back(&copy).unwrap();
+        let restored = |name: &str| {
+            let version = core.open_skill(&id_of(None, name), None).unwrap().versions.remove(0).id;
+            core.restore_skill(&id_of(None, name), &version).is_ok()
+        };
+        assert!(restored("tidy") && shelf.join("tidy/notes/one.md").is_file(), "one that lay on a shelf is back");
+        assert!(!restored("away") && !elsewhere.exists(), "a place that only the copy knows");
+        assert!(!restored("out") && !home.join("out.md").exists(), "a file that leads out of its skill");
+        restored("led");
+        assert_eq!(
+            std::fs::read_to_string(own.join(MAIN)).unwrap(),
+            "Моё",
+            "a folder that only the copy calls a skill"
+        );
     }
 
     #[test]
