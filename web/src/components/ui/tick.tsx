@@ -47,8 +47,8 @@ export function TickLine({ on, label, hint, busy, onChange }: TickLineProps) {
   return (
     <div className={cn("relative -mx-2 flex min-h-control gap-3 rounded-lg px-2 py-2 hover:bg-hover", hint ? "" : "items-center")}>
       <input
+        id={id}
         type="checkbox"
-        aria-labelledby={`${id}-label`}
         aria-describedby={hint ? `${id}-hint` : undefined}
         aria-busy={busy || undefined}
         checked={on}
@@ -59,7 +59,7 @@ export function TickLine({ on, label, hint, busy, onChange }: TickLineProps) {
         <TickSign on={on} />
       </span>
       <span className="min-w-0 wrap-anywhere">
-        <span id={`${id}-label`}>{label}</span>
+        <label htmlFor={id}>{label}</label>
         {hint ? (
           <span id={`${id}-hint`} className="block text-small text-pretty text-muted-foreground">
             {hint}

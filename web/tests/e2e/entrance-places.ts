@@ -135,8 +135,7 @@ export const entrancePlaces = (): Place[] => [
     path: "/settings/devices?open=device-link",
     act: async (page, core) => {
       await leave(page, core);
-      // axe takes what lies below the edge of the window for hidden, also when it can be scrolled to, and then the tick has no words.
-      await page.getByRole("dialog").getByRole("checkbox").scrollIntoViewIfNeeded();
+      await expect(page.getByRole("dialog").getByRole("checkbox")).toBeVisible();
     },
     part: "[role=dialog]",
   },
