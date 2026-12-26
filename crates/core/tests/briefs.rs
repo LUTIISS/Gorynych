@@ -347,8 +347,10 @@ async fn what_did_not_work_is_told_and_not_tried_again_and_again() {
     assert!(desk.written(&chat).await.problem.unwrap().contains("Некому написать"));
     desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     assert!(!desk.core.brief(&chat.id).unwrap().making);
+    // The person may try as often as they like. It is over again at once, so only whoever listens has seen it.
     desk.core.write_briefs(&ids, Cause::Asked).unwrap();
-    assert!(desk.core.brief(&chat.id).unwrap().making, "the person may try as often as they like");
+    let is_tried = |push: &Push| matches!(push, Push::Brief { brief, .. } if brief.making).then_some(());
+    desk.until("another try", is_tried).await;
     desk.written(&chat).await;
 }
 
