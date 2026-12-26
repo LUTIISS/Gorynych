@@ -59,8 +59,8 @@ pub use whose::home_door;
 /// The name of this Mac for the window of the app and for a Gorynych of another account. Browsers come in below it (`Server::home`): they send
 /// a cookie to every port of a name, so under plain `localhost` any other server on this Mac would be given the key.
 pub const NAME: &str = "gorynych.localhost";
-/// Under this the store keeps what stands before that name.
-const STREET: &str = "the street";
+/// Under this the store keeps where browsers come in at the moment.
+const HOME: &str = "the address at home";
 
 /// The port that a person can remember.
 pub const USUAL_PORT: u16 = 8800;
@@ -237,10 +237,10 @@ impl Server {
         if is_the_app {
             // Their names lead nowhere any more.
             self.core.forget_browsers_of_this_mac()?;
-        } else if let Some(kept) = self.core.own(STREET)?.and_then(|kept| String::from_utf8(kept).ok()) {
-            self.live_in(&kept);
+        } else if let Some(street) = self.core.own(HOME)?.as_deref().and_then(street_of) {
+            self.live_in(street);
         }
-        self.core.keep_own(STREET, self.street().as_bytes())
+        self.core.keep_own(HOME, self.home().as_bytes())
     }
 
     fn street(&self) -> &str {
@@ -351,12 +351,16 @@ pub struct Service {
     _hold: Hold,
 }
 
-/// Where the service that runs lets a browser in, for the command line.
-pub fn home_of(paths: &Paths, port: u16) -> Result<String> {
-    let street = paths.own(STREET)?.and_then(|kept| String::from_utf8(kept).ok());
-    let street =
-        street.context(word!("Сначала запусти службу: gorynych serve", "Start the service first: gorynych serve"))?;
-    Ok(format!("http://{street}.{NAME}:{port}"))
+/// `4f2a9c1b` of `http://4f2a9c1b.gorynych.localhost:8800`.
+fn street_of(home: &[u8]) -> Option<&str> {
+    let (street, _) = std::str::from_utf8(home).ok()?.strip_prefix("http://")?.split_once('.')?;
+    Some(street)
+}
+
+/// Where the service that runs lets a browser in, for the command line. An app that has found its usual port taken is at another one.
+pub fn home_of(paths: &Paths) -> Result<String> {
+    let home = paths.own(HOME)?.and_then(|kept| String::from_utf8(kept).ok());
+    home.context(word!("Сначала запусти службу: gorynych serve", "Start the service first: gorynych serve"))
 }
 
 impl Service {

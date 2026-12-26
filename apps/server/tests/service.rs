@@ -14,7 +14,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use gorynych_core::model::{ChatChange, Mode, NewMember};
 use gorynych_core::{Core, Paths};
-use gorynych_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, home_door, new_link, push, router};
+use gorynych_server::{
+    Door, Facts, Home, Outside, Server, Service, Update, Wish, home_door, home_of, new_link, push, router,
+};
 use http_body_util::BodyExt as _;
 use phone::{Phone, client};
 use serde_json::{Value, json};
@@ -2316,8 +2318,25 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
     }
     // Accounts are looked at again and again only while a page is open, and here there has never been one.
     assert!(!first.server.core.somebody_looks());
+    let home = first.server.home();
+    assert_eq!(home_of(&paths).unwrap(), home, "the command line names the port that it really has");
     drop(first);
-    Service::start(&paths, Home::anywhere().await.unwrap(), false).await.unwrap();
+
+    // Without an app there is no menu that leads a browser in, so its name stays and the browser with it.
+    let name = |home: &str| home.split(':').nth(1).unwrap().to_owned();
+    let next = Service::start(&paths, Home::anywhere().await.unwrap(), false).await.unwrap();
+    assert_eq!(name(&next.server.home()), name(&home));
+    let core = &next.server.core;
+    core.add_link("code", jiff::Timestamp::now().as_second() + 60, None).unwrap();
+    core.connect_device("code", "Chrome", "token").unwrap().unwrap();
+    drop(next);
+    let next = Service::start(&paths, Home::anywhere().await.unwrap(), false).await.unwrap();
+    assert_eq!(next.server.core.devices("").unwrap().len(), 1);
+    drop(next);
+    // The app takes another one with each start, and whoever came in under the old one is a stranger.
+    let app = Service::start(&paths, Home::anywhere().await.unwrap(), true).await.unwrap();
+    assert_ne!(name(&app.server.home()), name(&home));
+    assert!(app.server.core.devices("").unwrap().is_empty() && home_of(&paths).unwrap() == app.server.home());
 }
 
 /// One request after another over the same real line.

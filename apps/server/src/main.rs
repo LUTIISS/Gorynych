@@ -30,7 +30,7 @@ fn main() -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     match order.as_deref() {
         Some("serve") => runtime.block_on(serve(port)),
-        Some("link") => link(port),
+        Some("link") => link(),
         None | Some("help" | "--help" | "-h") => {
             println!("{help}");
             Ok(())
@@ -53,9 +53,9 @@ async fn serve(port: u16) -> Result<()> {
     Ok(())
 }
 
-fn link(port: u16) -> Result<()> {
+fn link() -> Result<()> {
     let paths = Paths::usual()?;
-    let (url, _) = new_link(&home_of(&paths, port)?, |code, ends| paths.add_link(code, ends))?;
+    let (url, _) = new_link(&home_of(&paths)?, |code, ends| paths.add_link(code, ends))?;
     println!(
         "{}",
         say!(
