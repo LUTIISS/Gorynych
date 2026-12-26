@@ -31,6 +31,8 @@ export interface Outgoing {
   kept?: boolean;
   /** Why it was not delivered, ready to show. */
   problem?: string;
+  /** Of one that has failed: the line was gone for too long. Those that were written after it have waited for it and failed with it. */
+  isLate?: boolean;
   /** Of one that has failed: it stood over the field, with those that wait. Until it is sent again it stays where it was. */
   inLine?: boolean;
   /** Known as soon as the Mac has answered. */

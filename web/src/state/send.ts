@@ -76,10 +76,19 @@ export function sendMessage(
   return send(message);
 }
 
-export function sendAgain({ key, chatId, files, ...rest }: Outgoing) {
+/** Those that were given up together go together, in the order in which they were written, whichever of them the press was on. */
+export async function sendAgain(message: Outgoing) {
+  const { outbox } = data.get();
+  const all = message.isLate ? outbox.filter((one) => one.chatId === message.chatId && one.isLate) : [message];
+  // Whoever sends it may have changed something in it before (src/slate/go-on.tsx).
+  await Promise.all(all.map((one) => sendOneAgain(one.key === message.key ? message : one)));
+}
+
+function sendOneAgain({ key, chatId, files, ...rest }: Outgoing) {
   // What has arrived before is not sent again.
   way.again(key);
-  const message: Outgoing = { ...rest, key, chatId, files, status: turnOf(chatId, files, key), problem: undefined };
+  const status = turnOf(chatId, files, key);
+  const message: Outgoing = { ...rest, key, chatId, files, status, problem: undefined, isLate: undefined };
   update(key, message);
   return send(message);
 }
@@ -101,34 +110,50 @@ function callOff(key: string) {
   lookAnew();
 }
 
+/** The line was gone for too long, and the message does not go by itself any more. */
+type IsLate = boolean;
+
 /** Every message on its way, until it is told how it went. */
-const going = new Map<string, Promise<void>>();
+const going = new Map<string, Promise<IsLate>>();
+
+/** Everything of theirs is there, and they only wait for the answer to the one before them. */
+const inTurn = new Set<string>();
 
 function send(message: Outgoing) {
   const { key, chatId } = message;
-  const before = waitingBefore(chatId, key).map((earlier) => going.get(earlier.key));
-  const told = deliver(message, before).finally(() => going.delete(key));
+  const before = underWayBefore(chatId, key).map((earlier) => going.get(earlier.key));
+  const told = deliver(message, before).finally(() => {
+    going.delete(key);
+    inTurn.delete(key);
+  });
   going.set(key, told);
   return told;
 }
 
-async function deliver(message: Outgoing, before: (Promise<void> | undefined)[]) {
+/** One that was given up takes those along that have waited for it: they would arrive without it, or begin to wait anew. */
+async function deliver(message: Outgoing, before: (Promise<IsLate> | undefined)[]): Promise<IsLate> {
   const { key, to, files, status } = message;
   const sentAt = Date.now();
   let turn = 0;
-  /** The Mac could not be reached. Gives whether there is still something to send when it is back. */
-  const waitForLine = async () => {
+  const giveUp = () => {
+    if (find(key)) fail(key, words.composer.tooLate, true);
+    return "late" as const;
+  };
+  /** The Mac could not be reached. "back": there is still something to send when it is. */
+  const waitForLine = async (): Promise<"back" | "gone" | "late"> => {
     // Put away meanwhile.
-    if (!find(key)) return false;
+    if (!find(key)) return "gone";
     update(key, { status: "away" });
+    // Whoever has only waited for the answer waits for longer now, and the chat says so.
+    for (const later of data.get().outbox) if (inTurn.has(later.key) && later.chatId === message.chatId) update(later.key, { status: "waiting" });
     await lineIsBack(PAUSES[Math.min(turn, PAUSES.length - 1)]!);
     turn += 1;
+    // One that is not there any more has nobody before it, and must not wait for those that wait for it.
+    if (!find(key)) return "gone";
     // They were all cut off together, and go one after another again.
-    await Promise.all(underWayBefore(message.chatId, key).map((earlier) => going.get(earlier.key)));
-    if (!find(key)) return false;
-    if (Date.now() - sentAt <= SOON) return true;
-    fail(key, words.composer.tooLate);
-    return false;
+    const late = await Promise.all(underWayBefore(message.chatId, key).map((earlier) => going.get(earlier.key)));
+    if (!find(key)) return "gone";
+    return late.includes(true) || Date.now() - sentAt > SOON ? giveUp() : "back";
   };
 
   let there = files;
@@ -139,28 +164,54 @@ async function deliver(message: Outgoing, before: (Promise<void> | undefined)[])
       if (there) break;
       const failed = chosen.filter(({ state }) => state === "failed");
       const refused = failed.find(({ isCutOff }) => !isCutOff);
-      if (refused || failed.length === 0) return find(key) && fail(key, refused?.problem);
-      if (!(await waitForLine())) return;
+      if (refused || failed.length === 0) {
+        if (find(key)) fail(key, refused?.problem);
+        return false;
+      }
+      const line = await waitForLine();
+      if (line !== "back") return line === "late";
       update(key, { status: "waiting" });
       way.again(key);
     }
-    // One that waits for its files is not overtaken by what was written after it.
-    await Promise.all(before);
-    if (!find(key)) return;
-    update(key, { status: "sending", files: there });
+    update(key, { files: there });
     way.letGo(key);
   }
+  // Nobody is overtaken by what was written later: not whoever waits for files, and not whoever is on the way. When the line breaks just then
+  // the second one would arrive, and the first one be tried again behind it. On this Mac an answer takes no time that one could see.
+  if (before.length > 0) {
+    inTurn.add(key);
+    const late = await Promise.all(before);
+    inTurn.delete(key);
+    if (late.includes(true)) {
+      giveUp();
+      return true;
+    }
+  }
+  const own = find(key);
+  if (!own) return false;
+  if (own.status !== "sending") update(key, { status: "sending" });
   for (;;) {
     // A mode chosen a moment ago has to be there before the message is.
-    if (!(await modesSettled(to))) return fail(key, words.mode.heldBack);
-    if (!(await boundsSettled())) return fail(key, words.bounds.heldBack);
-    try {
-      return await tell(message, there);
-    } catch (error) {
-      if (message.returns && isSaidTo(error, "changed")) return hasOldList(message, problemText(error));
-      if (isRefusal(error)) return fail(key, problemText(error));
+    const isSettled = await modesSettled(to);
+    if (!isSettled || !(await boundsSettled())) {
+      fail(key, isSettled ? words.bounds.heldBack : words.mode.heldBack);
+      return false;
     }
-    if (!(await waitForLine())) return;
+    try {
+      await tell(message, there);
+      return false;
+    } catch (error) {
+      if (message.returns && isSaidTo(error, "changed")) {
+        hasOldList(message, problemText(error));
+        return false;
+      }
+      if (isRefusal(error)) {
+        fail(key, problemText(error));
+        return false;
+      }
+    }
+    const line = await waitForLine();
+    if (line !== "back") return line === "late";
     update(key, { status: "sending" });
   }
 }
@@ -179,9 +230,15 @@ function hasOldList({ key }: Outgoing, problem: string) {
   if (message.begun) keeper.end(message.begun);
 }
 
+/** Told to the Mac, and not answered yet. */
+const unanswered = new Set<AbortController>();
+
 async function tell({ key, chatId, text, to, offered, now, begun, instead, way: version, returns }: Outgoing, files: Attachment[] = []) {
   const beside = files.length > 0 ? files.map(({ id }) => id) : undefined;
-  const said = await say(chatId, { key, text, files: beside, to, offered, now, begun, instead, way: version, returns });
+  const asked = new AbortController();
+  unanswered.add(asked);
+  const message = { key, text, files: beside, to, offered, now, begun, instead, way: version, returns };
+  const said = await say(chatId, message, asked.signal).finally(() => unanswered.delete(asked));
   isDone(key);
   if (said.waits !== undefined) {
     putChat(said.chat);
@@ -216,12 +273,12 @@ function lineIsBack(pause: number): Promise<void> {
 }
 
 /** It stays where it has stood. Otherwise it would jump each time somebody begins or ends. */
-function fail(key: string, problem?: string) {
+function fail(key: string, problem?: string, isLate?: boolean) {
   const { chats, outbox } = data.get();
   const chat = chats.find(({ id }) => id === find(key)?.chatId);
   const own = outbox.filter(({ chatId }) => chatId === chat?.id);
   const inLine = chat !== undefined && onTheWayToLine(chat, own).some((message) => message.key === key);
-  update(key, { status: "failed", problem, inLine });
+  update(key, { status: "failed", problem, inLine, isLate });
   void leaveOnMac(key);
 }
 
@@ -327,6 +384,8 @@ data.subscribe(() => {
   // The first word after every break is how everything is.
   if (digestsAsOf !== asOf) {
     asOf = digestsAsOf;
+    // What was asked over the line before this one may never be answered, and hangs for half a minute. The same key does nothing twice.
+    for (const asked of unanswered) asked.abort();
     lookAnew();
     for (const { key, status, kept } of outbox) if (status === "failed" && !kept) void leaveOnMac(key);
   }

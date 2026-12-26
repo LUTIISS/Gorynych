@@ -220,8 +220,8 @@ interface NewMessage {
 /** It is said, or it stands in the line of the chat, under the key it was sent with. */
 export type Said = { seq: number; waits?: undefined } | { waits: string; chat: Chat };
 
-export const say = (chatId: string, message: NewMessage) =>
-  request<Said>("POST", `/api/chats/${id(chatId)}/messages`, { body: message });
+export const say = (chatId: string, message: NewMessage, signal?: AbortSignal) =>
+  request<Said>("POST", `/api/chats/${id(chatId)}/messages`, { body: message, signal });
 
 export interface NewBegun extends Pick<Begun, "chatId" | "words" | "choice" | "version"> {
   files: string[];

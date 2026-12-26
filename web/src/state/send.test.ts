@@ -7,18 +7,37 @@ interface Asked {
   body: Record<string, unknown> & { key?: string; text?: string };
 }
 
-/** A pretended Mac behind the requests of the page. */
-let mac: { said: string[]; asked: Asked[]; isGone: boolean; refusal?: string; code?: string; slow?: string; begunIs?: "over" | "elsewhere" };
+/** A pretended Mac behind the requests of the page. `breaks`: this one is on its way for a while, and then the line is gone. `hangs`: it is never answered. */
+let mac: {
+  said: string[];
+  asked: Asked[];
+  isGone: boolean;
+  refusal?: string;
+  code?: string;
+  slow?: string;
+  breaks?: string;
+  hangs?: string;
+  begunIs?: "over" | "elsewhere";
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetModules();
   mac = { said: [], asked: [], isGone: false };
   const answer = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
-  vi.stubGlobal("fetch", async (path: string, { method = "GET", body }: RequestInit) => {
+  vi.stubGlobal("fetch", async (path: string, { method = "GET", body, signal }: RequestInit) => {
     const told = body ? JSON.parse(body as string) : {};
     mac.asked.push({ what: `${method} ${path}`, body: told });
     if (mac.isGone) throw new TypeError("Failed to fetch");
+    if (told.text && told.text === mac.breaks) {
+      mac.breaks = undefined;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      throw new TypeError("The network connection was lost");
+    }
+    if (told.text && told.text === mac.hangs) {
+      mac.hangs = undefined;
+      await new Promise((_, refuse) => signal!.addEventListener("abort", () => refuse(signal!.reason)));
+    }
     // Whoever does not wait for it would arrive first.
     if (told.text && told.text === mac.slow) await new Promise((resolve) => setTimeout(resolve, 100));
     if (path.startsWith("/api/begun/") && mac.begunIs) return answer({ code: mac.begunIs, problem: "" }, 409);
@@ -75,6 +94,44 @@ describe("a message when the Mac cannot be reached", () => {
     expect(new Set(mac.asked.filter(({ body }) => body.text === "Первое").map(({ body }) => body.key)).size).toBe(1);
   });
 
+  it("is not overtaken by the next one when the line breaks while both are on their way", async () => {
+    const { sendMessage, data } = await page();
+    mac.breaks = "Первое";
+    void sendMessage("c", "Первое", ["a"]);
+    await pass(200);
+    void sendMessage("c", "Второе", ["a"]);
+    await pass(100);
+    expect(states(data.get().outbox), "nothing says that it waits, it is only a moment").toEqual(["Первое: sending", "Второе: sending"]);
+    await pass(200);
+    expect(states(data.get().outbox)).toEqual(["Первое: away", "Второе: waiting"]);
+    await pass(2000);
+    expect(mac.said).toEqual(["Первое", "Второе"]);
+    expect(states(data.get().outbox)).toEqual(["Первое: sent", "Второе: sent"]);
+  });
+
+  it("goes in its order also in another chat, and the chats do not wait for one another", async () => {
+    const { sendMessage } = await page();
+    mac.breaks = "Первое";
+    void sendMessage("c", "Первое", ["a"]);
+    await pass(100);
+    void sendMessage("other", "Там", ["b"]);
+    await pass(0);
+    expect(mac.said).toEqual(["Там"]);
+  });
+
+  it("goes again as soon as the Mac is there again, when its question hangs on the line from before", async () => {
+    const { sendMessage, data } = await page();
+    mac.hangs = "Первое";
+    void sendMessage("c", "Первое", ["a"]);
+    void sendMessage("c", "Второе", ["a"]);
+    await pass(5000);
+    expect(mac.said).toEqual([]);
+    data.set({ ...data.get(), digestsAsOf: 1 });
+    await pass(2000);
+    expect(mac.said).toEqual(["Первое", "Второе"]);
+    expect(new Set(mac.asked.filter(({ body }) => body.text === "Первое").map(({ body }) => body.key)).size, "under the same name").toBe(1);
+  });
+
   it("never goes by itself after ten minutes, only with a press", async () => {
     const { sendMessage, sendAgain, data } = await page();
     mac.isGone = true;
@@ -89,6 +146,40 @@ describe("a message when the Mac cannot be reached", () => {
     void sendAgain(message!);
     await pass(0);
     expect(mac.said).toEqual(["Вчерашнее"]);
+  });
+
+  it("is given up together with those that have waited for it, and one press on any of them sends all, in their order", async () => {
+    for (const pressed of [0, 1, 2]) {
+      const { sendMessage, sendAgain, data } = await page();
+      Object.assign(mac, { said: [], isGone: true });
+      for (const text of ["Первое", "Второе", "Третье"]) {
+        void sendMessage("c", text, ["a"]);
+        await pass(60_000);
+      }
+      await pass(9 * 60_000);
+      const { outbox } = data.get();
+      expect(outbox.map(({ status, problem }) => [status, problem])).toEqual(Array(3).fill(["failed", "Связи не было слишком долго."]));
+      mac.isGone = false;
+      data.set({ ...data.get(), digestsAsOf: 1 });
+      await pass(60_000);
+      expect(mac.said, "nothing goes by itself").toEqual([]);
+      void sendAgain(outbox[pressed]!);
+      await pass(0);
+      expect(mac.said).toEqual(["Первое", "Второе", "Третье"]);
+      vi.resetModules();
+    }
+  });
+
+  it("goes alone after a refusal, which is about that one and not about the line", async () => {
+    const { sendMessage, sendAgain, data } = await page();
+    mac.refusal = "Чат в корзине";
+    for (const text of ["Первое", "Второе"]) void sendMessage("c", text, ["a"]);
+    await pass(0);
+    expect(states(data.get().outbox)).toEqual(["Первое: failed", "Второе: failed"]);
+    mac.refusal = undefined;
+    void sendAgain(data.get().outbox[1]!);
+    await pass(0);
+    expect(mac.said).toEqual(["Второе"]);
   });
 
   it("can be put away, and does not hold up the next one", async () => {
