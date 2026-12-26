@@ -305,3 +305,43 @@ pushd deploy && ls && popd
 rg -n -- git src && grep -rl -- bash scripts
 ===
 python3 -c "print(run(['gh', 'release', 'list']))"
+===
+jq .permissions .claude/settings.json
+===
+cat .claude/settings.json .mcp.json
+===
+grep -i allow .claude/settings.json .codex/config.toml
+===
+git diff -w .claude/settings.json
+===
+git add .claude/settings.json .mcp.json && git commit -m "chore: settings of the team"
+===
+bash .claude/hooks/format.sh < test.json
+===
+python3 .claude/hooks/check.py --help
+===
+python3 -c "import json; print(json.load(open('.claude/settings.json'))['hooks'])"
+===
+shellcheck .claude/hooks/format.sh .husky/pre-commit
+===
+mkdir -p .claude/skills/ux && cp docs/ux.md .claude/skills/ux/SKILL.md
+===
+mv .claude/skills/ux .claude/skills/design
+===
+sed -i '' 's/a/b/' .claude/skills/ux/SKILL.md AGENTS.md
+===
+rm -rf .claude/worktrees/fix
+===
+cp .vscode/settings.json .vscode/settings.bak.json
+===
+jq '.version = "2"' package.json > /tmp/p.json && mv /tmp/p.json package.json
+===
+git apply <<'EOF'
+--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-a
++b
+EOF
+===
+claude mcp list && codex mcp list

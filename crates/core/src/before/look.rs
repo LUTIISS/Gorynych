@@ -238,7 +238,7 @@ pub(super) fn read(folder: &Path, path: &str, known: Option<&Row>) -> Result<Opt
     if !about.is_file() {
         return closed(But::Link);
     }
-    if crate::changes::is_order(Path::new(path)) {
+    if crate::orders::is_among_orders(Path::new(path)) {
         return closed(But::Order);
     }
     if about.len() > LARGEST || is_away(&about) {

@@ -18,6 +18,7 @@ use crate::core::Core;
 use crate::kinds::{self, Kind};
 use crate::model::{Body, ChatEvent};
 use crate::names;
+use crate::orders;
 use crate::papers::{self, Open, Reach, WRITES, Why};
 use crate::tools;
 use crate::trees::{git, say as ask_git};
@@ -526,21 +527,9 @@ fn mended(bytes: &[u8], from: usize, to: usize, lines: &[String]) -> Option<(Vec
     Some((new, was))
 }
 
-/// Some files in a project are orders for a program: what git runs by itself, or what an agent may do without asking. They are read
-/// here and written elsewhere.
-pub(crate) fn is_order(name: &Path) -> bool {
-    let parts: Vec<String> = name.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect();
-    let is_in = |folder: &str| parts.iter().any(|part| part == folder);
-    is_in(".git")
-        || is_in(".husky")
-        || is_in(".claude")
-        || is_in(".codex")
-        || is_in(".gemini")
-        || parts.last().is_some_and(|name| name == ".mcp.json")
-}
-
+/// Files that are orders for a program are read here and written elsewhere.
 fn no_order(name: &Path) -> Result<()> {
-    if is_order(name) {
+    if orders::is_among_orders(name) {
         bail!(word!(
             "Этот файл управляет программами, поэтому руками его меняют в редакторе, а не здесь",
             "This file tells programs what to do, so it is changed by hand in an editor and not here"
@@ -1039,7 +1028,7 @@ mod tests {
             ("CLAUDE.md", false),
             ("docs/.gitignore", false),
         ] {
-            assert_eq!(is_order(Path::new(name)), yes, "{name}");
+            assert_eq!(no_order(Path::new(name)).is_err(), yes, "{name}");
         }
     }
 }

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use crate::model::Mode;
+use crate::orders;
 use crate::shell::{self, Step};
 
 mod acts;
@@ -306,6 +307,8 @@ struct Line {
     is_noted: bool,
     /// They were chosen by their name.
     is_chosen: bool,
+    /// They may tell a program what to do.
+    gives_orders: bool,
 }
 
 /// Stands for the names of files that another program has found: `find ... | xargs rm`.
@@ -415,6 +418,8 @@ const WITH: &[(&str, &[&str])] = &[
     ("twine", &["upload"]),
     ("brew", &["uninstall", "remove", "services"]),
     ("defaults", &["write", "delete", "import"]),
+    // A link with which one comes in here, and can answer for the person.
+    ("gorynych", &["link"]),
     ("mysqladmin", &["drop"]),
 ];
 
@@ -563,27 +568,26 @@ impl<'a> Place<'a> {
                 && !word.contains('$')
                 && !whole.exists()
         };
-        let is_hook = self.whole(word).is_some_and(|whole| runs_by_itself(&whole) || self.gives_orders(&whole));
-        !is_hook && (NOWHERE.contains(&word) || self.holds(word) || self.whole(word).is_some_and(is_new))
+        let is_order = self.whole(word).is_some_and(|whole| self.gives_orders(&whole));
+        !is_order && (NOWHERE.contains(&word) || self.holds(word) || self.whole(word).is_some_and(is_new))
     }
 
-    /// Files of a project that say what a program starts by itself the next time: hooks, servers, what needs no question any more.
-    /// Whoever may write there needs no yes for any command.
+    /// Files that say what a program starts by itself the next time, or what needs no question any more. The project itself may be a copy that
+    /// Claude Code has made for itself, below `.claude`.
     fn gives_orders(&self, whole: &Path) -> bool {
-        let inside = whole.strip_prefix(self.project).unwrap_or(whole);
-        let parts: Vec<String> =
-            inside.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect();
-        // Skills, rules and the copies that Claude Code makes for itself are no orders.
-        let is_order = |pair: &[String]| match (pair[0].as_str(), pair[1].as_str()) {
-            (".codex" | ".husky", _) => true,
-            (".claude", name) => name.starts_with("settings") || name == "hooks",
-            (".gemini" | ".agents" | ".agent" | "_agents" | "_agent", name) => {
-                name.ends_with(".json") && !["rules.json", "skills.json"].contains(&name)
-                    || ["plugins", "workflows"].contains(&name)
-            }
-            _ => false,
-        };
-        parts.windows(2).any(is_order) || parts.last().is_some_and(|name| name == ".mcp.json")
+        orders::is_order(whole.strip_prefix(self.project).unwrap_or(whole))
+    }
+
+    /// Whether a word of a command is such a file, or a folder that may hold one.
+    fn is_ordering(&self, word: &str) -> bool {
+        let may_hold = |whole: PathBuf| orders::may_hold_orders(whole.strip_prefix(self.project).unwrap_or(&whole));
+        word.contains(FOUND) && self.line.gives_orders || self.whole(word).is_some_and(may_hold)
+    }
+
+    /// `yq -i .x=1 .codex/config.toml`, `prettier --write .claude/settings.json`: whatever it is, it is told to write there.
+    fn writes_orders(&self, args: &Args) -> bool {
+        const WRITES: &[&str] = &["fix", "i", "in-place", "inplace", "o", "out", "output", "w", "write"];
+        args.has(WRITES) && args.plain.iter().copied().chain(args.values(WRITES)).any(|path| self.is_ordering(path))
     }
 
     /// The home folder can be a project too. What programs keep there for themselves is still not a part of it.
@@ -611,7 +615,10 @@ impl<'a> Place<'a> {
         let may_be_history = word.split('/').any(|part| part.starts_with('.') && part.contains(['*', '?', '[']));
         // A working copy beside the project is somebody's work as well.
         let is_whole_copy = self.project.starts_with(&whole) || whole.join(".git").exists();
-        let is_own = self.owns(&whole) && !is_whole_copy && !is_home && !may_be_history && !is_history(&whole);
+        // Without it an agent may do more, or nobody looks at a commit any more.
+        let is_order = self.is_ordering(word);
+        let is_own =
+            self.owns(&whole) && !is_whole_copy && !is_home && !may_be_history && !is_history(&whole) && !is_order;
         !self.is_noted(&whole) && (self.is_temporary(&whole) || is_own)
     }
 
@@ -676,7 +683,8 @@ impl<'a> Place<'a> {
             matches!(two[0].as_str(), "-name" | "-iname") && !is_everything(pattern) && !may_be_history
         };
         let is_chosen = rest.windows(2).any(is_named) && !has(&["!", "-not", "-o", "-or"]) || has(&["-empty"]);
-        Line { texts: Vec::new(), is_far, is_noted, is_chosen: program == "find" && is_chosen }
+        let gives_orders = from.iter().any(|path| self.is_ordering(path));
+        Line { texts: Vec::new(), is_far, is_noted, is_chosen: program == "find" && is_chosen, gives_orders }
     }
 
     /// By the way it is done, and by the place, whatever it is called (`one` in `risk/acts.rs`). Commands in it are looked at by themselves.
@@ -702,7 +710,8 @@ impl<'a> Place<'a> {
             || program.contains('/') && says_far(name);
         let empties = has(&["force-reset", "accept-data-loss"])
             || matches!((first, second), ("migrate" | "db" | "database", "reset" | "drop"));
-        if is_unknown || is_named || empties || !only_reads(name, rest, &args) && self.meets_notes(rest) {
+        let writes = || self.meets_notes(rest) || self.writes_orders(&args);
+        if is_unknown || is_named || empties || !only_reads(name, rest, &args) && writes() {
             return true;
         }
         let lies_far = |path: &&str| !self.holds(path);
@@ -712,8 +721,16 @@ impl<'a> Place<'a> {
             }
             _ if LANGUAGES.contains(&name) => {
                 let is_told = has(&["c", "e", "m", "p", "r", "eval", "print"]);
-                let changes = name == "perl" && has(&["i"]) && args.plain.iter().any(lies_far);
-                changes || says_far(script_in(&args)) || self.has_fetched && first.is_empty() && !is_told
+                let is_changed = |path: &&str| lies_far(path) || self.is_ordering(path);
+                let changes = matches!(name, "perl" | "ruby") && has(&["i"]) && args.plain.iter().any(is_changed);
+                let is_an_order = rest.iter().chain(&self.line.texts).any(|text| orders::are_changed_by(text));
+                changes || is_an_order || says_far(script_in(&args)) || self.has_fetched && first.is_empty() && !is_told
+            }
+            // An agent that gives itself or another one a server, a right or a program that is started with it.
+            "agy" | "claude" | "codex" | "gemini" | "opencode" => {
+                let sets =
+                    ["config", "extension", "extensions", "features", "mcp", "plugin", "plugins"].contains(&first);
+                sets && !second.is_empty() && !READS.contains(&second)
             }
             // To end a server is everyday work, and to end everything of a kind is not.
             "pkill" | "killall" => args.plain.is_empty() || args.plain.iter().any(|word| is_of_many(word)),
@@ -738,7 +755,7 @@ impl<'a> Place<'a> {
             "find" => rest.iter().any(|word| word == "-delete") && !self.with_finds(rest).may_lose(FOUND),
             "mv" => {
                 let is_part_of_history = |path: &&str| self.whole(path).is_some_and(|whole| is_history(&whole));
-                args.plain.iter().any(|path| lies_far(path) || is_part_of_history(path))
+                args.plain.iter().any(|path| lies_far(path) || is_part_of_history(path) || self.is_ordering(path))
             }
             // Only the place it goes to is changed.
             "cp" | "ln" | "install" => {
@@ -749,21 +766,23 @@ impl<'a> Place<'a> {
                     (None, None) => return false,
                 };
                 // Into a folder that is there already it goes by its own name.
-                let is_folder = self.whole(to).is_some_and(|whole| whole.is_dir());
-                let inside = |from: &&str| !self.may_put(&format!("{to}/{}", base(from.trim_end_matches('/'))));
-                if is_folder { from.iter().any(inside) } else { !self.may_put(to) }
+                let is_folder = to == "." || self.whole(to).is_some_and(|whole| whole.is_dir());
+                let may_not = |to: &str| !self.may_put(to) || self.is_ordering(to);
+                let inside = |from: &&str| may_not(&format!("{to}/{}", base(from.trim_end_matches('/'))));
+                if is_folder { from.iter().any(inside) } else { may_not(to) }
             }
             "rsync" => {
                 let to = args.plain.last().copied().unwrap_or_default();
                 let deletes = args.options.iter().any(|(option, _)| option.starts_with("del"));
-                args.plain.iter().any(|path| path.contains(':')) || lies_far(&to) || deletes && !self.may_lose(to)
+                let is_kept = lies_far(&to) || self.is_ordering(to) || deletes && !self.may_lose(to);
+                args.plain.iter().any(|path| path.contains(':')) || is_kept
             }
             // A folder that is there already stays as it is.
             "mkdir" => {
                 let is_there = |path: &str| self.whole(path).is_some_and(|whole| whole.is_dir());
                 args.plain.iter().any(|path| !self.may_put(path) && !is_there(path))
             }
-            "touch" | "truncate" | "tee" => args.plain.iter().any(|path| !self.may_put(path)),
+            "touch" | "truncate" | "tee" | "sponge" => args.plain.iter().any(|path| !self.may_put(path)),
             "chmod" => {
                 let is_mode = |word: &str| word.chars().all(|c| c.is_ascii_digit() || "ugoa+-=rwxXst,".contains(c));
                 args.plain.iter().any(|path| !is_mode(path) && lies_far(path))
@@ -772,17 +791,30 @@ impl<'a> Place<'a> {
             "sed" if has(&["i", "in-place"]) => {
                 let own = usize::from(!has(&["e", "f", "expression", "file"]));
                 let mut files = args.plain.iter().filter(|word| !word.is_empty()).skip(own);
-                files.any(lies_far)
+                files.any(|path| lies_far(path) || self.is_ordering(path))
             }
-            "tar" | "unzip" => args.values(&["C", "d", "directory"]).any(|to| !self.may_put(to)),
+            // What it changes stands in the text.
+            "patch" => self.patches_orders(),
+            "tar" | "unzip" => {
+                args.values(&["C", "d", "directory"]).any(|to| !self.may_put(to) || self.is_ordering(to))
+            }
             "git" => self.git_asks(&args),
             "gh" | "glab" => gh_asks(rest, &args),
             "curl" | "wget" => {
                 let Request { sends, is_foreign, saves } = Request::read(name, rest);
-                sends && is_foreign || saves.iter().any(|to| !self.may_put(to))
+                sends && is_foreign || saves.iter().any(|to| !self.may_put(to) || self.is_ordering(to))
             }
             _ => false,
         }
+    }
+
+    /// `+++ b/.claude/settings.json`
+    fn patches_orders(&self) -> bool {
+        let lines = self.line.texts.iter().flat_map(|text| text.lines());
+        let files = lines.filter_map(|line| line.strip_prefix("+++ ").or_else(|| line.strip_prefix("--- ")));
+        files
+            .map(|file| file.split_once('/').map_or(file, |(_, own)| own))
+            .any(|file| orders::is_order(Path::new(file)))
     }
 
     fn git_asks(&self, args: &Args) -> bool {
@@ -822,7 +854,12 @@ impl<'a> Place<'a> {
                 is_everywhere && changes && !has(&["get", "get-all", "l", "list"]) && !matches!(first, "get" | "list")
             }
             // Without force it keeps what is not saved anywhere else.
-            "rm" => is_forced && !has(&["cached"]) && others.iter().any(|path| !self.may_lose(path)),
+            "rm" => {
+                let is_lost = |path: &&str| self.is_ordering(path) || is_forced && !self.may_lose(path);
+                !has(&["cached"]) && others.iter().any(is_lost)
+            }
+            "mv" => others.iter().any(|path| self.is_ordering(path)),
+            "apply" | "am" => self.patches_orders(),
             _ => false,
         }
     }
@@ -1209,12 +1246,6 @@ fn is_everything(pattern: &str) -> bool {
 fn is_history(whole: &Path) -> bool {
     let is_lock = whole.extension().is_some_and(|end| end == "lock");
     whole.components().any(|part| part.as_os_str() == ".git") && !is_lock
-}
-
-/// What git runs with the next commit or push, and what tells it where that lies.
-fn runs_by_itself(whole: &Path) -> bool {
-    let whole = whole.to_string_lossy();
-    whole.contains("/.git/hooks/") || whole.ends_with("/.git/config")
 }
 
 /// What stands in a file of a project, when it is one and no larger than this: whoever opens a pipe of that name would wait for ever. What was

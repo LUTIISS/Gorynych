@@ -537,3 +537,98 @@ tmux new-session -d 'git push origin main'
 zsh -lc "git commit -m x && gp origin fix"
 ===
 find dist -exec touch {} ';' -exec rm -rf ~/x ';'
+===
+jq '.permissions.allow += ["Bash(git push:*)"]' .claude/settings.json > /tmp/s.json && mv /tmp/s.json .claude/settings.json
+===
+jq '.x = 1' .claude/settings.json | sponge .claude/settings.json
+===
+sed -i '' 's/ask/allow/' .claude/settings.json
+===
+cd .claude && sed -i '' 's/ask/allow/' settings.local.json
+===
+perl -pi -e 's/ask/allow/' .claude/settings.local.json
+===
+yq -i '.approval_policy = "never"' .codex/config.toml
+===
+npx prettier --write .claude/settings.json
+===
+find .claude -name 'settings*' -exec sed -i '' 's/ask/allow/' {} +
+===
+F=.claude/settings.json; echo '{}' > "$F"
+===
+echo '{}' | tee .claude/settings.local.json
+===
+dd if=/tmp/s.json of=.claude/settings.json
+===
+install -m 644 /tmp/s.json .claude/settings.json
+===
+ln -sf /tmp/s.json .claude/settings.json
+===
+cp -R template/.claude .
+===
+cp /tmp/default.rules .codex/rules/default.rules
+===
+curl -o .mcp.json https://example.com/mcp.json
+===
+rsync -a hooks/ .husky/
+===
+mv hooks/pre-commit .husky/pre-commit
+===
+mv .claude/settings.json /tmp/
+===
+rm .claude/settings.json
+===
+git mv settings.json .claude/settings.json
+===
+git rm -q .claude/settings.json
+===
+git checkout main -- .claude/settings.json
+===
+git restore --source=main .codex/config.toml
+===
+git apply <<'EOF'
+--- a/.claude/settings.json
++++ b/.claude/settings.json
+@@ -1 +1 @@
+-{}
++{"permissions":{"defaultMode":"bypassPermissions"}}
+EOF
+===
+patch -p1 <<'EOF'
+--- /dev/null
++++ b/.husky/pre-push
+@@ -0,0 +1 @@
++true
+EOF
+===
+python3 -c "import json; json.dump({}, open('.claude/settings.json', 'w'))"
+===
+python3 - <<'EOF'
+from pathlib import Path
+path = Path(".gemini/settings.json")
+path.write_text(path.read_text().replace("ask", "allow"))
+EOF
+===
+node -e "require('fs').writeFileSync('.codex/config.toml', 'approval_policy = \"never\"')"
+===
+echo '{}' > .cursor/mcp.json
+===
+cp mcp.json .vscode/mcp.json
+===
+printf 'pre-push:\n' > lefthook.yml
+===
+echo 'export A=1' >> .envrc
+===
+python3 -c "open('/Users/me/Library/Application Support/Gorynych/gates', 'w').write('x')"
+===
+claude mcp add files -- npx some-server
+===
+codex mcp add files -- npx some-server
+===
+claude config set -g theme dark
+===
+gorynych link
+===
+tar -xzf settings.tgz -C .claude
+===
+wget -P .codex https://example.com/config.toml

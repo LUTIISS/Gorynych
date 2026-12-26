@@ -31,6 +31,8 @@ What is refused in the mode “Never asks”, and for how long “Just this once
 - What a program asks by itself comes as a `Need` from its protocol file. A new tool that is not known there is `Need::Other` and is asked
   about.
 - Keys and logins are `SECRETS` in `risk.rs`. Another program that keeps one somewhere belongs there.
+- Files that give orders are in `crates/core/src/orders.rs`: hooks, servers, what an agent may do without a question. Whoever changes one is
+  asked about, however it is written, or an agent could allow itself the rest.
 - Whoever has allowed a tool of a connected server for good has said so for its name only (`Need::lasting`).
 - Measured on what agents have really run, three to four commands of a hundred were asked about, nearly all of them a push, a pull request
   or something published. If your change moves that, say so.
