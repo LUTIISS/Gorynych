@@ -256,6 +256,8 @@ impl std::error::Error for NoRoom {}
 
 impl Packed {
     fn open(copy: &Path) -> Result<Self> {
+        // Whoever opens a pipe waits for somebody who writes into it.
+        ensure!(copy.metadata()?.is_file(), "it is no file");
         Ok(Self(zip::ZipArchive::new(BufReader::with_capacity(PIECE, File::open(copy)?))?))
     }
 
@@ -342,17 +344,21 @@ fn copy_files(from: &Path, to: &Path, wanted: &BTreeSet<String>) -> Result<()> {
         let name = entry.file_name();
         let there = to.join(&name);
         let is_wanted = name.to_str().and_then(|name| name.split('.').next()).is_some_and(|id| wanted.contains(id));
-        if !is_wanted || there.exists() {
+        // Anybody may have laid something in there: a link would bring a file of this Mac along, and a pipe holds whoever opens it.
+        let kind = entry.file_type()?;
+        if !is_wanted || there.exists() || !(kind.is_dir() || kind.is_file()) {
             continue;
         }
         std::fs::create_dir_all(to)?;
-        if entry.file_type()?.is_dir() {
+        if kind.is_dir() {
             // Under another name until all of it is there.
             let half = to.join(format!(".{}", name.to_string_lossy()));
             std::fs::create_dir_all(&half)?;
             for file in std::fs::read_dir(entry.path())? {
                 let file = file?;
-                std::fs::copy(file.path(), half.join(file.file_name()))?;
+                if file.file_type()?.is_file() {
+                    std::fs::copy(file.path(), half.join(file.file_name()))?;
+                }
             }
             std::fs::rename(half, there)?;
         } else {
@@ -362,13 +368,13 @@ fn copy_files(from: &Path, to: &Path, wanted: &BTreeSet<String>) -> Result<()> {
     Ok(())
 }
 
+/// Links are not followed: they can lead round in a circle.
 fn size_of(folder: &Path) -> u64 {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .map(|entry| {
-            if entry.path().is_dir() { size_of(&entry.path()) } else { entry.metadata().map_or(0, |about| about.len()) }
-        })
-        .sum()
+    let size = |entry: std::fs::DirEntry| {
+        entry.metadata().map_or(0, |about| if about.is_dir() { size_of(&entry.path()) } else { about.len() })
+    };
+    entries.map(size).sum()
 }
 
 impl Core {
@@ -961,6 +967,45 @@ mod tests {
         assert_eq!(laid(Some(9_000), 10_000), (Ok(()), 9_000), "writing the size into it breaks nothing else");
         let (refused, there) = laid(Some(1), 5_000);
         assert!(refused.is_err() && there <= 1, "it says one byte and has nine thousand: {there}");
+    }
+
+    /// Whoever hands a copy on hands on its folder. A link there would bring along a file of this Mac, two of them that lead back into the
+    /// folder have no end, and a pipe holds whoever opens it.
+    #[test]
+    fn of_the_folder_of_copies_only_plain_files_are_touched() {
+        let dir = tempfile::tempdir().unwrap();
+        let [copies, to, own] = ["copies", "to", "own"].map(|name| dir.path().join(name));
+        let from = copies.join(FILES);
+        let ids: Vec<String> = (0..4).map(|_| Uuid::new_v4().to_string()).collect();
+        let folder = from.join(&ids[3]);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&own, "a file of this Mac that nobody has sent").unwrap();
+        std::fs::write(from.join(format!("{}.png", ids[0])), "a picture").unwrap();
+        std::fs::write(folder.join("page.html"), "a page").unwrap();
+        let links = [(&own, from.join(format!("{}.png", ids[1]))), (&own, folder.join("link"))];
+        for (to, link) in links.into_iter().chain([(&from, from.join("round")), (&from, from.join("and round"))]) {
+            std::os::unix::fs::symlink(to, link).unwrap();
+        }
+        let copy = copies.join("2026-12-26 12.00.zip");
+        for pipe in [&copy, &from.join(format!("{}.png", ids[2])), &folder.join("pipe")] {
+            assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
+        }
+        let in_time = |act: Box<dyn FnOnce() -> bool + Send>| {
+            let (done, is_done) = std::sync::mpsc::channel();
+            std::thread::spawn(move || done.send(act()));
+            is_done.recv_timeout(Duration::from_secs(5))
+        };
+        let (wanted, there, files) = (ids.iter().cloned().collect(), to.clone(), from.clone());
+        let copied = move || copy_files(&files, &there, &wanted).is_ok();
+        assert_eq!(in_time(Box::new(copied)), Ok(true), "it waits for a pipe");
+        assert_eq!(in_time(Box::new(move || size_of(&from) < 10_000)), Ok(true), "it goes round and round");
+        assert_eq!(in_time(Box::new(move || about(&copy).is_err())), Ok(true), "a copy that is a pipe");
+        let names = |folder: &Path| {
+            let all = std::fs::read_dir(folder).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap());
+            all.collect::<BTreeSet<_>>()
+        };
+        assert_eq!(names(&to), BTreeSet::from([format!("{}.png", ids[0]), ids[3].clone()]));
+        assert_eq!(names(&to.join(&ids[3])), BTreeSet::from(["page.html".to_owned()]));
     }
 
     #[test]
