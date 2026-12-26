@@ -433,6 +433,12 @@ const CHAT: &str = "SELECT id, project, title, created, updated, archived, delet
 const LINE: &str = "SELECT id, chat, body, at, repeat, first, gone IS NOT NULL FROM line";
 const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told, back FROM member";
 
+/// What was said after an event. What was put aside meanwhile belongs to no chat that a page could show it in. Asked for as `chat IN (…)`
+/// SQLite goes from chat to chat and sorts everything afterwards, in a file on the disk: with every page that comes back, under the lock.
+fn missed() -> String {
+    format!("{EVENT} WHERE seq > ? AND EXISTS (SELECT 1 FROM chat WHERE id = event.chat) ORDER BY seq LIMIT ?")
+}
+
 /// Words as they are written in the table.
 fn as_stored(words: &str) -> Result<String> {
     Ok(serde_json::to_string(words)?.trim_matches('"').to_owned())
@@ -1535,9 +1541,7 @@ impl Store {
     }
 
     pub fn events_after(&self, seq: i64, most: usize) -> Result<Vec<ChatEvent>> {
-        // What was put aside meanwhile belongs to no chat that a page could show it in.
-        let sql = format!("{EVENT} WHERE seq > ? AND chat IN (SELECT id FROM chat) ORDER BY seq LIMIT ?");
-        let found = self.all(&sql, params![seq, most as i64], event)?;
+        let found = self.all(&missed(), params![seq, most as i64], event)?;
         Ok(self.with_owed(found, |owed| owed.seq > seq))
     }
 
@@ -2188,6 +2192,15 @@ mod tests {
         }
         assert!(moments.is_sorted(), "{moments:?}");
         assert!(moments.iter().all(|at| at.len() == moments[0].len()));
+    }
+
+    #[test]
+    fn a_page_that_comes_back_costs_what_it_has_missed_and_not_what_there_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
+        let plan = format!("EXPLAIN QUERY PLAN {}", missed());
+        let plan = store.all(&plan, params![0, 10], |row| row.get::<_, String>(3)).unwrap().join("; ");
+        assert!(plan.contains("event USING INTEGER PRIMARY KEY") && !plan.contains("TEMP B-TREE"), "{plan}");
     }
 
     #[test]
