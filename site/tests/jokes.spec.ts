@@ -110,6 +110,8 @@ test.describe("who looks where", () => {
     });
     await page.clock.runFor(400);
     expect((await faces(page))[0]!.looks).toBe("right");
+    // While the finger rests two of them could begin to play, and then they do not look after anybody. Whoever reads with the keyboard has peace.
+    await page.keyboard.press("Shift");
     // And when it pushes the page up, they look down with it, and the lid goes down as well.
     await page.clock.runFor(9000);
     const [before] = await faces(page);
@@ -376,6 +378,47 @@ test.describe("each joke at its moment, and only once", () => {
     });
   }
 
+  /** Until two of them play by themselves, and the first flame is there. */
+  const awaitPlay = async (page: Page) => {
+    await page.addInitScript(() => (Math.random = () => 0.4));
+    await stopClock(page);
+    await page.goto("/");
+    await loaded(page);
+    for (let ms = 0; ms < 20_000; ms += 100) {
+      await page.clock.runFor(100);
+      if ((await blaze(page)).flames.length > 0) return;
+    }
+    throw new Error("nobody has played");
+  };
+  const scroll = (page: Page, to: number) =>
+    page.evaluate((to) => new Promise((heard) => { addEventListener("scroll", heard, { once: true }); scrollTo(0, to); }).then(() => {}), to);
+
+  for (const [what, does] of [["scrolls", (page: Page) => scroll(page, 30)], ["takes the keyboard", (page: Page) => page.keyboard.press("ArrowRight")]] as const) {
+    test(`what they have begun by themselves is over as soon as somebody ${what}`, async ({ page }) => {
+      await awaitPlay(page);
+      await does(page);
+      await page.clock.runFor(60);
+      const { isFire, seen } = await watch(page, 4500);
+      expect(isFire).toBe(false);
+      expect(seen.every(({ isSooty }) => !isSooty)).toBe(true);
+      const edge = (await page.locator(".window").boundingBox())!.y;
+      expect((await faces(page)).every(({ y }) => y < edge), "nobody is left down there").toBe(true);
+    });
+  }
+
+  test("what one has set off goes on, also when the page moves a little", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "beside the window the first scene is over with the first step, and the heads go on with the film");
+    await openByHand(page);
+    const [claude] = await faces(page);
+    await page.mouse.move(claude!.x, claude!.y);
+    await page.clock.runFor(60);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.clock.runFor(500);
+    await scroll(page, 30);
+    expect((await watch(page, 1500)).isFire).toBe(true);
+  });
+
   test("when there is work to do the play is over", async ({ page }) => {
     await openByHand(page);
     await press(page, (await faces(page))[0]!);
@@ -589,10 +632,12 @@ test.describe("the camp at the end", () => {
     expect(await pictures()).toBe(0);
     await expect.poll(running).toBe(0);
     // Between the stage and the camp there are rooms, and there nobody draws a dragon.
-    await page.locator("#tea-title").scrollIntoViewIfNeeded();
-    await page.clock.runFor(2500);
-    await painted();
-    expect(await pictures(), "among the rooms").toBe(0);
+    for (const room of ["#looks .moods", "#tea-title"]) {
+      await page.locator(room).scrollIntoViewIfNeeded();
+      await page.clock.runFor(2500);
+      await painted();
+      expect(await pictures(), `at ${room}`).toBe(0);
+    }
     await goByHand(page, moments.yours, 3000);
     expect(await running(), "here it burns").toBeGreaterThan(10);
     await goByHand(page, 0, 2500);

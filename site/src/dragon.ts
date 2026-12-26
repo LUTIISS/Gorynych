@@ -186,14 +186,19 @@ export class Dragon {
     this.jokes.duel(bar, bar === 1 ? (this.turns % 2 ? 0 : 2) : 1, now);
   }
 
-  /** Somebody presses where the pointer is now. A head does not like that. */
-  touch(now: number) {
-    if (this.isWithin(now)) return this.duel(this.nearest(13, now) as Bar, now);
+  /** Somebody presses where the pointer is now. A head does not like that. Says whether it has set two of them off. */
+  touch(now: number): boolean {
+    if (this.isWithin(now)) {
+      this.duel(this.nearest(13, now) as Bar, now);
+      return true;
+    }
     const bar = this.nearest(10, now);
     const head = this.heads[bar];
-    if (!head || this.own < 1) return;
-    const [[x], [ahead], [behind]] = [this.gaze.place!, head(1, 0), head(0, 0)];
-    this.jokes.singe(bar as Bar, (x - behind) / (ahead - behind), now);
+    if (head && this.own >= 1) {
+      const [[x], [ahead], [behind]] = [this.gaze.place!, head(1, 0), head(0, 0)];
+      this.jokes.singe(bar as Bar, (x - behind) / (ahead - behind), now);
+    }
+    return false;
   }
 
   /** Whose head the pointer has just come close to, up to so many parts. */

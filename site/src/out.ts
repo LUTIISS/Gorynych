@@ -4,14 +4,14 @@ import type { Words } from "./text.ts";
 
 export type OutWords = Words["out"] & Pick<Words, "download">;
 
-type State = "away" | "peeks" | "stands";
+type State = "away" | "stands";
 
 /** Then he falls asleep, until somebody moves the page. */
 const QUIET = 25_000;
 
 /**
- * The companion on this page. He stands at its lower edge as he stands on a desktop without a Dock, over everything and out of the way. He
- * is there only when somebody has let him out. At the end of the page he looks over the edge once: somebody is needed there as well.
+ * The companion who goes along with the reader. He stands at the lower edge of the page as he stands on a desktop without a Dock, over
+ * everything and out of the way. He is there only when somebody has let him out. Otherwise he is met on the way (walk.ts).
  */
 export class Out {
   readonly element = document.createElement("aside");
@@ -25,7 +25,8 @@ export class Out {
   private state: State = "away";
   /** What he has to say. A press on him brings it back. */
   private says: "hello" | "end" = "hello";
-  private isWanted = true;
+  /** One press, and he does not come back by himself, nowhere. */
+  isWanted = true;
   private hasSaidTheEnd = false;
   private quiet = 0;
 
@@ -55,7 +56,6 @@ export class Out {
   meet(who: Hero) {
     this.who = who;
     this.draw(this.pose);
-    if (this.state === "peeks") this.look();
   }
 
   /** Somebody has let him out. */
@@ -72,29 +72,12 @@ export class Out {
     this.go("away");
   }
 
+  /** The page is over, and he says once what it needs now. */
   private reach(isTheEnd: boolean) {
-    if (this.state === "peeks" && !isTheEnd) return this.go("away");
-    if (!isTheEnd || !this.isWanted || this.hasSaidTheEnd) return;
-    if (this.state === "stands") return this.say("end", "needed");
-    this.draw("needed");
-    this.go("peeks");
-    this.look();
-  }
-
-  /** Some are tall and some are low, and of each of them the upper half looks over the edge. */
-  private look() {
-    const drawing = this.figure.querySelector("svg")!;
-    const { y, height } = drawing.viewBox.baseVal;
-    const all = drawing.getBBox();
-    const seen = all.y - y + all.height * 0.55;
-    this.element.style.setProperty("--down", `${(100 * (1 - seen / height)).toFixed(1)}%`);
+    if (isTheEnd && this.state === "stands" && !this.hasSaidTheEnd) this.say("end", "needed");
   }
 
   private press() {
-    if (this.state === "peeks") {
-      this.go("stands");
-      return this.say("end", "needed");
-    }
     if (this.balloon.hidden) this.say(this.says, this.says === "end" ? "needed" : "rests");
     else this.hush();
   }

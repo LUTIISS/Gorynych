@@ -15,6 +15,9 @@ const NIGHT = "M14.6 3.2a9 9 0 1 0 6.2 11.6 7.4 7.4 0 0 1-6.2-11.6z";
 const sign = (way: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${way}"/></svg>`;
 const heading = (id: string, title: string, escape: Escape) => `<h2 id="${id}-title">${escape(title).replace("\n", "<br> ")}</h2>`;
 
+/** Where the companion is met (walk.ts). */
+export const ledge = (name: string) => `<div class="ledge" data-ledge="${name}"></div>`;
+
 /** The window with what belongs to a window of the Mac. The picture is there before it, and stays where there are no scripts. */
 const pane = (inside = "", wears = "") => `<div class="pane"${wears && ` data-wears="${wears}"`}>${inside}</div>`;
 
@@ -83,6 +86,7 @@ ${pane()}
   .join("\n")}
 </ol>
 <a class="quiet-link all" href="${product.repository}/releases">${escape(words.all)}</a>
+${ledge("news")}
 </section>`;
 
 const PLAY = `<svg viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0v12l10-6z"/></svg>`;
@@ -93,6 +97,7 @@ const teaOf = ({ tea: words }: Words, up: string, escape: Escape) => {
   const tunes = sounds.map((name) => `<button type="button" data-sound="${up}sounds/${name}.wav">${PLAY}${escape(words.tunes[name])}</button>`);
   return `<section class="room-part tea" aria-labelledby="tea-title">
 <h3 id="tea-title">${escape(words.title)}</h3>
+${ledge("tea")}
 <ul>
 ${line(words.sounds, `<div class="tunes" role="group" aria-label="${escape(words.listen)}" hidden>${tunes.join("")}</div>`)}
 ${words.items.map((item) => line(item)).join("\n")}
@@ -110,6 +115,7 @@ ${items.map(([what, more]) => `<li><b>${escape(what!)}.</b> ${escape(more!)}</li
   return `<section class="room-part" id="oven" aria-labelledby="oven-title">
 <div class="intro">
 <div class="sleeper" aria-hidden="true">${sleeper}</div>
+${ledge("oven")}
 <div>
 ${heading("oven", words.title, escape)}
 <p class="lead">${escape(words.words)}</p>
@@ -122,6 +128,11 @@ ${list(words.soon, words.soonItems)}
 </section>`;
 };
 
-/** `sleeper` is somebody of the app, asleep on a stove, and `up` leads to where the files for both languages are. */
-export const rooms = (text: Words, sleeper: string, up: string, escape: Escape) =>
-  [looksOf(text, escape), deedsOf(text, up, escape), newsOf(text, escape), teaOf(text, up, escape), ovenOf(text, sleeper, escape)].join("\n");
+/**
+ * The two rooms with colour and wood stand in the middle of the film, where eyes are tired of windows, and the others after it. `sleeper` is
+ * somebody of the app, asleep on a stove, and `up` leads to where the files for both languages are.
+ */
+export const rooms = (text: Words, sleeper: string, up: string, escape: Escape): [between: string, after: string] => [
+  [looksOf(text, escape), ledge("deeds"), deedsOf(text, up, escape)].join("\n"),
+  [newsOf(text, escape), teaOf(text, up, escape), ovenOf(text, sleeper, escape)].join("\n"),
+];

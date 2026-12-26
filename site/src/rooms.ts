@@ -2,6 +2,7 @@ import { Desk, type Figures } from "./desk.ts";
 import { find } from "./dress.ts";
 import { companions, FIRST, type Hero, heroes, type Look, type Mood, type News } from "./looks.ts";
 import { Out, type OutWords } from "./out.ts";
+import { Walk } from "./walk.ts";
 import { seal } from "./screen.ts";
 
 /** What the build has put together for this side of the page: the rooms, their styles, and who lives in them. */
@@ -318,9 +319,11 @@ export function furnish() {
     isFurnished = true;
     const fresh = find(document, ".fresh");
     // For whoever wants no motion he stays in his window.
+    const walk = new Walk(pack.figures, who);
     const goes = (isGone: boolean) => {
       isOut = isGone;
       desk()?.leave(isOut);
+      walk.leave(isOut || !out!.isWanted);
     };
     const out = isStill() ? undefined : new Out(pack.figures, pack.out, who, find(document, ".apart"), goes);
     const letOut = find<HTMLButtonElement>(document, ".let-out");
@@ -335,6 +338,7 @@ export function furnish() {
       life.meet(who);
       desk()?.meet(who);
       out?.meet(who);
+      walk.meet(who);
     };
     const life = new Life(pack, meet);
     new Wardrobe(out ? [fresh, out.element] : [fresh], (look) => meet(companions[look]));

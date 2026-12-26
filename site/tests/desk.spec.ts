@@ -105,35 +105,18 @@ test("whoever turns a tablet while he is out finds only one of him", async ({ pa
   await expect(him(page)).toBeVisible();
 });
 
-test("at the end of the page he looks over its edge, and a press tells what he wants", async ({ page }) => {
+test("at the end of the page he says once what it needs now, to whoever has let him out", async ({ page }) => {
   await come(page);
+  await letOut(page).click();
+  await him(page).getByRole("button", { name: out.goOn }).click();
   await page.locator(".apart").scrollIntoViewIfNeeded();
-  await expect(him(page)).toHaveAttribute("data-state", "peeks");
-  await expect(him(page).getByRole("status"), "he says nothing before somebody asks").toBeHidden();
-  await himself(page).click();
   await expect(him(page).getByRole("status")).toContainText(out.end[2]!);
   await expect(him(page).getByRole("link", { name: download })).toHaveAttribute("href", /releases/);
-});
-
-test("whoever it is, tall or low, the upper half of him looks over the edge", async ({ page }) => {
-  await come(page);
+  await him(page).getByRole("button", { name: out.later }).click();
+  await page.locator("#asked").scrollIntoViewIfNeeded();
   await page.locator(".apart").scrollIntoViewIfNeeded();
-  await expect(him(page)).toHaveAttribute("data-state", "peeks");
-  // The button is far above. A person would scroll there and back for each of them.
-  const all = await himself(page).evaluate((one, count) => {
-    const body = one.closest(".body")!;
-    return Array.from({ length: count }, () => {
-      document.querySelector<HTMLButtonElement>("[data-next]")!.click();
-      body.getBoundingClientRect();
-      for (const move of body.getAnimations()) move.finish();
-      const drawing = one.querySelector("svg")!;
-      const { y, height } = drawing.getBBox();
-      const { d, f } = drawing.getScreenCTM()!;
-      return { who: document.querySelector("[data-says=who]")!.textContent!, seen: (innerHeight - (y * d + f)) / (height * d) };
-    });
-  }, heroes.length);
-  expect(new Set(all.map(({ who }) => who)).size).toBe(heroes.length);
-  for (const { who, seen } of all) expect(seen, who).toBeCloseTo(0.55, 1);
+  await page.waitForTimeout(400);
+  await expect(him(page).getByRole("status")).toBeHidden();
 });
 
 test("for those who want no motion he stays in his window, and nobody looks over any edge", async ({ page }) => {

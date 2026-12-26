@@ -353,7 +353,7 @@ body > .ground {
 .live .film {
   display: grid;
   grid-template-columns: 100%;
-  grid-template-rows: repeat(7, auto);
+  grid-template-rows: repeat(8, auto);
   position: relative;
 }
 
@@ -515,18 +515,45 @@ body > .ground {
   --hold: 1.1;
 }
 
-/* The last one on the stage. Its words hold on for as long as the stage does, and then both go up like a picture that is over */
 .live #limits {
   --hold: 0.55;
+}
+
+/* What comes after these are rooms. Their words hold on until the first room is at the lower edge, and go up together with it */
+.live[data-words] .closes {
   --gone: 0px;
 
   min-height: calc((var(--hold) + 1) * 100vh - var(--here));
   min-height: calc(var(--hold) * 100svh + 100lvh - var(--here));
 }
 
-.live #limits .words {
+.live .closes .words {
   min-height: calc(100vh - var(--here));
   min-height: calc(100lvh - var(--here));
+}
+
+/* Its words come to rest when the last room has gone */
+.live .opens {
+  padding-top: var(--here);
+}
+
+/* The rooms in the middle go over the stage like one page over another, and behind them it waits. Their upper edge is soft */
+.live .between {
+  position: relative;
+  z-index: 4;
+  grid-row: var(--place);
+  grid-column: 1;
+  min-width: 0;
+  background: var(--matt);
+}
+
+.live .between::before {
+  position: absolute;
+  inset: auto 0 100%;
+  height: min(9rem, 18svh);
+  background: linear-gradient(to top, var(--ground), transparent);
+  content: "";
+  pointer-events: none;
 }
 
 .live .stage {

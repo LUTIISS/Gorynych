@@ -1,7 +1,7 @@
 import { camp } from "./camp.ts";
 import { culprit } from "./culprit.ts";
 import { product } from "./product.ts";
-import { rooms } from "./rooms-page.ts";
+import { ledge, rooms } from "./rooms-page.ts";
 import { type Language, languages, type SceneName, sceneNames, texts, type Words } from "./text.ts";
 
 /** What the build has made ready: the mark, the styles, the first script and the first screen of the window. */
@@ -39,12 +39,16 @@ const still = (name: SceneName, picture: string, isFirst: boolean) => `<picture 
 ${isFirst ? "" : 'loading="lazy"'}>
 </picture>`;
 
+/** With this scene the film goes on after the rooms in its middle, which have a row of their own. */
+const SECOND = 4;
+
 /** `mark` is the sign on its sheet, which stands in the last scene. */
 const scene = (text: Words, mark: string) => (name: SceneName, place: number) => {
   const { title, words, picture } = text.scenes[name];
   const [isFirst, isLast] = [place === 0, place === sceneNames.length - 1];
   const tag = isFirst ? "h1" : "h2";
-  return `<section class="scene" id="${name}" style="--place:${place + 1}" aria-labelledby="${name}-title">
+  const kind = place === SECOND ? " opens" : [SECOND, sceneNames.length - 1].includes(place + 1) ? " closes" : "";
+  return `<section class="scene${kind}" id="${name}" style="--place:${place + (place < SECOND ? 1 : 2)}" aria-labelledby="${name}-title">
 ${isLast ? `${camp()}<div class="nest">${mark}</div>` : ""}
 <div class="words">
 <${tag} id="${name}-title">${escape(title).replace("\n", "<br> ")}</${tag}>
@@ -52,7 +56,7 @@ ${isLast ? `${camp()}<div class="nest">${mark}</div>` : ""}
 <p class="told unseen">${escape(picture)}</p>
 ${isFirst || isLast ? ways(text, isFirst) : ""}
 </div>
-${isLast ? "" : still(name, picture, isFirst)}
+${isLast ? ledge(name) : still(name, picture, isFirst)}
 </section>`;
 };
 
@@ -130,6 +134,7 @@ export function page(language: Language, ready: Ready): string {
   const up = folderOf(language) ? "../" : "";
   const scenes = sceneNames.map(scene(text, ready.mark));
   const [first, last] = [scenes.shift(), scenes.pop()];
+  const [between, after] = rooms(text, ready.sleeper, up, escape);
   const address = `${product.address}/${folderOf(language)}`;
   return `<!doctype html>
 <html lang="${language}">
@@ -169,10 +174,14 @@ ${others(language, up)}
 </header>
 ${first}
 ${stage(text, ready)}
-${scenes.join("\n")}
-</div>
+${scenes.slice(0, SECOND - 1).join("\n")}
 <link rel="stylesheet" href="${up}rooms.css">
-${rooms(text, ready.sleeper, up, escape)}
+<div class="between" style="--place:${SECOND + 1}">
+${between}
+</div>
+${scenes.slice(SECOND - 1).join("\n")}
+</div>
+${after}
 ${asked(text.asked)}
 ${last}
 </main>
@@ -204,6 +213,7 @@ ${some
 </div>`;
   return `<section class="room-part" id="asked" aria-labelledby="ask">
 <h2 id="ask">${escape(title)}</h2>
+${ledge("asked")}
 <div class="asked">
 ${column(questions.slice(0, half))}
 ${column(questions.slice(half))}

@@ -15,11 +15,6 @@
   transition: transform 0.55s cubic-bezier(0.2, 1.25, 0.35, 1);
 }
 
-/* Only the upper half of whoever it is, and the letter */
-.out[data-state="peeks"] .body {
-  transform: translateY(var(--down, 50%));
-}
-
 .out[data-state="stands"] .body {
   transform: none;
 }

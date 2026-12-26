@@ -72,14 +72,48 @@ for (const language of languages) {
 
 test("the last words are the last thing on the page: everything else comes before them, and one line after them", async ({ page }) => {
   await open(page);
-  const told = await page.evaluate(() => [...document.querySelectorAll("main > :is(.film, section), body > footer")].map((one) => one.id || [...one.classList].at(-1)));
-  expect(told).toEqual(["film", "looks", "deeds", "news", "tea", "oven", "asked", "yours", "foot"]);
+  const told = await page.evaluate(() => [...document.querySelectorAll("main section, body > footer")].map((one) => one.id || [...one.classList].at(-1)));
+  // The two rooms with colour and wood stand in the middle of the film.
+  expect(told).toEqual(["answers", "check", "asks", "phone", "looks", "deeds", "terminal", "above", "limits", "news", "tea", "oven", "asked", "yours", "foot"]);
   // The scene and its line are one screen, and with that the page is over.
   await goTo(page, moments.yours, 300);
   const [scene, line] = await Promise.all(["#yours", ".foot"].map(async (one) => (await page.locator(one).boundingBox())!));
   expect(scene!.y).toBeCloseTo(0, 0);
   expect(line!.y).toBeCloseTo(scene!.y + scene!.height, 0);
   expect(line!.y + line!.height).toBeCloseTo(await page.evaluate(() => innerHeight), 0);
+});
+
+test("the rooms in the middle go over the window, and it waits behind them for the second part", async ({ page }) => {
+  await open(page);
+  /** Where the window is and where the words are, and whether a room lies over the window in the middle of the browser. */
+  const look = () =>
+    page.evaluate(() => {
+      const [words, frame] = ["#phone h2", ".window"].map((one) => document.querySelector(one)!.getBoundingClientRect());
+      // Nobody can press the stage. Only so the browser tells what is on top there.
+      const stage = document.querySelector<HTMLElement>(".stage")!;
+      stage.style.pointerEvents = "auto";
+      const top = document.elementFromPoint(frame!.left + frame!.width / 2, innerHeight * 0.6)!;
+      stage.style.pointerEvents = "";
+      return { top: frame!.top, words: words!.top, isCovered: top.closest(".between, .window")!.matches(".between") };
+    });
+  const from = await page.evaluate(() => document.querySelector(".between")!.getBoundingClientRect().top + scrollY - innerHeight);
+  const go = async (over: number) => {
+    await page.evaluate((y) => scrollTo(0, y), from + over);
+    await page.waitForTimeout(900);
+    return look();
+  };
+  const before = await go(0);
+  expect(before.isCovered).toBe(false);
+  await expectSeen(page, "Выложено");
+  const height = await page.evaluate(() => innerHeight);
+  const later = await go(height * 0.55);
+  expect(Math.abs(later.top - before.top), "the window stays").toBeLessThan(1);
+  expect(Math.abs(before.words - later.words - height * 0.55), "the words go").toBeLessThan(1.5);
+  expect(later.isCovered).toBe(true);
+  // When the words of the next scene rest, nothing of the rooms is left.
+  await goTo(page, 8);
+  expect(await page.evaluate(() => document.querySelector(".between")!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(1);
+  await expectSeen(page, "Из терминала");
 });
 
 test("when the film is over the words and the window go up together, as one picture", async ({ page }) => {
@@ -311,8 +345,13 @@ test("a prepared question is answered by all three, and the necks of those who w
   /** Without the eyes, which may blink at any moment. */
   const necks = () =>
     page.locator(".necks path").evaluateAll((paths) => paths.map((path) => path.getAttribute("d")!.replace(/ZM.*/, "Z")).join());
-  await page.waitForTimeout(2500);
-  const still = await necks();
+  // On a busy machine they come to rest later. What they are compared with afterwards has to be the rest itself.
+  let still = "";
+  await expect.poll(async () => {
+    const before = still;
+    still = await necks();
+    return still === before;
+  }, { intervals: [600] }).toBe(true);
   await question.press("Enter");
   await expect.poll(necks, { message: "the necks move" }).not.toBe(still);
   await expect(question).toHaveCount(0);

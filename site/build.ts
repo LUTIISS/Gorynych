@@ -171,7 +171,7 @@ await writeFile(join(out, "robots.txt"), robots());
 await writeFile(join(out, "CNAME"), new URL(product.address).hostname);
 await writeFile(join(out, "site.js"), await script("src/main.ts"));
 // Nobody needs it for the first screen, so it is a file of its own.
-await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")) + (await source("src/asked.css")) + (await source("src/last.css")) + (await source("src/out.css")))}${balloon}`);
+await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")) + (await source("src/asked.css")) + (await source("src/last.css")) + (await source("src/out.css")) + (await source("src/walk.css")))}${balloon}`);
 await writeFile(join(out, "grain.png"), grain());
 await writeFile(join(out, "mottle.png"), mottle());
 await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));

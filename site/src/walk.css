@@ -1,0 +1,176 @@
+/* The companion on his way through the page (walk.ts). A ledge is a line without height, and under it is something that is really there */
+
+.ledge {
+  /* So far from the right edge, and which way he looks: to the left, into the page */
+  --at: 3%;
+  --way: -1;
+
+  position: relative;
+  height: 0;
+}
+
+/* The rim of the table. Between it and the window above there is room for him */
+.ledge[data-ledge="deeds"] {
+  --at: 9%;
+
+  margin-top: 5rem;
+}
+
+.walker {
+  position: absolute;
+  z-index: 1;
+  right: var(--at);
+  bottom: 0;
+  width: 62px;
+  height: 92px;
+  padding: 0;
+  background: none;
+  border: 0;
+  scale: 0.82;
+  /* On a narrow phone the wide ones stand further in (walk.ts) */
+  translate: calc(var(--aside, 0px) + var(--inside, 0px)) 0;
+  transform-origin: 50% 100%;
+  cursor: pointer;
+}
+
+.walker.comes {
+  animation: comes 1s linear;
+}
+
+.walker svg {
+  position: absolute;
+  bottom: 0;
+  left: -30.4px;
+  width: 132.2px;
+  height: 92px;
+  overflow: visible;
+  transform: scaleX(var(--way));
+  transform-origin: 61.4px 100%;
+  pointer-events: none;
+  transition: rotate 0.5s;
+}
+
+.walker.comes svg {
+  animation: steps 0.25s ease-in-out 4;
+}
+
+/* A jump for joy */
+.walker.plays svg {
+  animation: steps 0.3s ease-in-out 2;
+}
+
+.walker.after svg {
+  rotate: calc(var(--way) * 9deg);
+}
+
+.walker.goes {
+  opacity: 0;
+  translate: calc(var(--way) * 34px) 0;
+  transition:
+    opacity 0.24s,
+    translate 0.24s ease-in;
+}
+
+@keyframes comes {
+  from {
+    translate: calc(var(--way) * -76px) 0;
+  }
+}
+
+@keyframes steps {
+  50% {
+    translate: 0 -4px;
+    rotate: 3deg;
+  }
+}
+
+/* Asleep beside the stove, and on the window with the news, where there is room for that */
+.ledge:is([data-ledge="oven"], [data-ledge="news"]) {
+  display: none;
+}
+
+/* By the fire, just behind the stick with the sweet. Only the film has the ground for it */
+.ledge[data-ledge="yours"] {
+  --way: 1;
+
+  display: none;
+  position: absolute;
+  bottom: 10px;
+  left: calc(var(--fire-x) - var(--part) * 15);
+}
+
+.live .ledge[data-ledge="yours"] {
+  display: block;
+}
+
+.ledge[data-ledge="yours"] .walker {
+  right: 0;
+  /* Left of the fire there is little room on a phone, and some of them are wide */
+  scale: 0.7;
+}
+
+/* Whoever is made of snow stands further away, and looks at the fire now and then, leaning back */
+.walker.shy {
+  --aside: calc(var(--part) * -2.5);
+}
+
+.walker.shy:not(.comes, .plays) svg {
+  animation: glances 9s infinite;
+}
+
+@keyframes glances {
+  0%,
+  46% {
+    transform: scaleX(1);
+    rotate: -7deg;
+  }
+
+  50%,
+  96% {
+    transform: scaleX(-1);
+    rotate: 0deg;
+  }
+}
+
+@media (min-width: 700px) {
+  .walker.shy {
+    --aside: calc(var(--part) * -17);
+  }
+
+  .ledge[data-ledge="deeds"] {
+    margin-top: 7rem;
+  }
+
+  .walker,
+  .ledge[data-ledge="yours"] .walker {
+    scale: 1;
+  }
+}
+
+@media (min-width: 1000px) {
+  .ledge[data-ledge="deeds"] {
+    margin-top: clamp(7rem, 11vw, 11rem);
+  }
+
+  .ledge[data-ledge="oven"] {
+    --at: auto;
+
+    display: block;
+    top: -1.5rem;
+  }
+
+  .ledge[data-ledge="oven"] .walker {
+    left: 11.5rem;
+  }
+
+  /* As long as his desktop is in the window he is there. When another one takes its place, he climbs onto it */
+  #news:not(:has([data-news="desk"].shown)) .ledge[data-ledge="news"] {
+    --at: calc(var(--side) + 6%);
+
+    display: block;
+    position: absolute;
+    top: calc(var(--above) + 0.375rem);
+    right: 0;
+    left: 0;
+  }
+}

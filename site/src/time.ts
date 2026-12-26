@@ -27,7 +27,7 @@ export function track(time: number, ...keys: [moment: number, value: number][]):
 interface Rest {
   from: number;
   to: number;
-  /** It does not follow the scene before it on the same stage: there are rooms in between. */
+  /** There are rooms between it and the scene before it. */
   isApart: boolean;
 }
 
@@ -39,11 +39,11 @@ export class Clock {
     this.rests = scenes.map((scene, place) => {
       const words = scene.querySelector<HTMLElement>(".words")!;
       const top = scene.offsetTop;
-      const isApart = place > 0 && scene.parentElement !== scenes[place - 1]!.parentElement;
+      const isApart = place > 0 && !scene.previousElementSibling?.matches(".scene, .stage");
       if (place === scenes.length - 1) return { from: top, to: top, isApart };
       const { position, top: stop } = getComputedStyle(words);
       const rest = Number.parseFloat(stop);
-      const from = place === 0 ? 0 : top - rest;
+      const from = place === 0 ? 0 : top + Number.parseFloat(getComputedStyle(scene).paddingTop) - rest;
       if (position !== "sticky") return { from, to: from + 1, isApart };
       const room = Number.parseFloat(getComputedStyle(scene).paddingBottom);
       return { from, to: Math.max(from + 1, top + scene.offsetHeight - room - words.offsetHeight - rest), isApart };

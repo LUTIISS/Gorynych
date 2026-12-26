@@ -71,8 +71,8 @@ function start() {
     const next = dragon.next(now) - now;
     if (next < 1e5) later = window.setTimeout(wake, next);
   };
-  /** The stage, and the last scene behind the rooms. Nothing is painted while neither of them can be seen. */
-  const seen = new Set<Element>([stage]);
+  /** The scenes that can be seen. While there are only rooms nothing is painted, also when the stage waits behind them. */
+  const seen = new Set<Element>([scenes[0]!]);
   const wake = () => {
     if (isAsked || seen.size === 0) return;
     isAsked = true;
@@ -87,7 +87,7 @@ function start() {
     },
     { rootMargin: "20% 0px" },
   );
-  for (const one of [stage, end]) watcher.observe(one);
+  for (const scene of scenes) watcher.observe(scene);
   /** Safari lets the page be pulled over its end. Whoever sleeps there is pushed. */
   const push = () => (dragon.pushed = Math.max(0, scrollY + innerHeight - high));
   /** Where the scenes are on the page. The last one goes down when somebody opens an answer above it. */
@@ -121,7 +121,7 @@ function start() {
     if (!document.hidden) {
       if (isAtRest(now) && now - played > peace) {
         dragon.duel(bar, now);
-        [played, peace] = [now, Math.max(12_000, peace * 1.7)];
+        [played, peace, isOwnIdea] = [now, Math.max(12_000, peace * 1.7), true];
         // A finger does not feel beforehand that a head is hot, so every other time the head shows it.
       } else if (!hasPointer && isAtRest(now) && !dragon.jokes.isOn && Math.random() < 0.5) dragon.simmer(bar, now);
       else dragon.blink(bar, now);
@@ -130,7 +130,16 @@ function start() {
     setTimeout(stir, 3000 + Math.random() * 5000);
   };
   setTimeout(stir, 7000);
-  addEventListener("keydown", () => (isByKeys = true));
+  /** What they have begun by themselves is over as soon as somebody scrolls or takes the keyboard. What one has set off goes on. */
+  let isOwnIdea = false;
+  const calm = () => {
+    if (isOwnIdea) dragon.jokes.hush();
+    isOwnIdea = false;
+  };
+  addEventListener("keydown", () => {
+    isByKeys = true;
+    calm();
+  });
   for (const type of ["wheel", "pointerdown"] as const) addEventListener(type, () => (isByKeys = false), { passive: true });
   // They look after the pointer. After a finger as well, and then along with the page that it moves.
   let isFinger = false;
@@ -146,6 +155,7 @@ function start() {
   let last = scrollY;
   const goAlong = () => {
     if (isFinger && scrollY !== last) dragon.gaze.along(Math.sign(scrollY - last), performance.now());
+    if (scrollY !== last) calm();
     last = scrollY;
     busy = performance.now();
     push();
@@ -155,9 +165,9 @@ function start() {
   addEventListener("pointerup", (event) => {
     if ((event.target as Element).closest?.("a, button")) return;
     follow(event);
-    dragon.touch(performance.now());
-    // Whoever has set them off has seen it, and they do not begin by themselves soon after.
-    if (dragon.jokes.isOn) [played, peace] = [busy, Math.max(12_000, peace)];
+    // Whoever has set two of them off has seen it, and they do not begin by themselves soon after.
+    if (!dragon.touch(performance.now())) return;
+    [played, peace, isOwnIdea] = [busy, Math.max(12_000, peace), false];
   });
 
   // They look up when somebody is about to take them along, and salute when it happens.
