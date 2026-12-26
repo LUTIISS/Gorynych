@@ -150,6 +150,14 @@ const places = (): Place[] => [
   // Once more, and this time in large letters. What the Mac has is there already.
   ...[...togetherPlaces(), ...waitingPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...profilePlaces(), ...macPlaces(), ...entrancePlaces(), ...libraryPlaces(), ...draftPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
   {
+    name: "a checked answer of last week, in large letters",
+    path: "/chat/crew",
+    before(core) {
+      const earlier = (at: string) => new Date(Date.parse(at) - 7 * 86_400_000).toISOString();
+      core.events.forEach((event, place) => event.chatId === "crew" && (core.events[place] = { ...event, at: earlier(event.at) }));
+    },
+  },
+  {
     name: "servers that were left, on a disk that is full",
     path: "/chat/safari",
     before: (core) => {
