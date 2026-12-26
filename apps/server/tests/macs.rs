@@ -758,6 +758,24 @@ async fn one_that_was_away_when_it_was_disconnected_hears_of_it_when_it_is_back(
     assert!(devices.iter().all(|device| !device.mac), "{devices:?}");
 }
 
+/// It takes the line and says nothing, like a Mac that is just falling asleep. The app here may be closed while it still waits for a word.
+#[test(flavor = "multi_thread")]
+async fn a_goodbye_is_written_down_before_anybody_has_heard_it() {
+    let (here, mut there) = (Mac::new().await, Mac::new().await);
+    let mut ear = here.hears().await;
+    let id = here.takes_in(&there).await;
+    ear.mac("here").await;
+    there.closes();
+    let _silent = there.their_port().await;
+    let path = format!("/api/macs/{id}");
+    tokio::select! {
+        said = here.send(Method::DELETE, &path, Value::Null) => panic!("nobody can have heard it: {}", said.json()),
+        () = tokio::time::sleep(Duration::from_millis(800)) => {}
+    }
+    let kept = here.core().own("macs that do not know yet").unwrap();
+    assert!(kept.is_some_and(|kept| kept != b"[]"), "the other one would take this Mac for connected for ever");
+}
+
 /// The Gorynych of another account of this Mac: macOS says that its lines are none of ours (`whose.rs`).
 #[test(flavor = "multi_thread")]
 async fn one_that_was_disconnected_while_it_was_away_and_connected_once_more_stays() {

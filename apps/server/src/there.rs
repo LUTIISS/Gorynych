@@ -62,6 +62,8 @@ const LOOKS: Duration = Duration::from_secs(3);
 const PAUSES: [u64; 6] = [1, 2, 5, 15, 30, 60];
 /// The longest of them for another account of this Mac.
 const NEXT_DOOR: Duration = Duration::from_secs(5);
+/// Nobody waits for a goodbye, and it is said for thirty days: a Mac that is gone for good must not be called every minute for so long.
+const OF_A_GOODBYE: [u64; 10] = [1, 2, 5, 15, 30, 60, 5 * 60, 15 * 60, 30 * 60, 60 * 60];
 const LOOKS_AT_THE_CLOCK: Duration = Duration::from_secs(5);
 /// One that does not know this Mac any more is asked only now and then: the person has to do something first.
 const STRANGE: Duration = Duration::from_secs(600);
@@ -801,6 +803,9 @@ impl Server {
 
     /// Everything of it goes at once. It is told, now or when it is back, and takes this Mac off its list.
     async fn forget_other(self: &Arc<Self>, other: &Arc<Other>) -> Result<()> {
+        // Before anything of it goes: this app may be closed before the other one has heard it.
+        let left = Left { known: locked(&other.known).clone(), since: Timestamp::now() };
+        self.keep_left(|all| all.push(left.clone()))?;
         if let Some(work) = locked(&other.work).take() {
             work.abort();
         }
@@ -812,11 +817,8 @@ impl Server {
         }
         let _ = self.others.heard.send(Arc::new(Heard::MacGone { id: other.id() }));
         self.core.end_begun_elsewhere(|chat| other.mark.off(chat).is_ok())?;
-        if !matches!(timeout(Duration::from_secs(4), other.leave(self)).await, Ok(true)) {
-            let left = Left { known: locked(&other.known).clone(), since: Timestamp::now() };
-            self.keep_left(|all| all.push(left.clone()))?;
-            tokio::spawn(say_goodbye(Arc::downgrade(self), left));
-        }
+        // Mostly it hears it at once, and then it is over on both sides when the person has an answer.
+        let _ = timeout(Duration::from_secs(4), tokio::spawn(say_goodbye(Arc::downgrade(self), left))).await;
         Ok(())
     }
 }
@@ -836,7 +838,7 @@ async fn say_goodbye(server: Weak<Server>, left: Left) {
             return;
         }
         drop(at_work);
-        tokio::time::sleep(Duration::from_secs(PAUSES[tries.min(PAUSES.len() - 1)])).await;
+        tokio::time::sleep(Duration::from_secs(OF_A_GOODBYE[tries.min(OF_A_GOODBYE.len() - 1)])).await;
     }
 }
 
