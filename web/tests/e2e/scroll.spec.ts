@@ -136,6 +136,25 @@ test("the beginning of the chat can be reached, every message once", async ({ pa
   await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
 });
 
+test("older messages come also when the browser tells of their place late, and of two looks in one word", async ({ page, long }) => {
+  // As on a Mac with much to do: that it is far and that it is near arrive together.
+  await page.addInitScript(() => {
+    const Own = window.IntersectionObserver;
+    window.IntersectionObserver = function (tell: IntersectionObserverCallback, how?: IntersectionObserverInit) {
+      const looks: IntersectionObserverEntry[] = [];
+      const own = new Own((more) => {
+        if (looks.push(...more) === more.length) setTimeout(() => tell(looks.splice(0), own), 100);
+      }, how);
+      return own;
+    } as unknown as typeof IntersectionObserver;
+  });
+  await page.goto(`${long.url}/chat/long`);
+  await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();
+  // Whoever holds down the key is at the top again soon after some have come.
+  await thread(page).evaluate((view) => void setInterval(() => view.scrollTo(0, 0), 50));
+  await expect(page.getByText("Вопрос 1", { exact: true })).toBeAttached({ timeout: 10_000 });
+});
+
 test("a failure to load older messages is said in place and can be tried again", async ({ page, long }) => {
   await page.goto(`${long.url}/chat/long`);
   await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();

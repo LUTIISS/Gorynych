@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { watchSight } from "./in-sight";
 
 /** Drawn without a browser there is no screen. */
 const NOWHERE = () => false;
@@ -38,10 +39,7 @@ export const BESIDE = "(width >= 64rem) and (pointer: fine), (width >= 64rem) an
 export function useInSight(element: Element | null, first = false): boolean {
   const [inSight, setInSight] = useState(first);
   useEffect(() => {
-    if (!element) return;
-    const observer = new IntersectionObserver((entries) => setInSight(entries.at(-1)!.isIntersecting));
-    observer.observe(element);
-    return () => observer.disconnect();
+    if (element) return watchSight(element, setInSight);
   }, [element]);
   return inSight;
 }

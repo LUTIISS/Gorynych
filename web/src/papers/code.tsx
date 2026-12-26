@@ -1,5 +1,6 @@
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { watchSight } from "@/lib/in-sight";
 import type { Piece, Tone } from "./colours";
 import type { OpenPaper } from "./desk";
 import { Foot, useSelectedIn } from "./foot";
@@ -91,13 +92,7 @@ function Lines({ count, children }: { count: number; children(): ReactNode }) {
   const [isNear, setNear] = useState(false);
   useEffect(() => {
     const { current: element } = place;
-    if (!element) return;
-    const watcher = new IntersectionObserver(([entry]) => setNear(entry?.isIntersecting ?? false), {
-      root: element.parentElement!.parentElement,
-      rootMargin: "1200px 0px",
-    });
-    watcher.observe(element);
-    return () => watcher.disconnect();
+    if (element) return watchSight(element, setNear, { root: element.parentElement!.parentElement, rootMargin: "1200px 0px" });
   }, []);
   return (
     <div ref={place} style={{ height: `calc(${count} * var(--type-small-line))` }}>

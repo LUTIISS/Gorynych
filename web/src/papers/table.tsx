@@ -3,6 +3,7 @@ import { readPaperTable } from "@/api/calls";
 import { Problem } from "@/api/request";
 import type { Cell, PaperTable, Sight, Why } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { watchSight } from "@/lib/in-sight";
 import { text } from "@/text";
 import { type Column, columnName, columnsOf, textOf } from "./cells";
 import { type About, Foot } from "./foot";
@@ -168,13 +169,7 @@ const Rows = memo(function Rows({ rows, from, first, columns, chosen }: RowsProp
   const own = rows.slice(from, from + TOGETHER);
   useEffect(() => {
     const { current: element } = place;
-    if (!element) return;
-    const watcher = new IntersectionObserver(([entry]) => setNear(entry?.isIntersecting ?? false), {
-      root: element.closest(".scroller-both"),
-      rootMargin: "1000px 0px",
-    });
-    watcher.observe(element);
-    return () => watcher.disconnect();
+    if (element) return watchSight(element, setNear, { root: element.closest(".scroller-both"), rootMargin: "1000px 0px" });
   }, []);
   return (
     <tbody ref={place}>

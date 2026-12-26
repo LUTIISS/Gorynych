@@ -10,6 +10,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Select } from "@/components/ui/select";
 import { lately } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { watchSight } from "@/lib/in-sight";
 import { marksOf } from "@/lib/words";
 import { data, useData } from "@/state/data";
 import { findSkills, origins } from "@/slash/find";
@@ -139,10 +140,7 @@ function Shelf({ from, skills, letters }: { from: Skill["from"]; skills: Skill[]
 function useSeen(place: React.RefObject<HTMLElement | null>): boolean {
   const [seen, setSeen] = useState(false);
   useEffect(() => {
-    if (!place.current || seen) return;
-    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && setSeen(true));
-    observer.observe(place.current);
-    return () => observer.disconnect();
+    if (place.current && !seen) return watchSight(place.current, setSeen);
   }, [place, seen]);
   return seen;
 }

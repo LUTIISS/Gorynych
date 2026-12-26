@@ -9,6 +9,7 @@ import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { shortPath } from "@/lib/path";
 import { useToday } from "@/lib/hooks";
+import { watchSight } from "@/lib/in-sight";
 import { BranchedOff, CameFrom, useBranches } from "@/messages/branches";
 import { leaveLook, useShown } from "@/messages/looking";
 import { YoursLine } from "@/overview/yours";
@@ -476,12 +477,7 @@ function useEdge(view: RefObject<HTMLDivElement | null>, { again, waits, onNear 
   // A new observer looks once the place on the screen has been settled.
   useEffect(() => {
     if (!edge.current || !waits) return;
-    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && near.current(), {
-      root: view.current,
-      rootMargin: "1200px 0px",
-    });
-    observer.observe(edge.current);
-    return () => observer.disconnect();
+    return watchSight(edge.current, (isNear) => isNear && near.current(), { root: view.current, rootMargin: "1200px 0px" });
   }, [view, waits, again]);
 
   return edge;
