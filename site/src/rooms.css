@@ -39,6 +39,14 @@
   visibility: hidden;
 }
 
+/* For whoever wants no motion it never comes */
+@media (prefers-reduced-motion: no-preference) {
+  .able .let-out[hidden] {
+    display: block;
+    visibility: hidden;
+  }
+}
+
 .room-part h2 {
   font-size: clamp(1.75rem, 1.35rem + 1.68vw, 3.25rem);
 }
@@ -52,11 +60,7 @@
   overflow: clip;
   background: var(--window);
   border-radius: 14px;
-  box-shadow:
-    0 0 0 1px rgb(0 0 0 / calc(0.55 * var(--shade))),
-    0 2px 3px rgb(0 0 0 / calc(0.35 * var(--shade))),
-    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
-    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
+  box-shadow: var(--cast);
 }
 
 .pane::after {

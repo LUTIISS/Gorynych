@@ -9,7 +9,6 @@
   --codex: #2fc6a6;
   --antigravity: #4f9dff;
   --window: #17171a;
-  --sheet: #242428;
   /* Redder than the clay of the first head, and orange inside. Nothing of it is yellow: it often burns beside the blue one */
   --fire: #ff5426;
   --heat: #ffb489;
@@ -24,11 +23,14 @@
   --on-ink: #1b1b1d;
   --over-ink: #fff;
   --shade: 1;
+  /* A window and the sign. The shade falls to the lower right, as if the light came from where the reading begins */
+  --cast:
+    0 0 0 1px rgb(0 0 0 / calc(0.55 * var(--shade))),
+    0 2px 3px rgb(0 0 0 / calc(0.35 * var(--shade))),
+    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
+    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
   --lights: #3b3b40;
 
-  /* The camp at the end: where its fire burns, and a ninth of the width of a neck */
-  --fire-x: 4.25rem;
-  --part: 2.7px;
   --head: "Commissioner Site", "Trebuchet MS", sans-serif;
   --face: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 
@@ -179,13 +181,6 @@ body > .ground {
   height: 2.25rem;
 }
 
-/* On a phone the way to the source is only below the first words */
-@media (max-width: 699px) {
-  .head .source {
-    display: none;
-  }
-}
-
 /* The name and the button in one line, also on the narrowest one */
 @media (max-width: 374px) {
   .name {
@@ -248,6 +243,11 @@ body > .ground {
 .quiet-link:hover {
   color: var(--ink);
   text-decoration-color: currentColor;
+}
+
+.needs {
+  color: var(--quiet);
+  font-size: 0.9375rem;
 }
 
 .ways {
@@ -316,78 +316,7 @@ body > .ground {
   }
 }
 
-/* The camp comes first, so that it lies behind the words. Here it is the picture below them */
-#yours {
-  display: flex;
-  flex-direction: column;
-}
-
-.camp {
-  --rise: calc(var(--part) * 26);
-
-  position: relative;
-  order: 1;
-  height: calc(var(--part) * 52 + 10px);
-  margin: 0 -1.25rem;
-  overflow: clip;
-  pointer-events: none;
-}
-
-.camp svg {
-  position: absolute;
-  bottom: 10px;
-  overflow: visible;
-}
-
-/* The fire warms the ground around it, and little more */
-.glow {
-  position: absolute;
-  bottom: calc(var(--part) * -13);
-  left: calc(var(--fire-x) - var(--part) * 62);
-  width: calc(var(--part) * 124);
-  height: calc(var(--part) * 62);
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--fire) 17%, transparent), transparent);
-}
-
-.hearth {
-  left: calc(var(--fire-x) - var(--part) * 20);
-  width: calc(var(--part) * 40);
-  height: calc(var(--part) * 38);
-}
-
-.hearth g:not(.treat) {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-}
-
-.asleep {
-  left: var(--fire-x);
-  width: calc(var(--part) * 330);
-  height: calc(var(--part) * 60);
-}
-
-.lair {
-  display: none;
-}
-
-/* A spark, cut out of paper as well */
-.camp i {
-  position: absolute;
-  bottom: calc(var(--part) * 20);
-  left: calc(var(--fire-x) + var(--part) * var(--from));
-  width: calc(var(--part) * var(--size));
-  height: calc(var(--part) * var(--size) * 1.5);
-  background: var(--fire);
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-  transform: translate(calc(var(--sway) * var(--rest) * 0.4), calc(var(--rise) * var(--rest) * -1));
-}
-
 @media (min-width: 1000px) {
-  :root {
-    --fire-x: calc(4vw + 5.5rem);
-    --part: 4.2px;
-  }
-
   .scene {
     display: grid;
     grid-template-columns: 25% minmax(0, 1fr);
@@ -399,16 +328,6 @@ body > .ground {
   /* The words have a quarter of the page, and the longer half of the proverb is 7.1 of its own size wide */
   .scene h1 {
     font-size: min(1.35rem + 1.68vw, 3.25vw, 3.75rem);
-  }
-
-  #yours {
-    align-items: stretch;
-    gap: 0;
-    padding-bottom: 0;
-  }
-
-  .camp {
-    margin-inline: -4vw 0;
   }
 
   .still {
@@ -434,7 +353,7 @@ body > .ground {
 .live .film {
   display: grid;
   grid-template-columns: 100%;
-  grid-template-rows: repeat(8, auto);
+  grid-template-rows: repeat(7, auto);
   position: relative;
 }
 
@@ -486,17 +405,8 @@ body > .ground {
 }
 
 /* On a tablet every heading has one line, and the longest one is 18.43 of its own size wide */
-.live[data-words="above"][data-face="wide"] .film :is(h1, h2) {
+.live[data-words="above"][data-face="wide"] .scene :is(h1, h2) {
   font-size: min(calc(var(--words) / 18.6), 3.25rem);
-}
-
-.live[data-words="above"][data-face="wide"] #yours {
-  --here: 13svh;
-}
-
-.live[data-words="beside"] .source,
-.live[data-face="phone"] .source {
-  display: none;
 }
 
 /* Above the words of a phone there is room for one thing beside the name: the download, or the way to the other language */
@@ -506,7 +416,7 @@ body > .ground {
 }
 
 /* A heading breaks where one would pause, unless it has room on one line */
-.live[data-words="above"][data-face="wide"] .film br {
+.live[data-words="above"][data-face="wide"] .scene br {
   display: none;
 }
 
@@ -547,22 +457,23 @@ body > .ground {
   display: none;
 }
 
-.nest svg {
-  display: block;
-  width: 5.5rem;
-  height: 5.5rem;
-  margin-bottom: 1.25rem;
+/* A phone on its side is so low that the button would lie on the next heading */
+.live[data-words="beside"][data-face="phone"] h1 {
+  font-size: min(calc(var(--words) * 0.0995), 8.6svh);
 }
 
-/* In the film the window comes to rest here at the end, folded up into the mark. Beside the words it has a place of its own */
-.live .nest svg,
-.live[data-words="beside"] .nest {
+.live[data-words="beside"][data-face="phone"] #answers .lead {
+  margin-top: 0.5em;
+  font-size: 1rem;
+  line-height: 1.38;
+}
+
+.live[data-words="beside"][data-face="phone"] #answers .ways {
+  margin-top: 0.875rem;
+}
+
+.live[data-words="beside"][data-face="phone"] .needs {
   display: none;
-}
-
-.live[data-words="above"] .nest {
-  height: var(--nest);
-  margin-bottom: 1.75rem;
 }
 
 .live .words {
@@ -570,11 +481,6 @@ body > .ground {
   top: var(--here);
   width: var(--words);
   margin-left: var(--pad);
-}
-
-/* The mark is folded up, and its shade must not fall on the words */
-.live .ended #yours .words {
-  z-index: 3;
 }
 
 .live #answers {
@@ -609,95 +515,18 @@ body > .ground {
   --hold: 1.1;
 }
 
+/* The last one on the stage. Its words hold on for as long as the stage does, and then both go up like a picture that is over */
 .live #limits {
   --hold: 0.55;
+  --gone: 0px;
+
+  min-height: calc((var(--hold) + 1) * 100vh - var(--here));
+  min-height: calc(var(--hold) * 100svh + 100lvh - var(--here));
 }
 
-/* As high as the browser is when its bars have gone away, so that the stage stays where it is until the end */
-.live #yours {
-  position: relative;
-  display: block;
-  min-height: 100vh;
-  min-height: 100lvh;
-  padding: var(--here) 0 calc(var(--part) * 50 + 1rem);
-}
-
-.live .camp {
-  --rise: 96lvh;
-
-  position: absolute;
-  inset: 0;
-  height: auto;
-  margin: 0;
-}
-
-.live .asleep {
-  display: none;
-}
-
-.live .lair {
-  display: block;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  fill: none;
-}
-
-.live .camp i {
-  visibility: hidden;
-}
-
-.near .camp i {
-  visibility: visible;
-  animation: rise var(--time) var(--late) linear infinite;
-}
-
-.near .hearth g:not(.treat) {
-  animation: lick 0.83s ease-in-out infinite alternate;
-}
-
-.near .hearth g:nth-child(2) {
-  animation-duration: 0.61s;
-}
-
-.near .hearth g:nth-child(3) {
-  animation-duration: 1.03s;
-}
-
-@keyframes rise {
-  from {
-    transform: scale(0);
-  }
-
-  4% {
-    transform: translate(0, calc(var(--rise) * -0.04));
-  }
-
-  28% {
-    transform: translate(calc(var(--sway) * 0.55), calc(var(--rise) * -0.28)) rotate(40deg);
-  }
-
-  60% {
-    transform: translate(calc(var(--sway) * 0.35), calc(var(--rise) * -0.6)) rotate(-20deg);
-  }
-
-  to {
-    transform: translate(var(--sway), calc(var(--rise) * -1)) rotate(50deg) scale(0.2);
-  }
-}
-
-@keyframes lick {
-  from {
-    transform: scale(1.04, 0.86) skewX(-4deg);
-  }
-
-  45% {
-    transform: scale(0.95, 1.05) skewX(3deg);
-  }
-
-  to {
-    transform: scale(1.02, 0.93) skewX(-1deg);
-  }
+.live #limits .words {
+  min-height: calc(100vh - var(--here));
+  min-height: calc(100lvh - var(--here));
 }
 
 .live .stage {
@@ -713,6 +542,11 @@ body > .ground {
   height: 100lvh;
   overflow: clip;
   pointer-events: none;
+}
+
+.stage.goes {
+  -webkit-mask: linear-gradient(to top, transparent, #000 var(--soft));
+  mask: linear-gradient(to top, transparent, #000 var(--soft));
 }
 
 /* Words that wait for their scene lie under the window. This keeps them from being seen above it */
@@ -741,8 +575,6 @@ body > .ground {
   fill: none;
 }
 
-/* The window. Its shade falls to the lower right, as if the light came from where the reading begins */
-
 .window {
   position: absolute;
   top: 0;
@@ -751,11 +583,7 @@ body > .ground {
   height: var(--h);
   background: var(--window);
   border-radius: var(--r);
-  box-shadow:
-    0 0 0 1px rgb(0 0 0 / calc(0.55 * var(--shade))),
-    0 2px 3px rgb(0 0 0 / calc(0.35 * var(--shade))),
-    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
-    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
+  box-shadow: var(--cast);
   transform: translate(var(--x), var(--y));
 }
 

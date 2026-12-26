@@ -24,6 +24,8 @@ const RISEN = { head: 21, neck: 2, inCamp: 9 };
 const MIDDLE = [4, -0.6] as const;
 /** From how many pixels on it is felt that the page is pulled over its end. */
 const PUSHED = 6;
+/** How they come to their camp, in milliseconds: the lowest one first. Whoever has come lies down, and then its eye falls shut. */
+const HOME = { later: 230, takes: 950, liesDown: 420 } as const;
 /** One breath of somebody asleep, and how often one of them snores. */
 const [BREATH, SNORE] = [4300, 5600];
 
@@ -64,6 +66,8 @@ interface Wishes {
   /** How far its head is in the window because its program writes, and how full its cheeks are. From 0 to 1. */
   works: number;
   holds: number;
+  /** How far it has lain down in the camp. */
+  lies: number;
 }
 
 /** The three heads. Whatever they do says what their programs do. */
@@ -93,6 +97,8 @@ export class Dragon {
   private readonly awake: Three<number> = [0, 0, 0];
   private isOpen = false;
   private isCamp = false;
+  /** When they have set out for the camp. That happens once, before the eyes of the reader. */
+  private setOut = 0;
   private before = 0;
   /** The moment the heads are at. A joke holds them back while the page goes on. */
   private own = 0;
@@ -129,7 +135,11 @@ export class Dragon {
     const eyes = [...this.shut, ...this.wide].every((until) => until < this.before);
     const moves = this.more.isStill && this.moves.every((all) => Object.values(all).every(({ isStill }) => isStill));
     const isQuiet = this.strings.isStill && !this.jokes.isOn && this.smoke.isGone && this.pushed === 0;
-    return this.isOpen && eyes && moves && isQuiet && !this.isLate;
+    return this.isOpen && eyes && moves && isQuiet && !this.isLate && this.isHome;
+  }
+
+  private get isHome(): boolean {
+    return !this.isCamp || this.before > this.setOut + 2 * HOME.later + HOME.takes + HOME.liesDown;
   }
 
   /** When something will happen by itself. Whoever sleeps breathes so slowly that every third picture is enough. */
@@ -174,7 +184,8 @@ export class Dragon {
     jokes.look(time, now);
     const own = this.catchUp(time, passed);
     const isCamp = own > since.inCamp;
-    if (isCamp !== this.isCamp) {
+    const isElsewhere = isCamp !== this.isCamp;
+    if (isElsewhere) {
       this.places[isCamp ? 1 : 0].append(this.all);
       this.smoke.clear();
     }
@@ -184,7 +195,17 @@ export class Dragon {
     const floor = isCamp ? layout.ground + 60 * part : frame.y + 30;
     // It goes on to the second subscription with the page, or by itself when that is about to run dry.
     const more = this.more.to(jokes.about === "dry" ? 1 : during(own, "measuresMore"), passed);
-    const stands = isCamp ? campAt(layout) : standsAt(own, layout, marks, columns, frame, more);
+    // They set out when the ground on which they lie comes into sight.
+    if (isCamp && this.setOut === 0 && campTop + layout.ground < layout.height + 40 * part) {
+      this.setOut = now;
+      this.awake.forEach((_, bar) => (this.awake[bar] = now + SLEEP.level[bar]! * HOME.later + HOME.takes + HOME.liesDown));
+    }
+    /** So long each of them has been on its way. */
+    const under = three((bar) => (this.setOut === 0 ? -1 : now - this.setOut - SLEEP.level[bar] * HOME.later));
+    const home = three((bar) => 1 - (1 - clamp(under[bar] / HOME.takes)) ** 3);
+    const stands = isCamp ? campAt(layout, home) : standsAt(own, layout, marks, columns, frame, more);
+    // They have turned around where nobody sees it.
+    if (isElsewhere) stands.forEach(({ way }, bar) => moves[bar]!.way.jump(way));
 
     this.isOpen = age > OPENING.comes[2] + OPENING.takes;
     const isAlone = own < 1 && age > OPENING.looksAround[0] && age < OPENING.looksAround[1];
@@ -222,6 +243,7 @@ export class Dragon {
         works: moves[bar].works.to(Number(this.works[bar]), passed) * (1 - during(own, "steps")),
         // It holds its breath until somebody says yes.
         holds: bar === 0 && isAsking(own) ? 0.92 : 0,
+        lies: isCamp ? soft(clamp((under[bar] - HOME.takes * 0.7) / HOME.liesDown)) : 0,
       });
     });
     const shapes = draw({
@@ -276,7 +298,7 @@ export class Dragon {
   }
 
   /** The neck for a picture: what the scene wants from it, what a joke does, and where it looks. */
-  private pose(bar: Bar, passed: number, { stand, mood, look, snores, sunk, ducks, works, holds }: Wishes): Neck {
+  private pose(bar: Bar, passed: number, { stand, mood, look, snores, sunk, ducks, works, holds, lies }: Wishes): Neck {
     const { isCamp, part, before: now } = this;
     const { root, reach, row, bow } = stand;
     const move = this.moves[bar];
@@ -286,7 +308,7 @@ export class Dragon {
     // A long neck gets shorter. One that is too short for that goes aside.
     const shorter = Math.min(back * part, reach - SHORT * part);
     const from = root - way * (back * part - shorter);
-    const tilt = move.tilt.to(isCamp ? SLEEP.tilt[bar] : look.tilt, passed) + (mood.tilt ?? 0);
+    const tilt = move.tilt.to(isCamp ? SLEEP.tilt[bar] * lies : look.tilt, passed) + (mood.tilt ?? 0);
     return {
       root: from,
       at: from + way * (reach - shorter),
@@ -297,7 +319,7 @@ export class Dragon {
       eye: [move.ahead.to(ahead, passed), move.down.to(down, passed)],
       tilt: mix(tilt, -Math.PI / 2, rise),
       far: rise * (isCamp ? RISEN.inCamp : RISEN.neck) * part,
-      sag: isCamp ? SLEEP.sag[bar] : 0,
+      sag: SLEEP.sag[bar] * lies,
       upright: thin(move.upright.to(snores ? -1 : 1, passed)),
       cheeks: mood.cheeks ?? holds,
       mouth: snores ? 0.45 + 0.35 * Math.sin((now / BREATH) * Math.PI * 2) : mood.mouth,
@@ -371,7 +393,7 @@ export class Dragon {
   /** The necks become what they measure: how much of each subscription is gone. */
   private paintTracks(time: number, layout: Layout, necks: Three<Neck>) {
     const { part } = this;
-    const share = during(time, "tracksCome") * (1 - during(time, "tracksGo"));
+    const share = this.isCamp ? 0 : during(time, "tracksCome");
     const edge = edgeOf(layout) + 4.5 * part;
     this.tracks.forEach((path, bar) => {
       const { row, at } = necks[bar as Bar];

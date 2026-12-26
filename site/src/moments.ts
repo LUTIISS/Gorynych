@@ -79,14 +79,6 @@ const spans = {
 
   limitsPass: [12.15, 12.9],
   measuresMore: [12.15, 12.4],
-
-  // 13 .. 14: the window folds up into the sheet of the mark, and the three lie down in their camp
-
-  tracksGo: [13, 13.2],
-  limitsGo: [13.03, 13.24],
-  bezelGoesAtEnd: [13.1, 13.5],
-  folds: [13.12, 13.7],
-  comesUp: [13.5, 13.85],
 } satisfies Record<string, [from: number, to: number]>;
 
 /** How much of it is over, from 0 to 1. */
@@ -118,16 +110,15 @@ export const since = {
   handed: 8.57,
   goesOn: 8.77,
   stepDone: 10.2,
-  /** All of them are down then. From now on they lie in the camp, which comes with the last words. */
-  inCamp: 13.34,
-  folded: 13.85,
+  /** The stage has gone up with its last scene, and the rooms have come. From now on they lie in the camp, which comes with the last words. */
+  inCamp: 13.5,
 };
 
 /** How far each of the three is up out of the window. Whoever is not needed goes down. */
 const ups: [moment: number, up: number][][] = [
-  [[13.02, 1], [13.3, 0]],
-  [[5.03, 1], [5.2, 0], [5.6, 0], [5.86, 1], [9.06, 1], [9.2, 0], [9.62, 0], [9.8, 1], [13.05, 1], [13.32, 0]],
-  [[1.05, 1], [1.35, 0], [5.68, 0], [5.94, 1], [9.02, 1], [9.16, 0], [9.67, 0], [9.86, 1], [13, 1], [13.26, 0]],
+  [[0, 1]],
+  [[5.03, 1], [5.2, 0], [5.6, 0], [5.86, 1], [9.06, 1], [9.2, 0], [9.62, 0], [9.8, 1]],
+  [[1.05, 1], [1.35, 0], [5.68, 0], [5.94, 1], [9.02, 1], [9.16, 0], [9.67, 0], [9.86, 1]],
 ];
 export const up = (time: number, place: number) => track(time, ...ups[place]!);
 

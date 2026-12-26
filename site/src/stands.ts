@@ -62,7 +62,7 @@ export function standsAt(time: number, layout: Layout, marks: Marks, columns: Th
   const isWide = face === "wide";
   const part = sizeAt(time, layout);
   /** The middle between the window and what is above it. The frame of a phone is a bit higher than its screen. */
-  const bezel = during(time, "bezelComes") * (1 - during(time, isWide ? "bezelGoes" : "bezelGoesAtEnd"));
+  const bezel = during(time, "bezelComes") * (isWide ? 1 - during(time, "bezelGoes") : 1);
   const middle = frame.y - strip * 0.5 - (12 * phone.scale + 2) * bezel;
   /** On the first screen a bit higher, but not up to the edge of the browser. */
   const lifted = time < 2 ? clamp(middle - (CROWD / 2) * part - 9, 0, strip * 0.09) : 0;
@@ -128,18 +128,19 @@ export const isAsking = (time: number) => time > since.asks && time < since.allo
  */
 export const SLEEP = { level: [1, 2, 0], lid: [SHUT, -0.4, SHUT], tilt: [0.1, 0.14, 0.05], sag: [7, 13, 2], onItsBack: 2 } as const;
 
-/** The end of the day: they lie on each other at the lower edge, one head behind the other. */
-export const campAt = ({ width, camp: { x, part }, ground }: Layout): Three<Stand> =>
+/** The end of the day: they lie on each other at the lower edge, one head behind the other. `home` is how far each of them has come from there. */
+export const campAt = ({ width, camp: { x, part }, ground }: Layout, home: Three<number> = [1, 1, 1]): Three<Stand> =>
   three((bar) => {
     const level = SLEEP.level[bar];
     const root = width + (30 + level * 9) * part;
     return {
       root,
-      reach: root - x - (21 + level * 21 + SNOUT) * part,
+      // At first its snout is still behind the edge of the browser.
+      reach: mix(20 * part, root - x - (21 + level * 21 + SNOUT) * part, home[bar]),
       row: ground - (7 + level * 9) * part,
       way: -1,
       bow: 0,
-      out: 1,
+      out: Number(home[bar] > 0),
       free: 0,
     };
   });

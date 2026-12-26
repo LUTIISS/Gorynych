@@ -70,7 +70,7 @@ test("nothing jumps when the windows come late, while somebody is already there"
     await late;
     await route.fallback();
   });
-  for (const [width, height] of [[1440, 810], [834, 1112], [390, 664]] as const) {
+  for (const [width, height] of [[1440, 810], [834, 1112], [390, 664], [734, 343]] as const) {
     late = new Promise((resolve) => (come = resolve));
     // A page that is open would begin anew at the other size, just when it is to be left.
     await page.goto("about:blank");
@@ -95,11 +95,15 @@ test("nothing jumps when the windows come late, while somebody is already there"
       }).observe({ type: "layout-shift" });
     });
     await expect(page.locator(".wardrobe")).toBeHidden();
+    /** Whoever has landed further down, by a link into an answer, would lose the place where they read. */
+    const high = () => page.evaluate(() => document.documentElement.scrollHeight);
+    const before = await high();
     come();
     await expect(page.locator(".wardrobe")).toBeVisible();
     await expect(page.locator(".room")).toHaveCount(1 + news.length);
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => (window as unknown as { told: string[] }).told), `${width}x${height}`).toEqual([]);
+    expect(await high(), `${width}x${height}, all of the page`).toBe(before);
   }
 });
 

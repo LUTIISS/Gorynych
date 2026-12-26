@@ -27,6 +27,8 @@ export function track(time: number, ...keys: [moment: number, value: number][]):
 interface Rest {
   from: number;
   to: number;
+  /** It does not follow the scene before it on the same stage: there are rooms in between. */
+  isApart: boolean;
 }
 
 export class Clock {
@@ -37,26 +39,34 @@ export class Clock {
     this.rests = scenes.map((scene, place) => {
       const words = scene.querySelector<HTMLElement>(".words")!;
       const top = scene.offsetTop;
-      if (place === scenes.length - 1) return { from: top, to: top };
+      const isApart = place > 0 && scene.parentElement !== scenes[place - 1]!.parentElement;
+      if (place === scenes.length - 1) return { from: top, to: top, isApart };
       const { position, top: stop } = getComputedStyle(words);
       const rest = Number.parseFloat(stop);
       const from = place === 0 ? 0 : top - rest;
-      if (position !== "sticky") return { from, to: from + 1 };
+      if (position !== "sticky") return { from, to: from + 1, isApart };
       const room = Number.parseFloat(getComputedStyle(scene).paddingBottom);
-      return { from, to: Math.max(from + 1, top + scene.offsetHeight - room - words.offsetHeight - rest) };
+      return { from, to: Math.max(from + 1, top + scene.offsetHeight - room - words.offsetHeight - rest), isApart };
     });
   }
 
   at(scroll: number): number {
     const { rests } = this;
-    for (const [place, { from, to }] of rests.entries()) {
+    for (const [place, { from, to, isApart }] of rests.entries()) {
       if (scroll < from) {
         const before = rests[place - 1]?.to ?? 0;
-        return 2 * place - 1 + clamp((scroll - before) / (from - before));
+        const share = clamp((scroll - before) / (from - before));
+        // Somewhere among the rooms, where nobody sees it, it is the next scene at once.
+        return 2 * place - 1 + (isApart ? Math.round(share) : share);
       }
       if (scroll <= to) return 2 * place + (to > from ? (scroll - from) / (to - from) : 0);
     }
     return 2 * (rests.length - 1);
+  }
+
+  /** How far the page has gone on since the film was over. */
+  since(scroll: number): number {
+    return Math.max(0, scroll - this.rests.at(-2)!.to);
   }
 
   /** The place on the page where a moment is. */

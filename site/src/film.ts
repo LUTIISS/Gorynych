@@ -3,13 +3,13 @@ import { Dragon } from "./dragon.ts";
 import { dress, fade, find } from "./dress.ts";
 import type { Scores } from "./jokes.ts";
 import { type Box, type Face, faceWidth, type Layout } from "./layout.ts";
-import { during, since } from "./moments.ts";
+import { during } from "./moments.ts";
 import type { Three } from "./necks.ts";
 import { Pocket, type PocketPack } from "./pocket.ts";
 import { Screen } from "./screen.ts";
 import type { Marks } from "./stands.ts";
 import { Talk, type TalkPack } from "./talk.ts";
-import { clamp, mix } from "./time.ts";
+import { mix } from "./time.ts";
 
 /** Everything that comes after the first screen, for one of the two interfaces. */
 export interface Pack extends TalkPack, AbovePack {
@@ -42,8 +42,7 @@ export class Film {
   private readonly bezel: HTMLElement;
   private readonly lights: HTMLElement;
   private readonly plate: HTMLElement;
-  /** The sign with its three stripes, which the window becomes, and the last scene, which has the camp in it. */
-  private readonly sign: HTMLElement;
+  /** The last scene, which has the camp in it. It stands by itself, behind the rooms. */
   private readonly end: HTMLElement;
   private endTop = 0;
   private layout: Layout;
@@ -58,7 +57,6 @@ export class Film {
     this.bezel = find(stage, ".bezel");
     this.lights = find(stage, ".lights");
     this.plate = find(stage, ".plate");
-    this.sign = find(stage, ".sign");
     this.end = find(document, "#yours");
     this.dragon = new Dragon(find(stage, ".necks"), find(this.end, ".lair"));
     this.talk = new Talk(this.screen(layout.face));
@@ -83,21 +81,23 @@ export class Film {
     this.fit(this.layout);
   }
 
-  /** After a change of the size, or when something new has come: asks the page where things are. */
-  fit(layout: Layout) {
-    const { window: box, phone, face, scale, beside } = layout;
-    const isWide = face === "wide";
-    // Above the last words there is a place for the mark, and below them for the camp.
+  /** Asks the page where the last scene is, and where its words end. */
+  findEnd() {
     const { end } = this;
     const { top } = end.getBoundingClientRect();
-    const from = (selector: string) => find(end, selector).getBoundingClientRect();
     this.endTop = top + scrollY;
-    const sheet = beside ? layout.sheet : { ...layout.sheet, y: from(".nest").top - top };
     const ends = [...end.querySelectorAll(".lead, .ways a")].map((one): [number, number] => {
       const { right, bottom } = one.getBoundingClientRect();
       return [right, bottom - top];
     });
-    this.layout = { ...layout, sheet, ground: end.offsetHeight - 10, ends };
+    this.layout = { ...this.layout, ground: end.offsetHeight - 10, ends };
+  }
+
+  /** After a change of the size, or when something new has come. */
+  fit(layout: Layout) {
+    const { window: box, phone, face, scale } = layout;
+    const isWide = face === "wide";
+    this.layout = layout;
     this.stage.style.setProperty("--k", phone.scale.toFixed(4));
 
     const { talk } = this;
@@ -117,33 +117,21 @@ export class Film {
     this.above?.fit(this.layout, isWide ? this.seen(this.near) / scale : this.seen(phone) / phone.scale);
   }
 
-  /** `age` is how long the page has been open, in milliseconds, and `scroll` how far it has been scrolled. */
-  paint(time: number, now: number, age: number, scroll: number) {
+  /** `age` is how long the page has been open, in milliseconds, `scroll` how far it has been scrolled, and `gone` how far since the film was over. */
+  paint(time: number, now: number, age: number, scroll: number, gone: number) {
     const { layout, talk } = this;
     const isWide = layout.face === "wide";
     const frame = this.frame(time);
-    // Where the last scene is higher than the browser, its sign goes on with the words.
-    frame.y -= clamp(scroll - this.endTop, 0, Math.max(0, this.end.offsetHeight - this.stage.clientHeight));
-    const folded = during(time, "folds");
     dress(this.window, "width", `${frame.w.toFixed(2)}px`);
     dress(this.window, "height", `${frame.h.toFixed(2)}px`);
     dress(this.window, "transform", `translate(${frame.x.toFixed(2)}px, ${frame.y.toFixed(2)}px)`);
     dress(this.window, "border-radius", `${frame.r.toFixed(2)}px`);
-    // The sheet of the mark is a little lighter than the window.
-    const sheet = `color-mix(in srgb, var(--sheet) ${(folded * 100).toFixed(1)}%, var(--window))`;
-    dress(this.window, "background-color", folded > 0 ? sheet : "");
-    this.window.classList.toggle("folded", time > since.folded);
-    this.stage.parentElement!.classList.toggle("ended", time > since.folded);
-    // The fire burns only while it can be seen.
-    this.end.classList.toggle("near", time > 13);
-    fade(this.sign, Number(time > since.inCamp));
-    this.sign.querySelectorAll<HTMLElement>("path").forEach((path, place) => {
-      const share = during(time, "comesUp", [0.06, 0, 0.12][place]);
-      dress(path, "transform", `translateY(${((1 - share) * 64).toFixed(2)}px)`);
-    });
-    fade(this.bezel, during(time, "bezelComes") * (1 - during(time, isWide ? "bezelGoes" : "bezelGoesAtEnd")));
-    fade(this.lights, isWide ? 1 - during(time, "chatGoes") + during(time, "overviewComes") - during(time, "limitsGo") : 0);
-    dress(this.plate, "opacity", (1 - during(time, "limitsGo")).toFixed(3));
+    fade(this.bezel, during(time, "bezelComes") * (isWide ? 1 - during(time, "bezelGoes") : 1));
+    fade(this.lights, isWide ? 1 - during(time, "chatGoes") + during(time, "overviewComes") : 0);
+    // Behind the last words none are waiting, and nothing of it is to be seen when the stage goes up. What has run out at its lower edge ends softly then.
+    fade(this.plate, Number(time < 12));
+    dress(this.stage, "--soft", `${Math.min(gone, 112).toFixed(0)}px`);
+    this.stage.classList.toggle("goes", gone > 0);
     // Only the edge moves. The grain has to stay where that of the ground is.
     dress(this.plate, "--edge", `${(Math.min(frame.y, layout.window.y) - layout.strip - 8).toFixed(1)}px`);
 
@@ -169,14 +157,13 @@ export class Film {
     talk.at(time, now);
   }
 
-  /** The window at a moment: itself, then a phone, then itself again, and at the end the sheet of the mark. */
+  /** The window at a moment: itself, then a phone, and then itself again. */
   private frame(time: number): Box {
-    const { window: box, phone, sheet, face } = this.layout;
+    const { window: box, phone, face } = this.layout;
     const { near } = this;
     const chat = between(box, near, during(time, "lifts"));
     const pocket = between(chat, phone, during(time, "narrows"));
-    const above = face === "wide" ? between(pocket, near, during(time, "widens")) : pocket;
-    return between(above, sheet, during(time, "folds"));
+    return face === "wide" ? between(pocket, near, during(time, "widens")) : pocket;
   }
 
   /** The window from the second scene on, when the head of the page is not above it any more. */

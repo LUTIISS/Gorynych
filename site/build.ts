@@ -152,7 +152,7 @@ for (const { language, wide, phone, rooms } of windows) {
   await mkdir(join(folder, "stills"), { recursive: true });
   const styles = (fontFaces(fonts) + css).replaceAll('url("', `url("${folderOf(language) && "../"}`);
   const sleeper = figures.ilya!.sleeps!;
-  const html = page(language, { mark, paths: paths.join(""), styles, early, wide: wide.first, phone: phone.first, sleeper });
+  const html = page(language, { mark, styles, early, wide: wide.first, phone: phone.first, sleeper });
   await writeFile(join(folder, "index.html"), html);
   for (const [size, { pack }] of Object.entries({ wide, phone })) {
     await writeFile(join(folder, `${size}.js`), `scenes(${JSON.stringify(size)},${JSON.stringify(pack)})`);
@@ -171,7 +171,7 @@ await writeFile(join(out, "robots.txt"), robots());
 await writeFile(join(out, "CNAME"), new URL(product.address).hostname);
 await writeFile(join(out, "site.js"), await script("src/main.ts"));
 // Nobody needs it for the first screen, so it is a file of its own.
-await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")) + (await source("src/end.css")) + (await source("src/out.css")))}${balloon}`);
+await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")) + (await source("src/asked.css")) + (await source("src/last.css")) + (await source("src/out.css")))}${balloon}`);
 await writeFile(join(out, "grain.png"), grain());
 await writeFile(join(out, "mottle.png"), mottle());
 await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));

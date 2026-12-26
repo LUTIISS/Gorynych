@@ -341,14 +341,11 @@ test("nothing that burns or smokes lies on words, on a phone, an iPad and a Mac"
 test.describe("the camp at the end", () => {
   test("the sign stands on its sheet, and below it all three are asleep by the fire", async ({ page }) => {
     await open(page);
-    await goTo(page, moments.yours, 1500);
-    const [sheet, hearth, words] = await Promise.all([".window", ".hearth", "#yours .words"].map(async (one) => (await page.locator(one).boundingBox())!));
+    await goTo(page, moments.yours, 2600);
+    const [sheet, hearth, words] = await Promise.all([".nest svg", ".hearth", "#yours .words"].map(async (one) => (await page.locator(one).boundingBox())!));
     // All of the sign can be seen: it is square and inside the browser.
     expect(sheet!.width).toBeCloseTo(sheet!.height, 0);
     expect(sheet!.y).toBeGreaterThanOrEqual(8);
-    expect(await page.locator(".sign path").evaluateAll((all) => all.map((path) => getComputedStyle(path).transform))).toEqual(
-      ["matrix(1, 0, 0, 1, 0, 0)", "matrix(1, 0, 0, 1, 0, 0)", "matrix(1, 0, 0, 1, 0, 0)"],
-    );
     expect(hearth!.y).toBeGreaterThan(words!.y + words!.height);
     await expect(page.locator(".hearth")).toBeInViewport({ ratio: 0.9 });
     const asleep = await faces(page);
@@ -359,11 +356,39 @@ test.describe("the camp at the end", () => {
     }
   });
 
-  test("the sign is not seen before its moment", async ({ page }) => {
-    await open(page);
-    for (const name of ["answers", "phone", "limits"] as const) {
-      await goTo(page, moments[name]);
-      await expect(page.locator(".sign"), name).toBeHidden();
+  test("they come home before the eyes of the reader, the lowest one first, and only once", async ({ page }) => {
+    await openByHand(page);
+    await goByHand(page, moments.yours, 60);
+    const { width } = page.viewportSize()!;
+    const seen = [(await faces(page)).length];
+    for (let time = 0; time < 2; time += 1) {
+      await page.clock.runFor(230);
+      const all = await faces(page);
+      seen.push(all.length);
+      expect(all.every(({ lid }) => lid > -0.3), "nobody sleeps on the way").toBe(true);
+    }
+    expect(seen).toEqual([1, 2, 3]);
+    await page.clock.runFor(2600);
+    const asleep = await faces(page);
+    for (const { x, lid } of asleep) {
+      expect(x).toBeLessThan(width - 30);
+      expect(lid).toBeLessThan(-0.3);
+    }
+    // Whoever comes back finds them there.
+    await goByHand(page, 0, 600);
+    await goByHand(page, moments.yours, 60);
+    for (const [bar, { x }] of (await faces(page)).entries()) expect(Math.abs(x - asleep[bar]!.x)).toBeLessThan(6);
+  });
+
+  test("whoever opens an answer above them does not lose them: they lie on the ground of their scene", async ({ page }) => {
+    await openByHand(page);
+    const open = () => page.locator("#asked summary").evaluateAll((all) => all.slice(0, 3).forEach((one) => (one as HTMLElement).click()));
+    await open();
+    await goByHand(page, moments.yours, 3000);
+    const { y, height } = (await page.locator(".hearth").boundingBox())!;
+    for (const head of await faces(page)) {
+      expect(head.y).toBeLessThan(y + height);
+      expect(head.y).toBeGreaterThan(y - 60);
     }
   });
 
@@ -377,20 +402,6 @@ test.describe("the camp at the end", () => {
     expect((await faces(page)).map(({ lid }) => lid > -0.25)).toEqual([true, false, false]);
     await page.clock.runFor(2500);
     expect((await faces(page)).map(({ lid }) => lid > -0.25)).toEqual([false, false, false]);
-  });
-
-  test("whoever asks something wakes one of them, each time another one", async ({ page }) => {
-    await openByHand(page);
-    await goByHand(page, moments.yours, 1500);
-    const awake = async () => (await faces(page)).map(({ lid }) => lid > 0.5);
-    expect(await awake()).toEqual([false, false, false]);
-    for (const [place, seen] of [[true, false, false], [false, true, false]].entries()) {
-      await page.locator(".asked summary").nth(place).evaluate((one: HTMLElement) => one.click());
-      await page.clock.runFor(300);
-      expect(await awake()).toEqual(seen);
-      await page.clock.runFor(1500);
-      expect(await awake(), "and it goes on sleeping").toEqual([false, false, false]);
-    }
   });
 
   test("pulled over the end of the page they are pushed together, and grumble", async ({ page }) => {
@@ -433,9 +444,10 @@ test.describe("the camp at the end", () => {
     });
     await open(page);
     await goTo(page, moments.yours, 1500);
-    const [sheet, nest, section] = await Promise.all([".window", ".nest", "#yours"].map(async (one) => (await page.locator(one).boundingBox())!));
-    expect(sheet!.y).toBeCloseTo(nest!.y, 0);
-    expect(section!.height).toBeGreaterThanOrEqual(745);
+    const [sheet, words, section, line] = await Promise.all([".nest svg", "#yours h2", "#yours", ".foot"].map(async (one) => (await page.locator(one).boundingBox())!));
+    expect(sheet!.y).toBeGreaterThanOrEqual(8);
+    expect(sheet!.y + sheet!.height).toBeLessThan(words!.y);
+    expect(section!.height + line!.height).toBeGreaterThanOrEqual(745);
     await page.close();
   });
 
@@ -459,7 +471,12 @@ test.describe("the camp at the end", () => {
     await painted();
     expect(await pictures()).toBe(0);
     await expect.poll(running).toBe(0);
-    await goByHand(page, moments.yours, 1500);
+    // Between the stage and the camp there are rooms, and there nobody draws a dragon.
+    await page.locator("#tea-title").scrollIntoViewIfNeeded();
+    await page.clock.runFor(2500);
+    await painted();
+    expect(await pictures(), "among the rooms").toBe(0);
+    await goByHand(page, moments.yours, 3000);
     expect(await running(), "here it burns").toBeGreaterThan(10);
     await goByHand(page, 0, 2500);
     await expect.poll(running).toBe(0);

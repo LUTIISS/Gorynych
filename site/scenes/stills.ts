@@ -53,7 +53,7 @@ async function small(page: Page, picture: Buffer): Promise<Buffer> {
 
 const browser = await chromium.launch({ channel: "chrome" });
 // The ground is left out: the page has its own behind the picture.
-const alone = "html,.ground,.plate{background:none!important}.words,.head,.end,.room-part{visibility:hidden!important}";
+const alone = "html,.ground,.plate{background:none!important}.words,.head,.foot,.room-part{visibility:hidden!important}";
 
 /** The scenes of the film, and the picture for messengers. */
 async function film(language: Language, out: string) {

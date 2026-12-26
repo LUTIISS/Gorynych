@@ -9,6 +9,12 @@ export class Follower {
     this.slow = slow;
   }
 
+  /** It is there at once, because nobody has seen it go. */
+  jump(value: number) {
+    this.value = value;
+    this.isStill = true;
+  }
+
   to(goal: number, passed: number, slow = this.slow): number {
     this.value += (goal - this.value) * (1 - Math.exp(-passed / slow));
     this.isStill = Math.abs(goal - this.value) < 0.004;

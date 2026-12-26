@@ -1,24 +1,17 @@
-/* The questions at the end, and what stands below them */
+/* The questions, and an answer where it is asked for */
 
-.end {
-  padding: 1.25rem 1.25rem 2.5rem;
+#asked {
+  padding-bottom: 4rem;
+}
+
+#asked h2 {
+  margin-bottom: 1.25rem;
+}
+
+.asked {
   color: var(--quiet);
   font-size: 0.9375rem;
   line-height: 1.5;
-}
-
-.end h2 {
-  margin-bottom: 0.75rem;
-  color: var(--ink);
-  font-size: 1.5rem;
-  font-weight: 560;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-}
-
-/* On a tablet it is as large as the headings of the rooms before it (rooms.css) */
-.live[data-words="above"][data-face="wide"] .end h2 {
-  font-size: clamp(1.75rem, 1.35rem + 1.68vw, 3.25rem);
 }
 
 .asked details {
@@ -82,19 +75,7 @@
   overflow-wrap: anywhere;
 }
 
-.end .apart {
-  margin-top: 1.75rem;
-}
-
-.live .end {
-  padding: 1.25rem var(--pad) max(2.5rem, env(safe-area-inset-bottom));
-}
-
 @media (min-width: 1000px) {
-  .end {
-    padding: 1.5rem 4% 3rem;
-  }
-
   .asked {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

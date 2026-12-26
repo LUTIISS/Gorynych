@@ -9,8 +9,8 @@ const ru = {
     "Claude Code, Codex и Antigravity в одном окне на Mac. Отвечают рядом, проверяют друг друга и ждут твоего ответа, когда дело важное. Ответить можно с телефона. Код открыт.",
   picture: "Одна голова хорошо, а три лучше. Окно, в котором Claude, Codex и Antigravity отвечают на один вопрос.",
   skip: "Сразу к скачиванию",
-  source: "Исходный код",
   download: "Скачать для Mac",
+  needs: "macOS 14 или новее, Apple silicon",
 
   scenes: {
     answers: {
@@ -195,7 +195,7 @@ const ru = {
     soonItems: [["Windows и Linux", "Ядро и страница к Mac не привязаны. Окно, обновления и правила для команд печём заново."]],
   },
 
-  full: "Исходный код на GitHub",
+  source: "Исходный код на GitHub",
   asked: {
     title: "Спроси Змея",
     questions: [
@@ -320,8 +320,8 @@ const en: Words = {
     "Claude Code, Codex and Antigravity in one window on the Mac. They answer side by side, check each other and wait for you when it matters. You can answer from your phone. Open source.",
   picture: "Three heads are better than one. A window in which Claude, Codex and Antigravity answer one question.",
   skip: "Straight to the download",
-  source: "Source code",
   download: "Download for Mac",
+  needs: "macOS 14 or newer, Apple silicon",
 
   scenes: {
     answers: {
@@ -500,7 +500,7 @@ const en: Words = {
     soonItems: [["Windows and Linux", "The core and the page are not tied to the Mac. The window, the updates and the rules for commands are baked anew."]],
   },
 
-  full: "Source code on GitHub",
+  source: "Source code on GitHub",
   asked: {
     title: "Ask the dragon",
     questions: [

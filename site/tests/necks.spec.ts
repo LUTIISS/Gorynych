@@ -144,12 +144,12 @@ test("between two moments nothing jumps", () => {
   expect([track(0, [1, 0], [2, 10]), track(9, [1, 0], [2, 10])]).toEqual([0, 10]);
 });
 
-test("in every browser the window, the phone and the mark stand inside the stage", () => {
+test("in every browser the window and the phone stand inside the stage", () => {
   for (let width = 360; width <= 2560; width += 20) {
     for (const height of [375, 560, 667, 800, 1080, 1400]) {
-      const { window: box, phone, sheet, words, scale } = layoutOf(width, height);
+      const { window: box, phone, words, scale } = layoutOf(width, height);
       const where = `${width}x${height}`;
-      for (const { x, w } of [box, phone, sheet]) {
+      for (const { x, w } of [box, phone]) {
         expect(x, where).toBeGreaterThanOrEqual(8);
         expect(x + w, where).toBeLessThanOrEqual(width - 8);
       }

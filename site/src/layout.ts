@@ -28,8 +28,6 @@ export interface Layout {
   lift: number;
   /** The phone, and how large its interface is. Its lower part may lie outside. */
   phone: Box & { scale: number };
-  /** What the window folds up into. */
-  sheet: Box;
   /** The camp at the end: where its fire burns, and how large a ninth of a neck is there. */
   camp: { x: number; part: number };
   /** The lower edge of the last scene, where they lie. It is measured (film.ts), and so is where the words above them end. */
@@ -73,7 +71,6 @@ export function layoutOf(width: number, height: number): Layout {
     const phoneScale = Math.min(0.96, (free.h + below * 0.3 - 20) / PHONE_HEIGHT);
     const middle = window.x + w / 2;
     const phoneWidth = faceWidth.phone * phoneScale;
-    const side = clamp(170, width * 0.17, 300);
     return {
       width,
       height,
@@ -90,7 +87,6 @@ export function layoutOf(width: number, height: number): Layout {
         r: 55 * phoneScale,
         scale: phoneScale,
       },
-      sheet: { x: middle - side / 2, y: height * 0.42 - side / 2, w: side, h: side, r: (side * 7) / 32 },
       camp: { x: window.x + 24, part: clamp(2.8, height * 0.0051, 5) },
       ground: height,
       ends: [],
@@ -118,7 +114,6 @@ export function layoutOf(width: number, height: number): Layout {
       window,
       lift: 0,
       phone: { x: x + 8, y: above + 8, w: w - 16, h: PHONE_HEIGHT * ((w - 16) / natural), r: 46, scale: (w - 16) / natural },
-      sheet: { x: x + w / 2 - 60, y: height / 2 - 60, w: 120, h: 120, r: (120 * 7) / 32 },
       camp: { x: x + 16, part: 2.2 },
       ground: height,
       ends: [],
@@ -147,7 +142,6 @@ export function layoutOf(width: number, height: number): Layout {
   const h = free - pad > most ? most : free + 140;
   const phoneWidth = isTablet ? Math.min(380, w) : w - 18;
   const phoneScale = phoneWidth / faceWidth.phone;
-  const sheet = isTablet ? 180 : clamp(84, height * 0.18, 140);
   return {
     width,
     height,
@@ -164,7 +158,6 @@ export function layoutOf(width: number, height: number): Layout {
       r: 54 * phoneScale,
       scale: phoneScale,
     },
-    sheet: { x: pad, y: 0, w: sheet, h: sheet, r: (sheet * 7) / 32 },
     camp: isTablet ? { x: width * 0.2, part: clamp(3.2, (height - 560) * 0.0104, width * 0.0078) } : { x: width * 0.27, part: width * 0.0075 },
     ground: height,
     ends: [],
@@ -194,7 +187,6 @@ export function apply(layout: Layout) {
   set("--top", words.top);
   set("--strip", layout.strip);
   set("--lift", layout.lift);
-  set("--nest", layout.sheet.h);
   set("--fire-x", layout.camp.x);
   set("--part", layout.camp.part);
 }

@@ -7,8 +7,6 @@ import { type Language, languages, type SceneName, sceneNames, texts, type Words
 /** What the build has made ready: the mark, the styles, the first script and the first screen of the window. */
 export interface Ready {
   mark: string;
-  /** The same without its sheet. */
-  paths: string;
   styles: string;
   early: string;
   /** The first screen, as the Mac and as the phone show it. */
@@ -28,9 +26,10 @@ const download = `${product.repository}/releases/latest/download/${product.downl
 export const folderOf = (language: Language) => (language === languages[0] ? "" : `${language}/`);
 export const nameIn = (language: Language) => (language === "ru" ? product.name : product.latin);
 
-const ways = (text: Words, source: string) => `<div class="ways">
+/** The download. On the first screen it says what a Mac needs for it, and at the end where the source is. */
+const ways = (text: Words, isFirst: boolean) => `<div class="ways">
 <a class="get" href="${download}">${escape(text.download)}</a>
-<a class="quiet-link" href="${product.repository}">${escape(source)}</a>
+${isFirst ? `<p class="needs">${escape(text.needs)}</p>` : `<a class="quiet-link" href="${product.repository}">${escape(text.source)}</a>`}
 </div>`;
 
 /** The picture of a scene, for the page without the film. In the film the same is told in words to those who listen. */
@@ -40,7 +39,7 @@ const still = (name: SceneName, picture: string, isFirst: boolean) => `<picture 
 ${isFirst ? "" : 'loading="lazy"'}>
 </picture>`;
 
-/** `mark` is the sign on its sheet. In the film the window folds up into it. */
+/** `mark` is the sign on its sheet, which stands in the last scene. */
 const scene = (text: Words, mark: string) => (name: SceneName, place: number) => {
   const { title, words, picture } = text.scenes[name];
   const [isFirst, isLast] = [place === 0, place === sceneNames.length - 1];
@@ -51,7 +50,7 @@ ${isLast ? `${camp()}<div class="nest">${mark}</div>` : ""}
 <${tag} id="${name}-title">${escape(title).replace("\n", "<br> ")}</${tag}>
 <p class="lead">${escape(words)}</p>
 <p class="told unseen">${escape(picture)}</p>
-${isFirst ? ways(text, text.source) : isLast ? ways(text, text.full) : ""}
+${isFirst || isLast ? ways(text, isFirst) : ""}
 </div>
 ${isLast ? "" : still(name, picture, isFirst)}
 </section>`;
@@ -83,7 +82,7 @@ fill="none" stroke="currentColor"/>
 </svg>
 </div>`;
 
-const stage = (text: Words, { mark, paths, wide, phone }: Ready) => `<div class="stage">
+const stage = (text: Words, { mark, wide, phone }: Ready) => `<div class="stage">
 <div class="plate"></div>
 <svg class="necks" aria-hidden="true"></svg>
 <div class="window" role="group" aria-label="${escape(text.ready)}">
@@ -92,7 +91,6 @@ const stage = (text: Words, { mark, paths, wide, phone }: Ready) => `<div class=
 ${screen("wide", wide)}
 ${screen("phone", phone)}
 <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-<svg class="sign" viewBox="0 0 64 64" preserveAspectRatio="xMidYMax" aria-hidden="true">${paths}</svg>
 ${phoneItself(text, mark)}
 </div>
 </div>
@@ -130,7 +128,8 @@ const others = (own: Language, up: string) =>
 export function page(language: Language, ready: Ready): string {
   const text = texts[language];
   const up = folderOf(language) ? "../" : "";
-  const [first, ...later] = sceneNames.map(scene(text, ready.mark));
+  const scenes = sceneNames.map(scene(text, ready.mark));
+  const [first, last] = [scenes.shift(), scenes.pop()];
   const address = `${product.address}/${folderOf(language)}`;
   return `<!doctype html>
 <html lang="${language}">
@@ -165,19 +164,19 @@ ${alternates()}
 <div class="film">
 <header class="head">
 <span class="name">${ready.mark}${escape(nameIn(language))}</span>
-<a class="quiet-link source" href="${product.repository}">${escape(text.source)}</a>
 ${others(language, up)}
 <a class="get" href="${download}">${escape(text.download)}</a>
 </header>
 ${first}
 ${stage(text, ready)}
-${later.join("\n")}
+${scenes.join("\n")}
 </div>
 <link rel="stylesheet" href="${up}rooms.css">
 ${rooms(text, ready.sleeper, up, escape)}
-</main>
-<footer class="end">
 ${asked(text.asked)}
+${last}
+</main>
+<footer class="foot">
 <p class="apart">${escape(text.apart)}</p>
 ${others(language, up)}
 </footer>
@@ -203,11 +202,13 @@ ${some
   )
   .join("\n")}
 </div>`;
-  return `<h2 id="ask">${escape(title)}</h2>
+  return `<section class="room-part" id="asked" aria-labelledby="ask">
+<h2 id="ask">${escape(title)}</h2>
 <div class="asked">
 ${column(questions.slice(0, half))}
 ${column(questions.slice(half))}
-</div>`;
+</div>
+</section>`;
 };
 
 /** What GitHub Pages shows where nothing is. It may be asked for from any depth, so it knows its way by itself. */

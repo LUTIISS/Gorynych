@@ -51,7 +51,7 @@ export class Pocket {
     /** How much of the phone is not below the edge of the browser. */
     const seen = Math.min(layout.phone.h, layout.height - layout.phone.y) / scale;
 
-    this.paintLock(time, isWide ? goes : 1 - during(time, "limitsGo"));
+    this.paintLock(time, isWide ? goes : 1);
 
     const { screen } = this.talk;
     const isCovered = time > since.covered;

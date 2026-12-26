@@ -1,0 +1,260 @@
+/* The last scene: the sign, the last words, and the camp in which all three are asleep. Below it is one line, and then the page is over */
+
+:root {
+  /* Where the fire burns, and a ninth of the width of a neck */
+  --fire-x: 4.25rem;
+  --part: 2.7px;
+  /* How high that line is. On a phone it breaks */
+  --foot: 6.5rem;
+}
+
+/* The camp comes first, so that it lies behind the words. Without the film it is the picture below them */
+#yours {
+  display: flex;
+  flex-direction: column;
+}
+
+.camp {
+  --rise: calc(var(--part) * 26);
+
+  position: relative;
+  order: 1;
+  height: calc(var(--part) * 52 + 10px);
+  margin: 0 -1.25rem;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.camp svg {
+  position: absolute;
+  bottom: 10px;
+  overflow: visible;
+}
+
+/* The fire warms the ground around it, and little more */
+.glow {
+  position: absolute;
+  bottom: calc(var(--part) * -13);
+  left: calc(var(--fire-x) - var(--part) * 62);
+  width: calc(var(--part) * 124);
+  height: calc(var(--part) * 62);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--fire) 17%, transparent), transparent);
+}
+
+.hearth {
+  left: calc(var(--fire-x) - var(--part) * 20);
+  width: calc(var(--part) * 40);
+  height: calc(var(--part) * 38);
+}
+
+.hearth g:not(.treat) {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.asleep {
+  left: var(--fire-x);
+  width: calc(var(--part) * 330);
+  height: calc(var(--part) * 60);
+}
+
+.lair {
+  display: none;
+}
+
+/* A spark, cut out of paper as well */
+.camp i {
+  position: absolute;
+  bottom: calc(var(--part) * 20);
+  left: calc(var(--fire-x) + var(--part) * var(--from));
+  width: calc(var(--part) * var(--size));
+  height: calc(var(--part) * var(--size) * 1.5);
+  background: var(--fire);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  transform: translate(calc(var(--sway) * var(--rest) * 0.4), calc(var(--rise) * var(--rest) * -1));
+}
+
+.nest {
+  --size: 5.5rem;
+
+  margin-bottom: 1.25rem;
+}
+
+.nest svg {
+  display: block;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 21.9%;
+  box-shadow: var(--cast);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  align-items: center;
+  min-height: var(--foot);
+  padding: 0.25rem 1.25rem max(0.25rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--seam);
+  color: var(--quiet);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.live .foot {
+  padding-inline: var(--pad);
+}
+
+@media (min-width: 700px) {
+  :root {
+    --foot: 3.5rem;
+  }
+}
+
+@media (min-width: 1000px) {
+  :root {
+    --fire-x: calc(4vw + 5.5rem);
+    --part: 4.2px;
+  }
+
+  #yours {
+    align-items: stretch;
+    gap: 0;
+    padding-bottom: 0;
+  }
+
+  .camp {
+    margin-inline: -4vw 0;
+  }
+
+  .foot {
+    padding-inline: 4%;
+  }
+}
+
+/* In the film it is as high as the browser is when its bars have gone away, together with the line below it */
+.live #yours {
+  position: relative;
+  display: block;
+  min-height: calc(100vh - var(--foot));
+  min-height: calc(100lvh - var(--foot));
+  padding: var(--here) 0 calc(var(--part) * 38);
+}
+
+/* In the middle of what the line has left of the browser */
+.live[data-words="beside"] #yours {
+  --here: calc(var(--top) - var(--foot) / 2);
+}
+
+.live #yours .words {
+  position: relative;
+  top: 0;
+}
+
+.live[data-words="above"][data-face="wide"] #yours {
+  --here: 13svh;
+}
+
+/* The sign stands above the words, or large where the window was */
+.live .nest {
+  --size: clamp(84px, 16svh, 140px);
+
+  margin: 0 0 1.25rem var(--pad);
+}
+
+.live[data-face="wide"] .nest {
+  --size: 180px;
+}
+
+.live[data-words="beside"] .nest {
+  --size: clamp(170px, 17vw, 300px);
+  --middle: calc(42svh - var(--foot) / 2);
+
+  position: absolute;
+  top: calc(var(--middle) - var(--size) / 2);
+  left: calc(var(--x) + (var(--w) - var(--size)) / 2);
+  margin: 0;
+}
+
+.live[data-words="beside"][data-face="phone"] .nest {
+  --size: 120px;
+  --middle: calc(50svh - var(--foot) / 2);
+}
+
+.live .camp {
+  --rise: 96lvh;
+
+  position: absolute;
+  inset: 0;
+  height: auto;
+  margin: 0;
+}
+
+.live .asleep {
+  display: none;
+}
+
+.live .lair {
+  display: block;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+
+.live .camp i {
+  visibility: hidden;
+}
+
+.near .camp i {
+  visibility: visible;
+  animation: rise var(--time) var(--late) linear infinite;
+}
+
+.near .hearth g:not(.treat) {
+  animation: lick 0.83s ease-in-out infinite alternate;
+}
+
+.near .hearth g:nth-child(2) {
+  animation-duration: 0.61s;
+}
+
+.near .hearth g:nth-child(3) {
+  animation-duration: 1.03s;
+}
+
+@keyframes rise {
+  from {
+    transform: scale(0);
+  }
+
+  4% {
+    transform: translate(0, calc(var(--rise) * -0.04));
+  }
+
+  28% {
+    transform: translate(calc(var(--sway) * 0.55), calc(var(--rise) * -0.28)) rotate(40deg);
+  }
+
+  60% {
+    transform: translate(calc(var(--sway) * 0.35), calc(var(--rise) * -0.6)) rotate(-20deg);
+  }
+
+  to {
+    transform: translate(var(--sway), calc(var(--rise) * -1)) rotate(50deg) scale(0.2);
+  }
+}
+
+@keyframes lick {
+  from {
+    transform: scale(1.04, 0.86) skewX(-4deg);
+  }
+
+  45% {
+    transform: scale(0.95, 1.05) skewX(3deg);
+  }
+
+  to {
+    transform: scale(1.02, 0.93) skewX(-1deg);
+  }
+}

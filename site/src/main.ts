@@ -33,6 +33,7 @@ function start() {
   apply(layout);
   const stage = find(document, ".stage");
   const scenes = [...document.querySelectorAll<HTMLElement>(".scene")];
+  const end = scenes.at(-1)!;
   const clock = new Clock();
   const film = new Film(stage, layout);
   const { talk, dragon } = film;
@@ -64,22 +65,42 @@ function start() {
     if (Math.abs(scrollY - shown) < 0.4) shown = scrollY;
 
     const time = clock.at(shown);
-    film.paint(time, now, now - opened, scrollY);
+    film.paint(time, now, now - opened, scrollY, clock.since(scrollY));
     questions.reach(time < 1.25);
     if (shown !== scrollY || talk.isWriting || talk.isMoving || !dragon.isStill) return wake();
     const next = dragon.next(now) - now;
     if (next < 1e5) later = window.setTimeout(wake, next);
   };
+  /** The stage, and the last scene behind the rooms. Nothing is painted while neither of them can be seen. */
+  const seen = new Set<Element>([stage]);
   const wake = () => {
-    if (isAsked) return;
+    if (isAsked || seen.size === 0) return;
     isAsked = true;
     requestAnimationFrame(paint);
   };
-  const measure = () => {
+  const watcher = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) seen[isIntersecting ? "add" : "delete"](target);
+      // The fire burns only while it can be seen.
+      end.classList.toggle("near", seen.has(end));
+      wake();
+    },
+    { rootMargin: "20% 0px" },
+  );
+  for (const one of [stage, end]) watcher.observe(one);
+  /** Safari lets the page be pulled over its end. Whoever sleeps there is pushed. */
+  const push = () => (dragon.pushed = Math.max(0, scrollY + innerHeight - high));
+  /** Where the scenes are on the page. The last one goes down when somebody opens an answer above it. */
+  const locate = () => {
     high = page.scrollHeight;
+    push();
     clock.measure(scenes);
-    film.fit(layout);
+    film.findEnd();
     wake();
+  };
+  const measure = () => {
+    film.fit(layout);
+    locate();
   };
 
   const questions = new Questions(talk, (round, onOver) => {
@@ -109,8 +130,7 @@ function start() {
   const goAlong = () => {
     if (isFinger && scrollY !== last) dragon.gaze.along(Math.sign(scrollY - last), performance.now());
     last = scrollY;
-    // Safari lets the page be pulled over its end. Whoever sleeps there is pushed.
-    dragon.pushed = Math.max(0, scrollY + innerHeight - high);
+    push();
     wake();
   };
   // A finger that scrolls does not press anything: the browser takes it away before it goes up.
@@ -137,23 +157,12 @@ function start() {
     });
   }
 
-  // Whoever asks a question at the end wakes one of the sleepers above it, each time another one.
-  let asked = 0;
-  const wakeUp = ({ target }: Event) => {
-    if (!(target as HTMLDetailsElement).open) return;
-    dragon.look((asked % 3) as Bar, performance.now());
-    asked += 1;
-    wake();
-  };
-  // This event does not go up through the page by itself.
-  document.addEventListener("toggle", wakeUp, { capture: true });
-
   addEventListener("scroll", goAlong, { passive: true });
   measure();
   void document.fonts.ready.then(measure);
   new ResizeObserver(() => {
     const next = sizeOf();
-    if (next.width === layout.width && next.height === layout.height) return;
+    if (next.width === layout.width && next.height === layout.height) return locate();
     // The other interface is another page.
     if (next.face !== layout.face) return location.reload();
     layout = next;

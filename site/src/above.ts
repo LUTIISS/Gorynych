@@ -119,7 +119,7 @@ export class Above {
       }
     }
 
-    limits.show(during(time, "limitsCome") * (1 - during(time, "limitsGo")));
+    limits.show(during(time, "limitsCome"));
     dress(limits.part("page"), "transform", `translateY(${(-this.toOthers * during(time, "limitsPass")).toFixed(1)}px)`);
   }
 }

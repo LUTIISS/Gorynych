@@ -42,7 +42,7 @@ const shows: Record<Language, Record<SceneName, string[]>> = {
   },
 };
 /** A question lies over its list, and the cards of the board fly by themselves. Otherwise there is one screen alone. */
-const layers: Partial<Record<SceneName, number>> = { terminal: 2, above: 2, yours: 0 };
+const layers: Partial<Record<SceneName, number>> = { terminal: 2, above: 2 };
 
 test("the page opens without a complaint, asks nobody else and leaves nothing behind", async ({ page, context, baseURL }) => {
   const all = complaints(page);
@@ -65,10 +65,46 @@ for (const language of languages) {
       for (const words of shows[language][name]) await expectSeen(page, words);
       expect(await screens(page), `screens in ${name}`).toBe(layers[name] ?? 1);
     }
-    expect(await isSeen(page, shows[language].limits[0]!), "the window is folded up at the end").toBe(false);
+    expect(await isSeen(page, shows[language].limits[0]!), "the window has gone up with its stage").toBe(false);
     await expect(page.getByRole("link", { name: plain(texts[language].download) }).last()).toBeInViewport({ ratio: 1 });
   });
 }
+
+test("the last words are the last thing on the page: everything else comes before them, and one line after them", async ({ page }) => {
+  await open(page);
+  const told = await page.evaluate(() => [...document.querySelectorAll("main > :is(.film, section), body > footer")].map((one) => one.id || [...one.classList].at(-1)));
+  expect(told).toEqual(["film", "looks", "deeds", "news", "tea", "oven", "asked", "yours", "foot"]);
+  // The scene and its line are one screen, and with that the page is over.
+  await goTo(page, moments.yours, 300);
+  const [scene, line] = await Promise.all(["#yours", ".foot"].map(async (one) => (await page.locator(one).boundingBox())!));
+  expect(scene!.y).toBeCloseTo(0, 0);
+  expect(line!.y).toBeCloseTo(scene!.y + scene!.height, 0);
+  expect(line!.y + line!.height).toBeCloseTo(await page.evaluate(() => innerHeight), 0);
+});
+
+test("when the film is over the words and the window go up together, as one picture", async ({ page }) => {
+  await open(page);
+  const places = async (over: number) => {
+    await page.evaluate((over) => {
+      const film = document.querySelector(".film")!.getBoundingClientRect();
+      scrollTo(0, film.bottom + scrollY - document.querySelector(".stage")!.clientHeight + over);
+    }, over);
+    await page.waitForTimeout(900);
+    return page.evaluate(() => ["#limits h2", ".window"].map((one) => document.querySelector(one)!.getBoundingClientRect().top));
+  };
+  const [words, frame] = await places(0) as [number, number];
+  await expectSeen(page, shows.ru.limits[0]!);
+  const [later, there] = await places(180) as [number, number];
+  // Whole pixels of the screen are smaller than those of the page.
+  for (const gone of [words - later, frame - there]) expect(Math.abs(gone - 180)).toBeLessThan(1.5);
+});
+
+test("the way to the source is on the page once, beside the last button, and the first one says what it needs", async ({ page, isMobile }) => {
+  await page.goto("/");
+  await expect(page.locator(`main a[href="${product.repository}"], header a[href="${product.repository}"], footer a[href="${product.repository}"]`)).toHaveCount(1);
+  await expect(page.locator("#yours").getByRole("link", { name: plain(text.source) })).toHaveAttribute("href", product.repository);
+  await expect(page.getByText(text.needs)).toBeVisible({ visible: !isMobile });
+});
 
 test("only the person moves the page: wherever one stops, it stays", async ({ page }) => {
   await open(page);
@@ -248,7 +284,7 @@ test("the Tab key leads from the download over the prepared questions to the end
     ...sounds.map((name) => text.tea.tunes[name]),
   ];
   const way: string[] = [];
-  for (let press = 0; press < 10 + rooms.length + text.asked.questions.length; press += 1) {
+  for (let press = 0; press < 9 + rooms.length + text.asked.questions.length; press += 1) {
     await page.keyboard.press("Tab");
     way.push(await reached(page));
   }
@@ -256,14 +292,13 @@ test("the Tab key leads from the download over the prepared questions to the end
     text.skip,
     texts.en.language,
     text.download,
-    text.source,
     "Как лучше починить?",
     "Напиши тест",
     "Что ещё сломается?",
-    text.download,
-    text.full,
     ...rooms,
     ...text.asked.questions.map(({ ask }) => ask),
+    text.download,
+    text.source,
     texts.en.language,
   ]);
 });
@@ -348,8 +383,9 @@ async function expectInPlace(page: Page, size: string) {
     await goTo(page, moments[name], 350);
     const found = await page.evaluate((name) => {
       const box = (one: Element) => one.getBoundingClientRect();
-      const words = box(document.querySelector(`#${name} .words`)!);
-      const frame = box(document.querySelector(".window")!);
+      const [words, lead] = [box(document.querySelector(`#${name} .words`)!), box(document.querySelector(`#${name} .lead`)!)];
+      // At the end it is the sign that stands above the words or beside them.
+      const frame = box(document.querySelector(name === "yours" ? ".nest svg" : ".window")!);
       const beside = document.documentElement.dataset.words === "beside";
       const strip = Number.parseFloat(document.documentElement.style.getPropertyValue("--strip"));
       return {
@@ -357,8 +393,7 @@ async function expectInPlace(page: Page, size: string) {
         left: words.left,
         right: innerWidth - words.right,
         top: words.top,
-        // At the end the window is the mark, and stands above the words or beside them.
-        free: beside ? frame.left - words.right : name === "yours" ? words.top - frame.bottom : frame.top - strip - words.bottom,
+        free: beside ? frame.left - words.right : name === "yours" ? words.top - frame.bottom : frame.top - strip - lead.bottom,
         inside: innerWidth - frame.right,
       };
     }, name);
@@ -398,17 +433,17 @@ test("whoever does not read the language of the page finds the way to the other 
     // Here it is at home. On a phone the head of the page has the download again, and the way back is at the end.
     await expect(page.getByRole("link", { name: plain(texts[there].download) }).first()).toBeInViewport({ ratio: 1 });
     await expect(way(page, here)).toBeVisible({ visible: !isMobile });
-    await expect(page.locator(".end").getByRole("link", { name: texts[here].language })).toHaveAttribute("lang", here);
+    await expect(page.locator(".foot").getByRole("link", { name: texts[here].language })).toHaveAttribute("lang", here);
     await page.close();
   }
 });
 
 test("a question is answered where it stands, and a link leads right into an answer", async ({ page }) => {
   const { questions } = text.asked;
-  const answer = (id: string) => page.locator(`.end #${id}`);
+  const answer = (id: string) => page.locator(`#asked #${id}`);
   await open(page);
   await expect(answer("terminal")).toBeHidden();
-  await page.locator(".end summary", { hasText: questions.find(({ id }) => id === "terminal")!.ask }).press("Enter");
+  await page.locator("#asked summary", { hasText: questions.find(({ id }) => id === "terminal")!.ask }).press("Enter");
   await expect(answer("terminal")).toBeVisible();
   await expect(answer("back")).toBeHidden();
   // The names of the answers are in links that are out in the world.
@@ -484,7 +519,8 @@ test("a phone that has been turned shows the same as a page that was opened on i
   await open(other);
   const seen = async (one: Page, moment: number) => {
     await one.bringToFront();
-    await goTo(one, moment, 1500);
+    // At the end they need a moment to lie down.
+    await goTo(one, moment, 2600);
     return one.screenshot({ animations: "disabled" });
   };
   for (const moment of [moments.asks, moments.above, moments.yours]) {
