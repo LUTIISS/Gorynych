@@ -364,8 +364,12 @@ struct Now {
     holds: bool,
 }
 
-/// How long the words on the page may be in memory alone. What is said in this time is lost with a sudden end.
-const NOTED_AFTER: Duration = Duration::from_secs(2);
+/// How long the words on the page may be in memory alone when there are so many of them. What is said in this time is lost with a sudden end. Each time they
+/// are written down from their beginning: every two seconds it was a gigabyte for an answer of five megabytes.
+fn noted_after(long: usize) -> Duration {
+    const IN_A_SECOND: usize = 50_000;
+    Duration::from_secs((long / IN_A_SECOND) as u64).max(Duration::from_secs(2))
+}
 
 const LONGEST_MESSAGE: usize = 200_000;
 /// An hour of work, or hundreds of conversations from the terminal (bring.rs), may have come while a phone slept. One by one they would
@@ -1970,9 +1974,9 @@ impl Core {
         if std::mem::replace(&mut now.noting, true) {
             return;
         }
-        let (core, id) = (Arc::downgrade(self), id.to_owned());
+        let (core, id, after) = (Arc::downgrade(self), id.to_owned(), noted_after(now.long));
         tokio::spawn(async move {
-            tokio::time::sleep(NOTED_AFTER).await;
+            tokio::time::sleep(after).await;
             if let Some(core) = core.upgrade() {
                 core.lock().note(&id);
             }
@@ -2598,7 +2602,20 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use super::{thin_out, title_of};
+    use super::{noted_after, thin_out, title_of};
+
+    #[test]
+    fn a_very_long_answer_is_not_written_down_a_hundred_times() {
+        // As quickly as a program has said it.
+        const IN_A_SECOND: u64 = 35_000;
+        let (mut long, mut written) = (0, 0);
+        while long < 5_000_000 {
+            long += (noted_after(long).as_secs() * IN_A_SECOND) as usize;
+            written += long;
+        }
+        assert!(written < 4 * long, "{} MB for one of {} MB", written / 1_000_000, long / 1_000_000);
+        assert_eq!(noted_after(20_000).as_secs(), 2, "and a usual one as often as ever");
+    }
 
     #[test]
     fn the_peak_of_a_limit_stays_in_its_picture() {
