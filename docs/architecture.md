@@ -156,8 +156,8 @@ list of folders. `own` is the login that the program has on this Mac anyway. Ant
 Except for a plan all three are started in the mode in which they ask, and `risk.rs` answers by the mode that the person has chosen. Only
 `Mode::Program` leaves it to the settings of the program. What the person has allowed there for good they do not ask about at all. So where
 there are boundaries (`bounds.rs`) a hook of ours comes with the start: a line for the shell that brings every question to a socket of this one
-program and waits for the answer. Its place in the loop of `agent.rs` is beside the output of the program, and to the core it is one more
-question (`Out::Before`). Without an answer nothing is done. When a conversation is lost, the member is told the whole story of the chat in words
+program and waits for the answer. Its place in the loop of `agent.rs` is beside the output of the program, where it waits until the words
+before it are read (`Knocks`), and to the core it is one more question (`Out::Before`). Without an answer nothing is done. When a conversation is lost, the member is told the whole story of the chat in words
 (`Out::SessionLost`, `Core::whole_story`), so a chat always goes on. What a fourth program would need stands in
 [how-to/provider.md](how-to/provider.md).
 
