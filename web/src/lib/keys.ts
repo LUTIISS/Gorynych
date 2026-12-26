@@ -25,7 +25,8 @@ export type ShortcutId =
   | "back"
   | "forward"
   | "settings"
-  | "close-window";
+  | "close-window"
+  | "slate";
 
 export interface Shortcut {
   id: ShortcutId;
@@ -33,6 +34,8 @@ export interface Shortcut {
   usual: Combo;
   /** Belongs to the menu of the app (apps/mac/src/menus.rs). In a browser these keys are the browser's own. */
   app?: boolean;
+  /** The app hears it whatever program is in front (apps/mac/src/companion/shortcut.rs), and no page does. */
+  everywhere?: boolean;
 }
 
 /** Every shortcut there is. Names are in text.ts, what they do is told by whoever can do it: `useShortcut`. */
@@ -54,6 +57,7 @@ export const shortcuts: readonly Shortcut[] = [
   { id: "forward", usual: "mod+BracketRight", app: true },
   { id: "settings", usual: "mod+Comma", app: true },
   { id: "close-window", usual: "mod+KeyW", app: true },
+  { id: "slate", usual: "alt+shift+Space", everywhere: true },
 ];
 
 /** Going back through the fields of a page. It means something else only inside a message, see message-box.tsx. */

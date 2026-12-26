@@ -15,7 +15,8 @@ import { useEnter } from "@/waiting/enter";
 export function KeySettings() {
   const [open, setOpen] = useState<ShortcutId>();
   const changed = useAnyChanged();
-  const own = shortcuts.filter(({ app }) => !app);
+  // What works everywhere on the Mac is the app's, and a browser cannot do that.
+  const own = shortcuts.filter(({ app, everywhere }) => !app && (!everywhere || inApp()));
   const ofApp = shortcuts.filter(({ app }) => app);
 
   return (

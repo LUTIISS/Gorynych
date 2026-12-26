@@ -48,8 +48,8 @@ fn no_sentence_has_only_one_language() {
     for folder in ["crates/core/src", "apps/server/src", "apps/mac/src"] {
         for file in sources(&root.join(folder)) {
             let name = file.file_name().unwrap().to_string_lossy().into_owned();
-            // Tests that have a file of their own.
-            if name == "tests.rs" {
+            // Tests that have a file of their own, and drawings with their names in both languages.
+            if name == "tests.rs" || file.ends_with("companion/look.rs") || !name.ends_with(".rs") {
                 continue;
             }
             let source = std::fs::read_to_string(&file).unwrap();

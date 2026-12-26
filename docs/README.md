@@ -74,6 +74,7 @@ and `web/src/text`.
 | who may come in, and the way from outside | `guard.rs`, `whose.rs`, `face.rs`, `outside.rs` in `apps/server/src`; `helpers/tunnel` | `web/src/face`, `web/src/way`, `web/src/outside` | `cargo test -p gorynych`, `go test ./...`, `pnpm whole` |
 | news on a phone and in the corner of the screen, and what they sound like | `news.rs`, `push.rs`, `sent.rs`, `somebody.rs` in `apps/server/src`; `apps/mac/src/notices.rs`; `packaging/sounds` | `web/src/news`, `web/public/sw.js` | `cargo test -p gorynych --test push`, `news.spec.ts`, `sounds.spec.ts` |
 | the connection, and what the page keeps | `stream.rs` in `apps/server/src`, `subscribe` in `core.rs` | `connection.ts`, `reduce.ts`, `history.ts` in `web/src/state` | the units beside them, `connection.spec.ts` |
+| the companion on the desktop, what he says, and what one may allow there | `apps/mac/src/companion`; `companion.rs`, `news.rs` in `apps/server/src`; `is_light` in `risk.rs` | `web/src/slate`, `web/src/companion/flat.ts`, `web/src/wardrobe/where-he-stands.tsx` | `cargo test -p gorynych-mac companion`, `cargo test -p gorynych companion`, `flat.test.ts`, `slate.spec.ts`, `companion.spec.ts` |
 | windows, menus, the Dock | `apps/mac/src` | `web/src/lib/windows.ts` | `cargo test -p gorynych-mac`, `--check` |
 | the keys of the keyboard | `apps/mac/src/menus.rs` | `web/src/lib/keys.ts`, `web/src/state/shortcuts.ts` | `keys.spec.ts` |
 | the two languages | `language.rs` | `web/src/text`, `web/src/lib/language.ts` | `--test english`, `text.test.ts`, `language.spec.ts` |
@@ -108,6 +109,7 @@ name, a number is refused). Then open the link at `http://localhost:5290/connect
 | `GORYNYCH_PROGRAMS` | The folder that all programs come from. Tests put the stand-ins there |
 | `GORYNYCH_UPDATES`, `GORYNYCH_RELEASES` | Another shelf and other releases to look for a newer app |
 | `GORYNYCH_SIGNING`, `GORYNYCH_REPLACES` | For the build, see [releasing.md](releasing.md) |
+| `GORYNYCH_PICTURES` | Where a test by hand puts pictures of the companion on the desktop, see [how-to/companion.md](how-to/companion.md) |
 | `GORYNYCH_TEST_PORT` | Two copies of the page can be tested at once, each from ports of its own |
 
 ## Writing here

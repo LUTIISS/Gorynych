@@ -3,6 +3,7 @@
 mod api;
 mod before;
 mod changes;
+pub mod companion;
 mod copies;
 mod face;
 mod files;
@@ -35,7 +36,7 @@ use axum::middleware::{from_fn, from_fn_with_state};
 use axum::{Extension, Router};
 use gorynych_core::{Core, Hold, Paths};
 use gorynych_core::{say, word};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, oneshot};
 
@@ -119,13 +120,30 @@ pub enum Wish {
     /// Opens a note, or a file that a chat speaks of, in the program that it belongs to.
     Open(PathBuf),
     /// How the app is set up in macOS, after the change, if there is one.
-    Facts { at_login: Option<bool>, tell: oneshot::Sender<Result<Facts>> },
+    Facts {
+        at_login: Option<bool>,
+        tell: oneshot::Sender<Result<Facts>>,
+    },
     /// Closes the app and opens the newer version of it.
     Renew,
     /// Closes the app and opens it again.
     Restart,
     /// Opens the settings of macOS where it is allowed to use the microphone.
     Microphone,
+    Slate(SlateWish),
+}
+
+/// What is wanted on the slate that the companion on the desktop holds out (web/src/slate).
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlateWish {
+    Close,
+    /// The window of the app.
+    App,
+    /// A chat in that window.
+    Chat(String),
+    /// Something was said in this chat, and the slate has done its work.
+    Begun(String),
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -136,6 +154,9 @@ pub struct Facts {
     /// macOS shows its notices. Missing while the person has not been asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notices: Option<bool>,
+    /// The keys that open the slate of the companion are ours. `false`: another program has them. Missing while nobody wants them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<bool>,
 }
 
 pub type App = Box<dyn Fn(Wish) + Send + Sync>;

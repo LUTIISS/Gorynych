@@ -128,3 +128,97 @@ test("nothing of him moves while nothing goes on, and nobody has to pass him wit
     await expect(companion(page)).toHaveAttribute("aria-hidden", "true");
   }
 });
+
+/** The choice between the two, in the wardrobe. */
+const where = (page: Page) => page.getByRole("radiogroup", { name: word("Где он стоит", "Where he stands") });
+const settings = (core: MockCore) => expect.poll(() => core.state.settings);
+
+test("in the app he can be let out onto the desktop, and there is one of him: he is not over the field any more", async ({ page, core, viewport }) => {
+  core.app = { atLogin: false, notices: true };
+  await byDay(page);
+  await page.goto(`${core.url}/settings/wardrobe`);
+  await expect(page.getByRole("radiogroup", { name: word("Спутник", "Companion") })).toBeVisible();
+  await expect(where(page), "nobody is chosen, so there is nobody to let out").toHaveCount(0);
+
+  choose(core, "ilya");
+  await page.goto(`${core.url}/chat/safari`);
+  if (isWide(viewport?.width)) {
+    await companion(page).click({ button: "right" });
+    await page.getByRole("menuitem", { name: word("Выпустить на рабочий стол", "Let out onto the desktop") }).click();
+    await settings(core).toEqual({ companion: "ilya", companionOut: true, companionOffered: true });
+  } else {
+    core.state.settings = { ...core.state.settings, companionOut: true, companionOffered: true };
+    await page.reload();
+  }
+  await expect(field(page)).toBeVisible();
+  await expect(companion(page)).toHaveCount(0);
+
+  await page.goto(`${core.url}/settings/wardrobe`);
+  await expect(where(page).getByRole("radio", { name: word("На рабочем столе", "On the desktop") })).toBeChecked();
+  await where(page).getByRole("radio", { name: word("В чатах", "In the chats") }).check();
+  await settings(core).toEqual({ companion: "ilya", companionOffered: true });
+  await page.goto(`${core.url}/chat/safari`);
+  if (isWide(viewport?.width)) await expect(companion(page)).toBeVisible();
+});
+
+test("the wardrobe offers the desktop once, as soon as somebody was chosen, and after a no it is one of two things to choose", async ({ page, core }) => {
+  core.app = { atLogin: false, notices: true };
+  await page.goto(`${core.url}/settings/wardrobe`);
+  const offer = page.getByRole("heading", { name: word("Выпустить его на рабочий стол?", "Let him out onto the desktop?") });
+  await expect(page.getByText(word("Выбери, кто это будет", "Choose who it is to be"))).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  await page.getByRole("radio", { name: word("Кот учёный", "The learned cat") }).check();
+  await expect(offer).toBeVisible();
+  await expect(where(page)).toHaveCount(0);
+  await settings(core).toEqual({ companion: "cat" });
+
+  await page.getByRole("button", { name: word("Не надо", "No, thanks") }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(where(page).getByRole("radio", { name: word("В чатах", "In the chats") })).toBeChecked();
+  await settings(core).toEqual({ companion: "cat", companionOffered: true });
+  await page.reload();
+  await expect(where(page)).toBeVisible();
+  await expect(offer).toHaveCount(0);
+
+  core.state.settings = { companion: "cat" };
+  await page.reload();
+  await page.getByRole("button", { name: word("Выпустить", "Let him out"), exact: true }).click();
+  await expect(where(page).getByRole("radio", { name: word("На рабочем столе", "On the desktop") })).toBeChecked();
+  await settings(core).toEqual({ companion: "cat", companionOut: true, companionOffered: true });
+});
+
+test("whoever was hidden until tomorrow is called back with one press, and stays in sight for others when one wants that", async ({ page, core }) => {
+  core.app = { atLogin: false, notices: true };
+  await byDay(page);
+  core.state.settings = { companion: "cat", companionOut: true, companionAway: "2026-12-25T06:00:00Z" };
+  await page.goto(`${core.url}/settings/wardrobe`);
+  await expect(page.getByText(word("Скрыт до завтра", "Hidden until tomorrow"))).toBeVisible();
+  await page.getByRole("button", { name: word("Показать", "Show"), exact: true }).click();
+  await expect(page.getByText(word("Скрыт до завтра", "Hidden until tomorrow"))).toHaveCount(0);
+  await settings(core).toEqual({ companion: "cat", companionOut: true, companionOffered: true });
+
+  const aside = page.getByRole("switch", { name: word("Отходит, пока экран видят другие", "Steps aside while others see the screen") });
+  await expect(aside).toBeChecked();
+  await aside.click();
+  await settings(core).toEqual({ companion: "cat", companionOut: true, companionOffered: true, companionStays: true });
+
+  // Tomorrow has come.
+  core.state.settings = { companion: "cat", companionOut: true, companionAway: "2026-12-24T06:00:00Z" };
+  await page.reload();
+  await expect(where(page)).toBeVisible();
+  await expect(page.getByText(word("Скрыт до завтра", "Hidden until tomorrow"))).toHaveCount(0);
+});
+
+test("a browser has no desktop, so he stays over the field there, also while the app has him outside", async ({ page, core, viewport }) => {
+  await byDay(page);
+  core.state.settings = { companion: "ilya", companionOut: true };
+  await page.goto(`${core.url}/settings/wardrobe`);
+  await expect(page.getByRole("radiogroup", { name: word("Спутник", "Companion") })).toBeVisible();
+  await expect(where(page)).toHaveCount(0);
+  await page.goto(`${core.url}/chat/safari`);
+  if (!isWide(viewport?.width)) return;
+  await expect(companion(page)).toBeVisible();
+  await companion(page).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: word("Убрать", "Send away") })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: word("Выпустить на рабочий стол", "Let out onto the desktop") })).toHaveCount(0);
+});

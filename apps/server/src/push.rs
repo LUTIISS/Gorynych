@@ -27,7 +27,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::Server;
 use crate::face::{decode, encode};
-use crate::news::{Bell, Can, News, Watch, Word};
+use crate::news::{Bell, Can, Kind, News, Watch, Word};
 use crate::sent::{self, Sent};
 
 /// How long everything takes. Tests have less time.
@@ -222,6 +222,7 @@ pub async fn try_it(server: &Arc<Server>, device: &str) -> Result<Sent> {
         )
         .into(),
         can: Can::Open,
+        kind: Kind::Ended,
         quiet: false,
         sound: None,
     };

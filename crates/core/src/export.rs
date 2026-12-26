@@ -402,6 +402,7 @@ mod tests {
             questions: Some(vec![one("0", "Какой цвет?"), one("1", "Что ещё?")]),
             always: None,
             beyond: Vec::new(),
+            light: false,
         };
         assert_eq!(all(ask), both("- Claude спрашивает: Какой цвет? / Что ещё?", "Вопрос: Какой цвет? / Что ещё?"));
         let end = |answers: Option<Answers>| {

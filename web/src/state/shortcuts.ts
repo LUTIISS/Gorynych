@@ -90,7 +90,7 @@ export function watchShortcuts() {
     const combo = comboOf(event);
     // The message takes this one by itself. Everywhere else it leads back through the page.
     if (!combo || combo === BACK_TAB) return;
-    const found = shortcuts.find(({ id, app }) => !app && keysOf(id) === combo);
+    const found = shortcuts.find(({ id, app, everywhere }) => !app && !everywhere && keysOf(id) === combo);
     if (!found || !handlers.get().get(found.id)?.length) return;
     // Nor does the browser do anything of its own with these keys then, like offering a bookmark.
     event.preventDefault();

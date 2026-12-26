@@ -122,9 +122,10 @@ impl Desk {
             Wish::Renew => done.lock().unwrap().push("the newer version".into()),
             Wish::Restart => done.lock().unwrap().push("once more".into()),
             Wish::Microphone => done.lock().unwrap().push("the settings of the microphone".into()),
+            Wish::Slate(wish) => done.lock().unwrap().push(format!("{wish:?}").into()),
             Wish::Reveal(path) | Wish::Open(path) => done.lock().unwrap().push(path),
             Wish::Facts { at_login, tell } => {
-                let facts = Facts { at_login: at_login.unwrap_or_default(), notices: Some(true) };
+                let facts = Facts { at_login: at_login.unwrap_or_default(), notices: Some(true), keys: None };
                 tell.send(Ok(facts)).unwrap();
             }
         }));
@@ -221,7 +222,11 @@ async fn a_phone_far_away_gets_large_files_pressed_and_never_comes_without_a_sea
     );
     let html = page.body.as_str().unwrap();
     // Without a build of the page there is only a word about that.
-    let Some(script) = html.split('"').find(|one| one.starts_with("/assets/") && one.ends_with(".js")) else { return };
+    // The one that the page begins with. The small ones that come later stand in it as well.
+    let scripts = html.split("src=\"").filter_map(|rest| rest.split('"').next());
+    let Some(script) = scripts.filter(|one| one.starts_with("/assets/")).find(|one| one.ends_with(".js")) else {
+        return;
+    };
     let ask = async |reads: &str| {
         let request = Request::get(script).header("host", OUTSIDE).header("accept-encoding", reads);
         let answer = desk.outside.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
@@ -784,6 +789,17 @@ async fn only_the_window_of_the_app_reaches_the_app() {
     assert_eq!(desk.post(&cookie, microphone, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY, "a browser");
     assert_eq!(window("POST", microphone, json!({})).await.status, StatusCode::OK);
     assert_eq!(*done.lock().unwrap(), [PathBuf::from("the settings of the microphone")]);
+    done.lock().unwrap().clear();
+
+    // The slate of the companion on the desktop.
+    let slate = "/api/app/slate";
+    let chat = json!({ "wish": { "chat": "c-1" } });
+    assert_eq!(desk.post(&cookie, slate, chat.clone()).await.status, StatusCode::UNPROCESSABLE_ENTITY, "a browser");
+    for wish in [json!({ "wish": "close" }), chat] {
+        assert_eq!(window("POST", slate, wish).await.status, StatusCode::OK);
+    }
+    assert!(!window("POST", slate, json!({ "wish": "dance" })).await.status.is_success());
+    assert_eq!(*done.lock().unwrap(), ["Close", "Chat(\"c-1\")"].map(PathBuf::from));
     done.lock().unwrap().clear();
 
     // A newer version: everybody hears of it, and only the window of the app lets it take its place.

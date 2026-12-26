@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru" data-slate>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Горыныч</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <style>
+      /* It lies on the desktop: around it one sees what lies behind, whatever that is, so it needs a shadow that lifts it off anything. */
+      html,
+      body {
+        background: transparent !important;
+      }
+      main {
+        box-shadow:
+          0 2px 5px rgb(0 0 0 / 0.18),
+          0 8px 22px rgb(0 0 0 / 0.26);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/slate/main.tsx"></script>
+  </body>
+</html>

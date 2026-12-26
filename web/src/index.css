@@ -150,9 +150,9 @@
   }
 }
 
-/* A finger needs 44 px, and iOS zooms into any field set smaller than 16 px */
+/* A finger needs 44 px, and iOS zooms into any field set smaller than 16 px. The slate on the desktop is narrow and belongs to a mouse. */
 @media (pointer: coarse), (width < 48rem) {
-  :root {
+  :root:not([data-slate]) {
     --control: 2.75rem;
     --row: 2.75rem;
     --type-body: calc(1rem * var(--type));

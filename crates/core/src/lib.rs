@@ -96,5 +96,6 @@ pub use crate::files::{Kept, LARGEST as LARGEST_FILE, LARGEST_COPY};
 pub use crate::program::helper;
 pub use crate::speaking::{Piece, Taken};
 pub use crate::store::PushTo;
+pub use crate::tools::COMMANDS;
 pub use crate::voice::{LONGEST as LONGEST_VOICE, Source, Voice};
 pub use crate::ways::Fork;

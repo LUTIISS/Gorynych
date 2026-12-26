@@ -1,9 +1,9 @@
 import { FolderPlus, SquareTerminal } from "lucide-react";
 import { type FormEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "wouter";
-import { changeChat, createChat, type NewChat } from "@/api/calls";
+import { createChat, type NewChat } from "@/api/calls";
 import { isRefusal, problemText } from "@/api/request";
-import type { Account, Chat, Check, Mode, Project, Skill, Tree } from "@/api/types";
+import type { Account, Check, Mode, Project, Tree } from "@/api/types";
 import { OtherDraft } from "@/begun/other-draft";
 import { chainOfNewChat, isSet } from "@/bounds/bounds";
 import { useBoundsHere } from "@/bounds/use-bounds-here";
@@ -35,13 +35,12 @@ import { SectionLabel } from "@/shell/chat-list";
 import { RoomLine } from "@/shell/room-line";
 import { ScreenHeader } from "@/shell/screen";
 import { Welcome } from "@/shell/welcome";
+import { sayFirst } from "@/state/begin-chat";
 import { data, putChat, useData } from "@/state/data";
 import { keeper, NEW, useDraft } from "@/state/drafts";
 import { here } from "@/state/here";
 import { isBegun } from "@/state/keeper";
 import { editNewChat, inProject, leaveNewChat, newChatDraft, readMode } from "@/state/new-chat";
-import { showNotice } from "@/state/notice";
-import { sendMessage } from "@/state/send";
 import { useSetting } from "@/state/settings";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
@@ -247,7 +246,8 @@ function Form() {
     try {
       const created = await createChat({ key, ...chat, begun });
       putChat(created);
-      if (!isForAll) await begin(created, { check, words, skill: slash.skill, hasFiles: files.files.length > 0, isOffered });
+      const first = { place: NEW, check, words, skill: slash.skill, hasFiles: files.files.length > 0, isOffered };
+      if (!isForAll) await sayFirst(created, first);
       else way.letGo(NEW);
       leaveNewChat(begun);
       follow.begun();
@@ -349,35 +349,6 @@ function Form() {
       </Dock>
     </form>
   );
-}
-
-interface Beginning {
-  check: Check | undefined;
-  words: string;
-  skill: Skill | undefined;
-  hasFiles: boolean;
-  isOffered: boolean;
-}
-
-/**
- * The members of a chat are known only when it is there, so the check is set after it, and then the task goes to those who
- * are checked and who know what is called. If the Mac does not take the check, the work begins all the same: it can be
- * switched on until the work is done.
- */
-async function begin({ id, members }: Chat, { check, words, skill, hasFiles, isOffered }: Beginning) {
-  const checker = members.find(({ accountId }) => accountId === check?.by);
-  if (checker && check) {
-    try {
-      putChat(await changeChat(id, { check: { by: checker.id, rounds: check.rounds } }));
-    } catch (error) {
-      showNotice(text.check.notSet(problemText(error)));
-    }
-  }
-  const to = members.filter((member) => member !== checker && knows(skill, member.provider));
-  // Only the one who checks knows it. Then it is the one who is meant.
-  const all = to.length > 0 ? to : members.filter(({ provider }) => knows(skill, provider));
-  const everyone = all.map((member) => member.id);
-  if (words || hasFiles) void sendMessage(id, words, everyone, { filesOf: NEW, offered: isOffered, begun: keeper.take(NEW) });
 }
 
 interface ProjectChoiceProps {

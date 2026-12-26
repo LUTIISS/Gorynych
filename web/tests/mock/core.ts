@@ -13,6 +13,7 @@ import type {
   Chat,
   ChatEvent,
   Chronicle,
+  SlateWish,
   Device,
   Diary,
   EventBody,
@@ -172,6 +173,8 @@ export class MockCore {
   ofTheMac: Language = "ru";
   /** The page is in a window of the app, which is set up like this. */
   app: AppSetup | undefined;
+  /** What was wanted of the app on the slate on the desktop. */
+  wishes: SlateWish[] = [];
   update: Update | undefined;
   /** Where the page itself lies. */
   dist = DIST;
@@ -1001,6 +1004,10 @@ export class MockCore {
         return {};
       case "POST app/:id":
         if (this.app && id === "microphone") return {};
+        if (this.app && id === "slate") {
+          this.wishes.push((body as { wish: SlateWish }).wish);
+          return {};
+        }
         if (!this.app || !this.update || this.update.problem !== undefined) throw new Refusal(word("Новой версии нет", "There is no newer version"));
         return {};
       case "GET search":
@@ -1297,7 +1304,7 @@ export class MockCore {
     };
     // As `is_address` in apps/server/src/page.rs.
     const kind = path.startsWith("/skills/") ? "" : extname(path);
-    const name = kind ? normalize(path) : "index.html";
+    const name = kind ? normalize(path) : path === "/slate" ? "slate.html" : "index.html";
     try {
       const file = await readFile(join(this.dist, name));
       response.writeHead(200, {

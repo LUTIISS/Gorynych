@@ -60,6 +60,12 @@ describe("the search in the settings", () => {
       "откатить правки агента": "chats/files",
       "the agent broke my code": "chats/files",
       checkpoint: "chats/files",
+      "питомец поверх окон": "wardrobe/desktop",
+      "мешает на созвоне": "wardrobe/desktop",
+      "pet on the desktop": "wardrobe/desktop",
+      "экран": "look",
+      "запись": "voice/microphone",
+      recording: "voice/microphone",
     };
     expect(Object.fromEntries(Object.keys(said).map((words) => [words, first(words)]))).toEqual(said);
   });

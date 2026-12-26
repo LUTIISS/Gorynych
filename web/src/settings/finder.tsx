@@ -29,7 +29,7 @@ interface FinderProps {
 export function Finder({ words, onWords, isTight, children }: FinderProps) {
   const [, navigate] = useLocation();
   const isThere = useIsThere();
-  const found = useMemo(() => findSettings(words, { isThere: ({ section }) => isThere(section), nearly: true }), [words, isThere]);
+  const found = useMemo(() => findSettings(words, { isThere, nearly: true }), [words, isThere]);
   const open = (place: Place | undefined) => {
     if (!place) return;
     navigate(settingsAddress(place.section, place.line), { state: { fromList: true, at: Date.now() } satisfies Arrived });

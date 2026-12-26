@@ -6,16 +6,21 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::exit;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use gorynych_core::ends::Leaving;
 use gorynych_core::model::{Chat, Left, MemberState, Push};
 use gorynych_core::{Core, Paths, language, log};
 use gorynych_core::{note, say, word};
-use gorynych_server::news::{Now, Watch, Word};
-use gorynych_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
+use gorynych_server::companion::{self, Around, Away, Chosen, Key, Shown, Speech, keys};
+use gorynych_server::news::{ASK, Can, Kind as Reason, News, Now, Watch, Word};
+use gorynych_server::{
+    Facts, Home, Server, Service, SlateWish, USUAL_PORT, Update, Wish as Asked, home_address, new_link,
+};
+use objc2::MainThreadMarker;
 use objc2_foundation::NSString;
 use serde_json::{Map, Value};
 use tao::event::{Event, StartCause, WindowEvent};
@@ -26,9 +31,10 @@ use tokio::runtime::Runtime;
 use tokio::sync::broadcast::error::RecvError;
 use tray_icon::menu::MenuEvent;
 
+use crate::companion::{Change, Companion, Shortcut, Touch};
 use crate::grip::{Grip, Question};
 use crate::keep::{Keep, Kept};
-use crate::menus::{Pick, icon_in_the_menu_bar, main_menu, show_in_the_menu_bar};
+use crate::menus::{Pick, icon_in_the_menu_bar, main_menu, show_in_the_menu_bar, who};
 use crate::notices::{self, Notices, Reply};
 use crate::sheet::{
     Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_in_its_program, open_microphone_settings,
@@ -41,6 +47,9 @@ const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
 const CHAT_SIZE: (f64, f64) = (560.0, 780.0);
 const OVERVIEW_SIZE: (f64, f64) = (420.0, 780.0);
 const FILE_SIZE: (f64, f64) = (860.0, 760.0);
+/// Where a companion is chosen, and right there how he stands on the desktop.
+const COMPANIONS: &str = "/settings/wardrobe#companions";
+const ON_THE_DESKTOP: &str = "/settings/wardrobe#desktop";
 
 enum Wish {
     Pick(Pick),
@@ -56,6 +65,16 @@ enum Wish {
     Wear(Option<String>),
     /// The person has chosen another language.
     Speak,
+    /// What the person has chosen for the companion, and the palette of the page.
+    Choose(Chosen, String),
+    /// What the companion has to show, and whether words come at this moment.
+    Shows(Shown, bool),
+    /// The person has done something with him.
+    Touch(Touch),
+    /// Another companion, by his name on the page.
+    Become(String),
+    /// The Mac around the companion is not as it was.
+    Around(Change),
     /// Which overviews have windows of their own, by the settings.
     Out(HashSet<String>),
     /// Somebody has pressed in the upper part of a window: what lies there?
@@ -64,6 +83,8 @@ enum Wish {
     Free(u64, bool),
     /// The person has done something with a notice.
     Reply(Reply),
+    /// The companion has told it a while ago. macOS does so now, if nobody has done anything about it.
+    Banner(String),
     /// A newer version of the app waits for its moment.
     Ready(Ready),
     /// Whether to leave: the person has answered, or there was nothing to ask about.
@@ -140,6 +161,10 @@ struct Desk {
     asking: bool,
     /// By the head of a window it can be moved.
     grip: Grip,
+    /// Only while the app is running for the person.
+    companion: Option<Companion>,
+    /// What opens his slate from anywhere.
+    shortcut: Option<Shortcut>,
     /// The version that takes the place of this one when the app is closed.
     ready: Option<Ready>,
     /// It is closed only to be opened again as the newer one.
@@ -177,6 +202,8 @@ impl Desk {
             icon: None,
             asking: false,
             grip: Grip::default(),
+            companion: None,
+            shortcut: None,
             ready: None,
             renews: false,
             ends: Vec::new(),
@@ -187,14 +214,17 @@ impl Desk {
     fn run(mut self, events: EventLoop<Wish>, runtime: Runtime, service: Service) -> ! {
         let wishes = self.wishes.clone();
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
-            if let Some(pick) = Pick::read(event.id.as_ref()) {
-                let _ = wishes.send_event(Wish::Pick(pick));
+            let id = event.id.as_ref();
+            let wish = Pick::read(id).map(Wish::Pick).or_else(|| Some(Wish::Become(who(id)?.to_owned())));
+            if let Some(wish) = wish {
+                let _ = wishes.send_event(wish);
             }
         })));
         let mut kept = None;
         let mut closed = false;
         events.run(move |event, target, flow| {
-            *flow = ControlFlow::Wait;
+            // Mostly there is no companion, or he stands still.
+            *flow = self.companion.as_ref().and_then(Companion::next).map_or(ControlFlow::Wait, ControlFlow::WaitUntil);
             let core = &service.server.core;
             match event {
                 Event::NewEvents(StartCause::Init) if self.check => {
@@ -207,7 +237,7 @@ impl Desk {
                     if update::takes_the_note(core.data()) {
                         let _ = login::set(true);
                     }
-                    let (menu, icon) = (main_menu(login::is_on()), icon_in_the_menu_bar(self.now));
+                    let (menu, icon) = (main_menu(login::is_on(), false), icon_in_the_menu_bar(self.now, false));
                     for problem in [menu.as_ref().err(), icon.as_ref().err()].into_iter().flatten() {
                         note!("{problem:#}");
                     }
@@ -216,16 +246,32 @@ impl Desk {
                     self.grip = Grip::new(move |question| {
                         let _ = presses.send_event(Wish::Press(question));
                     });
+                    self.companion = self.a_companion(core.data());
+                    let calls = self.wishes.clone();
+                    self.shortcut = Some(Shortcut::new(move || {
+                        let _ = calls.send_event(Wish::Touch(Touch::Call));
+                    }));
                     self.open_again(target, core);
                     self.main.show();
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
                     self.watch(&runtime, core);
+                    self.watch_for_the_companion(&runtime, core);
                     self.look_for_updates(&runtime, &service.server);
                 }
-                Event::Reopen { has_visible_windows: false, .. } => self.main.show(),
+                // The companion is a window as well, and nobody presses the icon in the Dock for him.
+                Event::Reopen { .. } if !self.has_a_window() => self.main.show(),
                 Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => self.close(window_id, core),
                 Event::WindowEvent { window_id, event: WindowEvent::ThemeChanged(theme), .. } => {
                     self.sheet(window_id).dress(theme);
+                    // Every window tells of it, and he needs to hear it once.
+                    if let Some(companion) = self.companion.as_mut().filter(|_| window_id == self.main.id()) {
+                        companion.dress(theme == Theme::Dark);
+                    }
+                }
+                Event::MainEventsCleared => {
+                    if let Some(companion) = &mut self.companion {
+                        companion.turn(Instant::now());
+                    }
                 }
                 Event::UserEvent(Wish::Said(Said::Open(path))) => self.open(target, &path),
                 Event::UserEvent(Wish::Said(Said::Title(id, title))) => self.sheet(id).name(&title),
@@ -245,15 +291,15 @@ impl Desk {
                 Event::UserEvent(Wish::Asked(Asked::Restart)) => self.restart(&runtime),
                 Event::UserEvent(Wish::Asked(asked)) => {
                     self.asked(asked, core);
-                    if let Some((Ok((_, at_login)), _)) = &kept {
-                        at_login.set_checked(login::is_on());
+                    if let Some((Ok((_, marks)), _)) = &kept {
+                        marks.at_login.set_checked(login::is_on());
                     }
                 }
                 Event::UserEvent(Wish::News(words)) => {
                     let before = self.now;
-                    self.news(words);
+                    self.news(words, &runtime);
                     if self.now != before
-                        && let Some((_, Ok(icon))) = &kept
+                        && let Some((_, Ok((icon, _)))) = &kept
                         && let Err(problem) = show_in_the_menu_bar(icon, self.now)
                     {
                         note!("{problem:#}");
@@ -262,15 +308,50 @@ impl Desk {
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
                 Event::UserEvent(Wish::Wear(icon)) => self.wear(icon),
                 Event::UserEvent(Wish::Speak) => {
-                    kept = Some((main_menu(login::is_on()), icon_in_the_menu_bar(self.now)));
+                    let is_out = self.is_companion_out();
+                    kept = Some((main_menu(login::is_on(), is_out), icon_in_the_menu_bar(self.now, is_out)));
                     if let Some(notices) = &self.notices {
                         notices.name_the_buttons();
+                    }
+                }
+                Event::UserEvent(Wish::Choose(chosen, palette)) => {
+                    // Without him on the desktop there is nothing to open, and the keys belong to whoever wants them.
+                    let keys = chosen.keys.clone().filter(|_| chosen.is_out && chosen.who.is_some());
+                    if let Some(shortcut) = &mut self.shortcut {
+                        shortcut.take(keys.as_deref());
+                    }
+                    if let Some(companion) = &mut self.companion {
+                        companion.choose(chosen, &palette);
+                    }
+                    if let Some((menu, icon)) = &kept {
+                        let marks =
+                            menu.iter().map(|(_, marks)| &marks.companion).chain(icon.iter().map(|(_, mark)| mark));
+                        marks.for_each(|mark| mark.set_checked(self.is_companion_out()));
+                    }
+                }
+                Event::UserEvent(Wish::Shows(shown, speaks)) => {
+                    if let Some(companion) = &mut self.companion {
+                        companion.show(shown, speaks);
+                    }
+                }
+                Event::UserEvent(Wish::Touch(touch)) => self.touched(touch, core),
+                Event::UserEvent(Wish::Become(who)) => set(core, [(Chosen::WHO, who.into())]),
+                Event::UserEvent(Wish::Around(change)) => {
+                    if let Some(companion) = &mut self.companion {
+                        companion.hear_of(change);
                     }
                 }
                 Event::UserEvent(Wish::Out(out)) => self.call_back(out, core),
                 Event::UserEvent(Wish::Press(question)) => self.look_under(&question),
                 Event::UserEvent(Wish::Free(turn, is_free)) => self.grip.hear(turn, is_free),
                 Event::UserEvent(Wish::Reply(reply)) => self.reply(reply, core),
+                Event::UserEvent(Wish::Banner(name)) => {
+                    let news = self.companion.as_ref().and_then(|companion| companion.unheard(&name));
+                    if let (Some(news), Some(notices)) = (news.filter(|news| !self.is_seen(&news.chat)), &self.notices)
+                    {
+                        notices.tell(news);
+                    }
+                }
                 Event::UserEvent(Wish::Keep) => {
                     self.keep_windows();
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
@@ -286,6 +367,7 @@ impl Desk {
                     self.keep_windows();
                     self.main.hide();
                     self.chats.values().for_each(Sheet::hide);
+                    self.companion = None;
                     core.leaves(if self.renews { Leaving::Renewed } else { Leaving::Closed });
                     let (server, wishes) = (service.server.clone(), self.wishes.clone());
                     let (left, of) = (std::mem::take(&mut self.ends), core.clone());
@@ -302,8 +384,13 @@ impl Desk {
                 }
                 Event::UserEvent(Wish::Pick(pick)) => {
                     self.pick(pick, core, target);
-                    if let (Pick::AtLogin, Some((Ok((_, at_login)), _))) = (pick, &kept) {
-                        at_login.set_checked(login::is_on());
+                    // macOS changes a mark with the press itself, also when nothing has come of it.
+                    if let Some((menu, icon)) = &kept {
+                        let marks = menu.as_ref().ok().map(|(_, marks)| marks);
+                        marks.inspect(|marks| marks.at_login.set_checked(login::is_on()));
+                        let companion =
+                            marks.map(|marks| &marks.companion).into_iter().chain(icon.iter().map(|(_, mark)| mark));
+                        companion.for_each(|mark| mark.set_checked(self.is_companion_out()));
                     }
                 }
                 Event::UserEvent(Wish::Closed) => {
@@ -369,6 +456,49 @@ impl Desk {
                     }
                     Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => return,
+                }
+            }
+        });
+    }
+
+    /// Follows it once more, for the companion.
+    fn watch_for_the_companion(&self, runtime: &Runtime, core: &Arc<Core>) {
+        /// So often he looks at the clock: for the night, and for a limit that has begun anew.
+        const CLOCK: Duration = Duration::from_secs(60);
+        let (core, wishes) = (core.clone(), self.wishes.clone());
+        runtime.spawn(async move {
+            // Whoever has missed something begins anew: he must not show what is not so.
+            'anew: while let Ok((first, mut pushes)) = core.subscribe(None) {
+                let (mut around, mut told) = (Around::default(), None);
+                for push in first {
+                    if let Push::Snapshot { state, .. } = &push {
+                        let _ = wishes.send_event(chosen(&state.settings));
+                    }
+                    around.hear(&push, Instant::now());
+                }
+                let mut is_new = true;
+                loop {
+                    let silence = around.silence(Instant::now());
+                    let speaks = silence.is_some();
+                    if is_new || told.as_ref().is_some_and(|(_, spoke)| *spoke != speaks) {
+                        let next = Some((around.shown_now(), speaks));
+                        if let Some((shown, speaks)) = next.clone().filter(|_| told != next) {
+                            let _ = wishes.send_event(Wish::Shows(shown, speaks));
+                        }
+                        told = next;
+                    }
+                    is_new = match tokio::time::timeout(silence.unwrap_or(CLOCK), pushes.recv()).await {
+                        Ok(Ok(push)) => {
+                            if let Push::Settings { settings, .. } = &*push {
+                                let _ = wishes.send_event(chosen(settings));
+                            }
+                            around.hear(&push, Instant::now())
+                        }
+                        Ok(Err(RecvError::Lagged(_))) => continue 'anew,
+                        Ok(Err(RecvError::Closed)) => return,
+                        // He falls silent after the last word, or a minute has passed.
+                        Err(_) => true,
+                    };
                 }
             }
         });
@@ -461,9 +591,12 @@ impl Desk {
     }
 
     /// macOS tells only about a theme that was changed in its own settings.
-    fn dress(&self, theme: Option<Theme>) {
+    fn dress(&mut self, theme: Option<Theme>) {
         if let Some(now) = dress_all(theme) {
             self.chats.values().chain([&self.main]).for_each(|sheet| sheet.dress(now));
+            if let Some(companion) = &mut self.companion {
+                companion.dress(now == Theme::Dark);
+            }
         }
     }
 
@@ -478,16 +611,35 @@ impl Desk {
         }
     }
 
-    fn news(&mut self, words: Vec<Word>) {
+    fn news(&mut self, words: Vec<Word>, runtime: &Runtime) {
         for word in words {
-            match (word, &self.notices) {
-                (Word::Count(chats), _) => notices::count(chats),
-                (Word::Now(now), _) => self.now = now,
-                (Word::Tell(news), Some(notices)) if !self.is_seen(&news.chat) => notices.tell(&news),
-                (Word::Take(name), Some(notices)) => notices.take(&name),
-                (Word::Begins, Some(notices)) => notices.may_we(),
-                _ => {}
+            match word {
+                Word::Count(chats) => notices::count(chats),
+                Word::Now(now) => self.now = now,
+                Word::Tell(news) if !self.is_seen(&news.chat) => self.tell(news, runtime),
+                Word::Tell(_) => {}
+                Word::Take(name) => {
+                    self.companion.iter_mut().for_each(|companion| companion.take(&name));
+                    self.notices.iter().for_each(|notices| notices.take(&name));
+                }
+                Word::Begins => self.notices.iter().for_each(Notices::may_we),
             }
+        }
+    }
+
+    /// While the companion is in sight only he speaks, and macOS after a minute in which nobody has done anything about it.
+    fn tell(&mut self, news: News, runtime: &Runtime) {
+        if let Some(companion) = &mut self.companion
+            && companion.tell(news.clone())
+        {
+            // What only says more is told together with what it belongs to.
+            if !news.quiet {
+                self.later(runtime, Speech::PATIENCE, move || Wish::Banner(news.name));
+            }
+            return;
+        }
+        if let Some(notices) = &self.notices {
+            notices.tell(&news);
         }
     }
 
@@ -516,8 +668,155 @@ impl Desk {
         }
     }
 
-    fn asked(&mut self, asked: Asked, core: &Core) {
+    fn a_companion(&self, data: &Path) -> Option<Companion> {
+        let (touches, changes) = (self.wishes.clone(), self.wishes.clone());
+        let heard = Rc::new(move |touch| {
+            let _ = touches.send_event(Wish::Touch(touch));
+        });
+        Some(Companion::new(MainThreadMarker::new()?, data, (&self.origin, &self.key), heard, move |change| {
+            let _ = changes.send_event(Wish::Around(change));
+        }))
+    }
+
+    fn is_companion_out(&self) -> bool {
+        self.companion.as_ref().is_some_and(|companion| companion.chosen().there_now().is_some())
+    }
+
+    /// He comes out onto the desktop, or goes back to the chats. Without anybody chosen it leads to where one chooses.
+    fn let_out(&self, core: &Core) {
+        let Some(companion) = &self.companion else { return };
+        match (companion.chosen().who.is_some(), self.is_companion_out()) {
+            (false, _) => self.main.go(COMPANIONS),
+            (_, true) => forget(core, Chosen::OUT),
+            (_, false) => {
+                let yes = Value::Bool(true);
+                set(core, [(Chosen::OUT, yes.clone()), (Chosen::AWAY, Value::Null), (Chosen::OFFERED, yes)]);
+            }
+        }
+    }
+
+    fn touched(&mut self, touch: Touch, core: &Arc<Core>) {
+        let Some(companion) = &mut self.companion else { return };
+        match touch {
+            Touch::Menu => {
+                if let Err(problem) = companion.open_menu() {
+                    note!("no menu for the companion: {problem:#}");
+                }
+            }
+            Touch::Near(near) => companion.come_near(near),
+            Touch::Carried => companion.carried(),
+            Touch::PutDown => companion.put_down(),
+            Touch::Hide => self.hide_the_companion(false, core),
+            // Under what he has said when he went.
+            Touch::Key(key, name) if name.is_empty() => {
+                companion.forget_goodbye();
+                if key == Key::Back {
+                    forget(core, Chosen::AWAY);
+                }
+            }
+            Touch::Key(key, name) => {
+                let Some(news) = companion.knows(&name).cloned() else { return };
+                self.answered(key, news, core);
+            }
+            // What he holds and what he says is the same thing.
+            Touch::Letter => match companion.says().cloned() {
+                Some(news) => self.answered(Key::Open, news, core),
+                None => self.open_what_he_speaks_of(core),
+            },
+            Touch::Press if companion.is_slate_open() => companion.close_slate(),
+            Touch::Press => self.open_slate(None),
+            Touch::Call if companion.is_slate_open() => companion.close_slate(),
+            Touch::Call => {
+                if companion.chosen().away != Away::No {
+                    forget(core, Chosen::AWAY);
+                }
+                self.open_slate(None);
+            }
+            Touch::Left(left) => {
+                let sheets: Vec<isize> =
+                    self.chats.values().chain([&self.main]).map(|sheet| sheet.native().windowNumber()).collect();
+                companion.left(left, &sheets);
+            }
+        }
+    }
+
+    /// He goes out of sight and says how he comes back.
+    fn hide_the_companion(&mut self, until_tomorrow: bool, core: &Core) {
+        if let Some(companion) = &mut self.companion {
+            companion.close_slate();
+            companion.say_goodbye(until_tomorrow);
+        }
+        set(core, [(Chosen::AWAY, if until_tomorrow { companion::until_tomorrow() } else { true.into() })]);
+    }
+
+    fn open_what_he_speaks_of(&mut self, core: &Arc<Core>) {
+        match self.companion.as_ref().and_then(Companion::chat).map(str::to_owned) {
+            Some(chat) => self.reply(Reply::Open(chat), core),
+            None => self.main.show(),
+        }
+    }
+
+    /// Without his slate the window of the app has the same.
+    fn open_slate(&mut self, chat: Option<&str>) {
+        let Some(companion) = &mut self.companion else { return };
+        if let Err(problem) = companion.open_slate(chat) {
+            note!("no slate beside the companion: {problem:#}");
+            self.main.go(&chat.map_or_else(|| "/new".to_owned(), |chat| format!("/chat/{chat}")));
+        }
+    }
+
+    fn wanted_on_the_slate(&mut self, wish: SlateWish, core: &Arc<Core>) {
+        if let Some(companion) = &mut self.companion {
+            companion.close_slate();
+        }
+        match wish {
+            // He takes up his hammer, and that is answer enough.
+            SlateWish::Close | SlateWish::Begun(_) => {}
+            SlateWish::App => self.main.show(),
+            SlateWish::Chat(chat) => self.reply(Reply::Open(chat), core),
+        }
+    }
+
+    /// A key of what the companion says.
+    fn answered(&mut self, key: Key, news: News, core: &Arc<Core>) {
+        let Some(companion) = &mut self.companion else { return };
+        match key {
+            // Nobody has offered it, so nobody can have pressed it.
+            Key::Allow | Key::Deny if !keys(&news).contains(&key) => {}
+            Key::Allow | Key::Deny => {
+                companion.take(&news.name);
+                let ask = news.name.strip_prefix(ASK).unwrap_or_default();
+                if let Err(problem) = core.answer(ask, key == Key::Allow, None, Default::default()) {
+                    let who = word!("Не получилось", "That did not work").to_owned();
+                    companion.tell(News {
+                        who,
+                        text: format!("{problem:#}"),
+                        can: Can::Open,
+                        kind: Reason::Failed,
+                        ..news
+                    });
+                }
+            }
+            Key::Open => {
+                companion.hush(&news.name);
+                self.reply(Reply::Open(news.chat), core);
+            }
+            Key::GoOn => {
+                companion.hush(&news.name);
+                self.open_slate(Some(&news.chat));
+            }
+            Key::Hush => companion.hush(&news.name),
+            Key::Back => {}
+        }
+    }
+
+    fn has_a_window(&self) -> bool {
+        self.chats.values().chain([&self.main]).any(|sheet| sheet.native().isVisible())
+    }
+
+    fn asked(&mut self, asked: Asked, core: &Arc<Core>) {
         match asked {
+            Asked::Slate(wish) => self.wanted_on_the_slate(wish, core),
             Asked::Renew => self.renew(core),
             Asked::Restart => {}
             Asked::Microphone => open_microphone_settings(),
@@ -532,10 +831,11 @@ impl Desk {
                     return;
                 }
                 let at_login = login::is_on();
+                let keys = self.shortcut.as_ref().and_then(Shortcut::works);
                 let tell = Cell::new(Some(tell));
                 let then = move |notices| {
                     if let Some(tell) = tell.take() {
-                        let _ = tell.send(Ok(Facts { at_login, notices }));
+                        let _ = tell.send(Ok(Facts { at_login, notices, keys }));
                     }
                 };
                 match &self.notices {
@@ -683,6 +983,12 @@ impl Desk {
                 let id = self.in_front().id();
                 self.close(id, core);
             }
+            Pick::Companion => self.let_out(core),
+            Pick::Task => self.open_slate(None),
+            Pick::BackToChats => forget(core, Chosen::OUT),
+            Pick::TillTomorrow => self.hide_the_companion(true, core),
+            Pick::Hidden => self.hide_the_companion(false, core),
+            Pick::Wardrobe => self.main.go(ON_THE_DESKTOP),
             Pick::Quit => {}
         }
     }
@@ -822,9 +1128,20 @@ fn all_out(settings: &Map<String, Value>) -> HashSet<String> {
 }
 
 fn forget(core: &Core, setting: &str) {
-    if let Err(problem) = core.set(&[(setting.to_owned(), Value::Null)].into_iter().collect()) {
-        note!("{setting} was not forgotten: {problem:#}");
+    set(core, [(setting, Value::Null)]);
+}
+
+fn set<const N: usize>(core: &Core, settings: [(&str, Value); N]) {
+    let names = settings.each_ref().map(|(name, _)| *name).join(", ");
+    let changes = settings.map(|(name, value)| (name.to_owned(), value)).into_iter().collect();
+    if let Err(problem) = core.set(&changes) {
+        note!("{names} was not kept: {problem:#}");
     }
+}
+
+/// What the settings of the page say about the companion.
+fn chosen(settings: &Map<String, Value>) -> Wish {
+    Wish::Choose(Chosen::of(settings), name_of(settings.get("palette")).unwrap_or_default())
 }
 
 fn window_of(chat: &str) -> String {

@@ -154,6 +154,20 @@ const places = (): Place[] => [
       core.setRoom({ left: 0, waiting: 3 });
     },
   },
+  {
+    // From here on in a window of the app.
+    name: "the wardrobe, where the companion may go onto the desktop",
+    path: "/settings/wardrobe#desktop",
+    before(core) {
+      core.app = { atLogin: false, notices: true, keys: false };
+      core.state.settings = { companion: "firebird" };
+    },
+  },
+  {
+    name: "the wardrobe, with the companion on the desktop",
+    path: "/settings/wardrobe",
+    before: (core) => void (core.state.settings = { companion: "firebird", companionOut: true, companionAway: true }),
+  },
 ];
 
 for (const width of [320, 390, 834, 1280]) {

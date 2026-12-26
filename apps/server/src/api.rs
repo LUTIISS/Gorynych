@@ -67,7 +67,7 @@ use crate::plain;
 use crate::profile;
 use crate::sent::Sent;
 use crate::trust;
-use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
+use crate::{App, Facts, News, Outside, Server, SlateWish, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
 
@@ -202,6 +202,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/log/reveal", post(reveal_log))
         .route("/health/report", get(report))
         .route("/app/microphone", post(allow_microphone))
+        .route("/app/slate", post(from_the_slate))
         .route("/trouble", post(trouble))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
@@ -1577,6 +1578,21 @@ async fn report(State(server): Shared) -> Answer<Value> {
 /// After a no macOS never asks again: it can only be allowed in its settings, and a page cannot open them.
 async fn allow_microphone(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
     app(&server, &visitor)?(Wish::Microphone);
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct FromTheSlate {
+    wish: SlateWish,
+}
+
+/// The slate on the desktop is a page like the others, and has no way into the app either.
+async fn from_the_slate(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(FromTheSlate { wish }): Json<FromTheSlate>,
+) -> Answer<Value> {
+    app(&server, &visitor)?(Wish::Slate(wish));
     Ok(done())
 }
 

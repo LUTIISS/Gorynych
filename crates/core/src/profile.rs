@@ -78,10 +78,7 @@ const OF_THE_PERSON: &[(Part, &[&str])] = &[
     (Part::Phrases, &["bubbles", "suggest"]),
     (Part::Look, &["theme", "palette", "icon", "companion", "chronicle", "text", "language", "sidebar"]),
     (Part::Keys, &["keys", "enter"]),
-    (
-        Part::Chats,
-        &["mode", "line", "goOn", "papers", "clockApart", "folderView", "skillsOrder", "usual", "filesBack"],
-    ),
+    (Part::Chats, &["mode", "line", "goOn", "papers", "clockApart", "folderView", "skillsOrder", "usual", "filesBack"]),
     (Part::Overview, &["overview", "tasksOf", "boardTasks", "boardView"]),
     (Part::Dictation, &["voiceWords", "voiceSends", "voiceLanguage"]),
     (Part::Clock, &["clockIdeas"]),
@@ -102,6 +99,12 @@ const OF_THIS_MAC: &[&str] = &[
     // What was done is counted on every Mac for itself, and so is what the person has seen of it.
     "chronicleSeen",
     "chronicleTold",
+    // Whether a companion stands over all windows is said on every Mac: there are other programs, other keys, and others who see it.
+    "companionAway",
+    "companionKeys",
+    "companionOffered",
+    "companionOut",
+    "companionStays",
     "copiesOffered",
     "digest",
     "folded",

@@ -55,6 +55,11 @@ A tool of a connected server (MCP) says only by its name what it does. One that 
 is asked about, and then `always` of the `ask` is its name, `server/tool`. A yes with `always: true` allows it for good, in
 every mode but `plan`: the name goes into the setting `allowed`, a list that the person can shorten in the settings.
 
+`light: true` of an `ask` says that one may say yes to it from far away, with nothing of the chat before one's eyes: a commit, a push of a
+branch of its own, a draft, a package, an edit inside the project (`is_light` in `crates/core/src/risk.rs`). It can be taken back and
+wants nothing of anybody else. What is beyond the boundaries never is, nor what could not be read. Only the companion on the desktop goes
+by it.
+
 What the core answers at once is not told, only the action itself is. An `ask` that was open already when the mode was
 changed ends with an `ask_done` with `auto: true`. A
 change to a wider mode also answers what has been asked before.
@@ -224,7 +229,7 @@ and is written anew from what stands there now.
 | `GET /api/outside/pauses` | `Pauses`, see "From outside" |
 | `GET /api/push` | `{ key, on, refused, last? }`: what `applicationServerKey` has to be, whether news come to this device, whether the person has said no there, and what has become of the last one, a `Sent`: see "Notices" |
 | `GET /api/push/phones` | `{ id, name, on, last? }[]`: the devices that get news, or have got some |
-| `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
+| `GET /api/app` | `{ version, window?: { atLogin, notices?, keys? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked. `keys` is whether the ones that call the companion on the desktop work: `false` when another program has them, missing while nobody wants them |
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
 | `GET /api/chats/:id/papers` | see "Files that a chat speaks of", as all that follow with `papers` |
 | `GET /api/chats/:id/changes?path=PATH` | `Changes`, see "What has changed" |
@@ -405,11 +410,12 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/folders/which` | `{ name, inside: string[] }` | `{ paths }`: where the folder is that was let go over the page, by its name and what is in it. Several when they cannot be told apart, none after 4 seconds |
 | `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
 | `POST /api/projects/:id/reveal?path=PATH` | | `{}`; shows the folder in the Finder, with `path` one of its working copies. Only for a window of the app |
-| `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
+| `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices?, keys? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
 | `POST /api/app/restart` | | `{}`; closes the app and opens it again. Answers that have begun go on by themselves, and nobody is asked: it is there for when the core does not answer. Only for a window of the app |
 | `POST /api/log/reveal` | | `{}`; shows the file of the log in the Finder. Only for a window of the app |
 | `POST /api/app/update` | | `{}`; closes the app and opens the newer version of it. While somebody works the app asks in a window of macOS first. Only for a window of the app |
 | `POST /api/app/microphone` | | `{}`; opens the settings of macOS where the microphone is allowed. Only for a window of the app |
+| `POST /api/app/slate` | `{ wish }`: `"close"`, `"app"`, `{ chat }` or `{ begun }`, both with the id of a chat | `{}`; what the slate of the companion on the desktop wants: to be closed, the window of the app, a chat in that window, or to be closed because something was said in that chat. Only for a window of the app |
 | `DELETE /api/projects/:id` | | `{}`; the folder itself is never touched |
 | `POST /api/accounts` | `{ provider, name }` | `Account`, signed out |
 | `DELETE /api/accounts/:id` | | `{}`; never the Mac's own one |
@@ -1151,6 +1157,30 @@ A notice of the app takes its sound from the bundle, and macOS plays it as loud 
 the app only the main window does that, and only while it is in front: otherwise there is a notice. A browser on this Mac is not told
 while the app is there. A push cannot bring a sound of its own, so a phone makes that of its system, or none (`silent`) when this one
 is switched off or another was heard a moment ago. `packaging/sounds/make.ts` makes the files.
+
+While the companion is on the desktop and in sight he says it in place of the app, and the notice comes after a minute in which
+nobody has done anything about it (`Speech` in `apps/server/src/companion.rs`). A phone hears of it as always.
+
+## The companion on the desktop
+
+The page keeps all of it in the settings, and the app follows them:
+
+| Setting | |
+| --- | --- |
+| `companion` | Who he is. Without it there is nobody |
+| `companionOut` | `true`: he stands on the desktop and not over the field in the windows of the app. In browsers nothing changes |
+| `companionAway` | Until when he is not seen there: a moment, or `true` until he is called |
+| `companionStays` | `true`: he stays also while somebody else sees the screen |
+| `companionKeys` | `false`: no keys open his slate. Which ones is `keys.slate`, without it `alt+shift+Space` |
+| `companionOffered` | `true`: the wardrobe has offered it once, or he was let out already |
+
+`apps/server/src/companion.rs` decides what he shows over all chats, what he says and what may be answered there: a yes only to what is
+`light`, and only while every letter of it is seen. Where he was put is kept for every display in `companion.json` beside the data. Who he is
+and the keys go along in the profile. The rest belongs to one Mac: on another one there are other programs, and others who see it.
+
+He holds out a slate, the small card on which one gives him a task. It is a page of its own, `/slate`, or `/slate?chat=ID` to go on with a
+chat. The app opens it in a window, changes its address when it is opened once more, and tells it with the event `gorynych:opened`. What
+it wants of the app goes through the service, `POST /api/app/slate`.
 
 ## Windows
 

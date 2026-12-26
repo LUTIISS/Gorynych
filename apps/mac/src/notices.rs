@@ -221,6 +221,8 @@ pub fn count(chats: usize) {
 
 #[cfg(test)]
 mod tests {
+    use gorynych_server::news::Kind;
+
     use super::*;
 
     #[test]
@@ -233,6 +235,7 @@ mod tests {
             who,
             text,
             can: Can::Reply,
+            kind: Kind::Ended,
             quiet: false,
             sound: None,
         };

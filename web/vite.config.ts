@@ -98,6 +98,15 @@ export default defineConfig({
     // Only the first screen has a limit, and that one ends the build (`lightAtFirst`).
     chunkSizeWarningLimit: 1000,
   },
+  // The slate of the companion on the desktop is a page of its own (src/slate). Built together the two would share their script,
+  // and then every phone would have to fetch two.
+  environments: { slate: { consumer: "client", build: { rollupOptions: { input: "slate.html" }, emptyOutDir: false } } },
+  builder: {
+    async buildApp({ build, environments }) {
+      await build(environments.client!);
+      await build(environments.slate!);
+    },
+  },
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",

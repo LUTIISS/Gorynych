@@ -12,7 +12,8 @@ export interface BoundsHere {
   hints: Partial<Record<Mode, string>>;
   /** For a line of a menu. */
   summary: string;
-  open(): void;
+  /** Missing where there is no page that could show them, as on the slate on the desktop. */
+  open?(): void;
 }
 
 export function useBoundsHere(chain: Chain): BoundsHere {

@@ -27,6 +27,7 @@ For whoever uses it, and for whoever wants to know where to look when something 
 | `gorynych-tunnel` | Keeps the address for a phone | While access from anywhere is on |
 | `gorynych-ear` | Turns speech into text | While somebody dictates, and up to five minutes longer |
 | `gorynych-draw` | Draws pages of files, without a way to anything else on the disk | For a part of a second |
+| The companion on the desktop | Shows how things are in all chats, and speaks when something has changed | Only when somebody has let him out. The card for a task is a page of its own as long as it is open, and three minutes longer |
 
 All of them end with the app. A server or a build that an agent has started may go on: it stands above the composer of its chat, with its address
 and a button to stop it, and the app asks about it when it is closed. It never ends one by itself, somebody may be looking at that very server.
@@ -45,6 +46,7 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | The address for a phone | `outside` |
 | Where agents ask before they do something, while there are boundaries for them | `gates` |
 | When nobody could come in, and what became of the notifications: a week of each, without a word of any chat | `pauses.json`, `misses.json`, `pushes.json` |
+| Where the windows and the companion stand | `windows.json`, `companion.json` |
 | Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
 
 When the usual page does not open, “Help”, “What Is Broken…” in the menu opens a plain one, which the app writes itself. The chat that did not

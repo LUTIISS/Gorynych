@@ -64,6 +64,7 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }
   const Icon = mode ? modeIcons[mode] : Split;
   const upTo = mode && ALONE.includes(mode) ? bounds.upTo : undefined;
   const name = [mode ? modeShortNames[mode] : text.mode.differ, upTo].filter(Boolean).join(", ");
+  const label = mode ? text.mode.button(name) : name;
   const keysOf = useKeysOf();
   return (
     <DropdownMenu.Root>
@@ -72,7 +73,8 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }
           variant="ghost"
           size="compact"
           disabled={disabled}
-          aria-label={mode ? text.mode.button(name) : name}
+          aria-label={label}
+          title={crowded ? label : undefined}
           className={cn("min-w-0 shrink gap-1.5 px-2.5", mode ? modeTones[mode] : "text-soft-foreground")}
         >
           <Icon />
@@ -109,11 +111,13 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }
             ))}
           </DropdownMenu.RadioGroup>
           <DropdownMenu.Separator className={menuLine} />
-          <DropdownMenu.Item onSelect={bounds.open} className={cn(menuItem, "gap-3")}>
-            <Fence className="text-muted-foreground" />
-            <span className="min-w-0 flex-1">{text.bounds.title}</span>
-            <span className="text-muted-foreground">{bounds.summary}</span>
-          </DropdownMenu.Item>
+          {bounds.open ? (
+            <DropdownMenu.Item onSelect={bounds.open} className={cn(menuItem, "gap-3")}>
+              <Fence className="text-muted-foreground" />
+              <span className="min-w-0 flex-1">{text.bounds.title}</span>
+              <span className="text-muted-foreground">{bounds.summary}</span>
+            </DropdownMenu.Item>
+          ) : null}
           {onEach ? (
             <DropdownMenu.Item onSelect={onEach} className={cn(menuItem, "gap-3")}>
               <SlidersHorizontal className="text-muted-foreground" />

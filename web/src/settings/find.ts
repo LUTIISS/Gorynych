@@ -15,6 +15,8 @@ export interface Place {
   says?(text: Text): string;
   /** What people type who look for it. For most of them it stands in `text.setup.find`. */
   find?(text: Text): readonly string[];
+  /** Only a window of the app has it, so nobody else is led there. */
+  app?: boolean;
 }
 
 const both = (...all: string[]) => all.join(" ");
@@ -45,6 +47,13 @@ export const places: readonly Place[] = [
   page("wardrobe"),
   { section: "wardrobe", line: "themes", name: ({ wardrobe }) => wardrobe.themes, says: ({ setup }) => allOf(setup.palettes) },
   { section: "wardrobe", line: "companions", name: ({ wardrobe }) => wardrobe.companions, says: ({ companion }) => both(companion.lead, allOf(companion.names)) },
+  {
+    section: "wardrobe",
+    line: "desktop",
+    name: ({ setup }) => setup.lines.onDesktop,
+    says: ({ companion }) => both(companion.leadOut, companion.stepsAside, companion.stepsAsideHint),
+    app: true,
+  },
   { section: "wardrobe", line: "icons", name: ({ wardrobe }) => wardrobe.icons, says: ({ icons }) => Object.values(icons.all).flat().join(" ") },
   page("voice"),
   { section: "voice", line: "microphone", name: ({ setup }) => setup.lines.microphone },

@@ -9,6 +9,35 @@ use gorynych_core::{say, word};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+/// What it is about, for whoever has more room than a notice: the companion on the desktop (`companion.rs`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// Somebody wants to do something. `whole` is every letter that stands about it in the chat, and `light` says that a yes may come
+    /// from far away (`is_light` in the core).
+    Wants {
+        tool: String,
+        whole: String,
+        light: bool,
+    },
+    /// A question or a plan. It is answered in the chat.
+    Asks,
+    Ended,
+    /// Somebody could not finish.
+    Failed,
+}
+
+/// Every letter that stands about a question in the chat. The title comes first, unless the rest begins with it, as in `What` of
+/// web/src/thread/ask-card.tsx: a tool of a server says only there which one it is.
+fn whole(tool: &str, title: &str, detail: &str) -> String {
+    let in_one_line = |words: &str| words.trim_end_matches('…').split_whitespace().collect::<Vec<_>>().join(" ");
+    let detail = detail.trim();
+    match detail {
+        "" => title.to_owned(),
+        _ if title == tool || in_one_line(detail).starts_with(&in_one_line(title)) => detail.to_owned(),
+        _ => format!("{title}\n{detail}"),
+    }
+}
+
 /// How a plan is called in an event. An old one may be in the other language.
 const PLAN: [&str; 2] = ["План", "Plan"];
 
@@ -21,6 +50,7 @@ pub struct News {
     pub who: String,
     pub text: String,
     pub can: Can,
+    pub kind: Kind,
     /// It only says more in the place of one that was told already, so nobody has to hear it.
     pub quiet: bool,
     /// What it is heard as, unless the person has switched that off.
@@ -227,13 +257,14 @@ impl Watch {
                 self.ended.entry(chat.clone()).or_default().push((member, *status, problem.clone()));
             }
             Body::AskDone { id, .. } => words.push(Word::Take(asked(id))),
-            Body::Ask { id, title, detail, questions, tool, .. } if self.wanted != Wanted::Nothing => {
+            Body::Ask { id, title, detail, questions, tool, light, .. } if self.wanted != Wanted::Nothing => {
                 let Some(chat) = self.chats.get(chat) else { return };
                 let member = chat.members.iter().find(|member| Some(&member.id) == event.member_id.as_ref());
                 // Whoever does not wait has been given the answer by the mode already.
                 let Some(member) = member.filter(|member| member.state == MemberState::Waiting) else { return };
                 let who = name_of(member, chat);
                 let question = questions.iter().flatten().next();
+                let mut kind = Kind::Asks;
                 let (who, text, can) = match question {
                     Some(question) => {
                         (say!("{who} спрашивает", "{who} has a question"), question.question.clone(), Can::Open)
@@ -245,6 +276,7 @@ impl Watch {
                         // A yes only where all of it is seen: not to a change that has to be opened, nor to a command
                         // that goes on in the next line.
                         let can = if detail.trim() == title { Can::Allow } else { Can::Open };
+                        kind = Kind::Wants { tool: tool.clone(), whole: whole(tool, title, detail), light: *light };
                         (say!("{who} просит разрешения", "{who} asks for permission"), title.clone(), can)
                     }
                 };
@@ -255,6 +287,7 @@ impl Watch {
                     who,
                     text,
                     can,
+                    kind,
                     quiet: false,
                     sound: self.heard_as(Sound::Asks),
                 }));
@@ -295,8 +328,9 @@ impl Watch {
             (None, _) => (word!("Все закончили", "Everybody has finished").into(), names.join(", ")),
         };
         let (name, title) = (done(&chat.id), chat.title.clone());
-        let sound = self.heard_as(if failed.is_some() { Sound::Wrong } else { Sound::Ready });
-        Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: false, sound })
+        let (kind, sound) = if failed.is_some() { (Kind::Failed, Sound::Wrong) } else { (Kind::Ended, Sound::Ready) };
+        let sound = self.heard_as(sound);
+        Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, kind, quiet: false, sound })
     }
 
     /// The overview of the finished work is there. The same notice says now what it leaves to the person.
@@ -311,7 +345,7 @@ impl Watch {
         let (name, title) = (done(&chat.id), chat.title.clone());
         let text = short(chat.stands.as_deref().unwrap_or_default());
         let sound = self.heard_as(Sound::Ready);
-        News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: true, sound }
+        News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, kind: Kind::Ended, quiet: true, sound }
     }
 }
 
@@ -431,6 +465,7 @@ mod tests {
                 questions,
                 always: None,
                 beyond: Vec::new(),
+                light: false,
             },
         )
     }
@@ -495,6 +530,7 @@ mod tests {
         let failed = [turn("m0", TurnStatus::Failed, Some("Лимит исчерпан")), now(&[Idle], true)];
         let news = told(&mut watch, &failed).remove(0);
         assert_eq!((news.who.as_str(), news.text.as_str()), ("Claude: не получилось", "Лимит исчерпан"));
+        assert_eq!(news.kind, Kind::Failed);
         assert_eq!(told(&mut watch, &[turn("m0", TurnStatus::Stopped, None), now(&[Idle], true)]), []);
         assert_eq!(told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], false)]), [], "it was read at once");
     }
@@ -536,6 +572,54 @@ mod tests {
     }
 
     #[test]
+    fn whoever_has_more_room_than_a_notice_gets_all_of_the_question_and_what_the_core_says_about_it() {
+        let wish = |tool: &str, title: &str, detail: &str, light| Body::Ask {
+            id: "m0:1".into(),
+            tool: tool.into(),
+            title: title.into(),
+            detail: detail.into(),
+            questions: None,
+            always: None,
+            beyond: Vec::new(),
+            light,
+        };
+        let wants = |tool: &str, whole: &str, light| Kind::Wants { tool: tool.into(), whole: whole.into(), light };
+        let script = "cd web\npnpm test  # все";
+        for (body, kind) in [
+            (wish("Команда", "cd web pnpm test # все", script, true), wants("Команда", script, true)),
+            (wish("Команда", "git push", "git push\n", false), wants("Команда", "git push", false)),
+            (wish("Чтение", "/Users/me/notes.md", "", true), wants("Чтение", "/Users/me/notes.md", true)),
+            // The title was cut, and all of it stands below.
+            (
+                wish("Команда", "pnpm test limits…", "pnpm  test limits order", true),
+                wants("Команда", "pnpm  test limits order", true),
+            ),
+            // Without the title nobody would know what these words are for.
+            (
+                wish("Инструмент", "notion: create", "{ page: 1 }", false),
+                wants("Инструмент", "notion: create\n{ page: 1 }", false),
+            ),
+            (
+                wish("Правка", "a.ts", "a.ts\n\n- let a;\n+ let b;", true),
+                wants("Правка", "a.ts\n\n- let a;\n+ let b;", true),
+            ),
+            (wish("План", "План", "Сначала тест", false), Kind::Asks),
+        ] {
+            let news = told(&mut Watch::default(), &[now(&[Waiting], false), event("m0", body)]).remove(0);
+            assert_eq!(news.kind, kind);
+        }
+        let question = vec![Question {
+            id: "q".into(),
+            question: "Какой цвет?".into(),
+            header: None,
+            many: false,
+            options: Vec::new(),
+        }];
+        let news = told(&mut Watch::default(), &[now(&[Waiting], false), ask("m0", Some(question))]).remove(0);
+        assert_eq!(news.kind, Kind::Asks);
+    }
+
+    #[test]
     fn a_yes_is_offered_only_where_all_of_it_is_seen() {
         let long = format!("cd web && {}rm -rf ~/Documents", "pnpm build && ".repeat(25));
         let shown: String = long.chars().take(300).chain(['…']).collect();
@@ -556,6 +640,7 @@ mod tests {
                 questions: None,
                 always: None,
                 beyond: Vec::new(),
+                light: false,
             };
             let news = told(&mut watch, &[now(&[Waiting], false), event("m0", ask)]).remove(0);
             assert_eq!(news.can, can, "{title}");

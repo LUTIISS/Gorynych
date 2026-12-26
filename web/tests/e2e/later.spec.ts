@@ -12,7 +12,8 @@ test("the list of chats is there before anything else has come, and the rest fol
     await held;
     await route.continue();
   });
-  await page.goto(`${core.url}/chats`);
+  // Safari calls a page whole only when these are there as well.
+  await page.goto(`${core.url}/chats`, { waitUntil: "commit" });
   await expect(page.getByRole("main").getByRole("link", { name: /Загрузка видео/ }).first()).toBeVisible();
   await expect.poll(() => asked).toContain("chat");
   letGo();
@@ -41,7 +42,7 @@ test("without a way to the Mac a part waits, and is there as soon as the Mac is"
   await expect(messageBox(page)).toBeVisible();
   await page.waitForTimeout(1_000);
   await page.route("**/api/hello", (route) => (isAway ? route.abort() : route.continue()));
-  await page.evaluate(() => window.history.pushState({}, "", "/settings"));
+  await page.evaluate(() => window.history.pushState({}, "", "/settings/notices"));
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent("popstate")));
   // Whoever waits for longer than a moment sees that something is coming.
   await expect(page.getByRole("main").getByRole("status", { name: "Загружаю" })).toBeVisible();

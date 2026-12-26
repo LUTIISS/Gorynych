@@ -151,6 +151,26 @@ answer without a touch, and who has read for longer gets one notice too many. Wi
 **A notice that nobody has taken goes again, one that was refused does not** (`Pace` in `apps/server/src/push.rs`): after 10 seconds, a minute and
 five minutes, as long as it is news. *Not:* for hours. A notice about something that was answered long ago is worse than none.
 
+## On the desktop
+
+**The companion is drawn by the app, and his slate is a page** (`apps/mac/src/companion`, `web/src/slate`). He stands there all day, so he
+may cost next to nothing: his outlines are taken from the page once (`web/src/companion/flat.ts`), macOS draws them, and while nothing goes
+on he only looks every five seconds whether all is well. The slate has fields, lists and a microphone, so it is a page, begun when it is
+wanted and gone three minutes later. *Not:* a page for him as well. It needs some seventy megabytes instead of four.
+
+**He takes nothing away from the person**: no focus, no sound, no press that is meant for what lies behind him, no place on a screen that one
+program fills. He speaks when something has changed, once, and one press sends him away. Creatures like him in other apps stop hearing the
+mouse after some hours and want a restart, so he asks macOS now and then who would get a press on him, and is made anew (`health.rs` there).
+
+**From the desktop one allows only what can be taken back and wants nothing of others** (`is_light` in `risk.rs`), and only while all of it is seen.
+Everything else leads into the chat, where one reads what came before. *Not:* a yes to whatever fits: in passing people read the first words.
+
+**While he is in sight macOS waits a minute with a notice** (`Speech` in `apps/server/src/companion.rs`). One of the two is enough, and whoever
+was not there still gets it, with its sound. A phone hears of it at once, as always.
+
+**He steps aside while others see the screen**, as far as macOS says that they do. The function for it is not public, so it is looked for when it
+is needed, and without it he stays. The setting says that it is not always noticed. *Not:* calling it hidden from recordings.
+
 ## From outside
 
 **No port is open.** The Mac calls out, and Tailscale Funnel hands over what comes. TLS ends on the Mac, so whoever is in between sees

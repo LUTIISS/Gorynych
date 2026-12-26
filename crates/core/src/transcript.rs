@@ -449,7 +449,16 @@ fn action(id: &str, tool: &str, input: &Value, folder: &Path) -> Body {
         let title = word!("Вопрос", "Question").to_owned();
         let questions = Some(claude::questions(input));
         let (tool, detail) = (title.clone(), String::new());
-        return Body::Ask { id: id.to_owned(), tool, title, detail, questions, always: None, beyond: Vec::new() };
+        return Body::Ask {
+            id: id.to_owned(),
+            tool,
+            title,
+            detail,
+            questions,
+            always: None,
+            beyond: Vec::new(),
+            light: false,
+        };
     }
     let detail = tools::claude_change(tool, input).as_deref().and_then(tools::detail);
     let (name, title) = tools::claude(tool, input, folder);

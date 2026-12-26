@@ -19,6 +19,7 @@ import type {
   Chronicle,
   ContextFolder,
   Copies,
+  SlateWish,
   Device,
   Diary,
   Digest,
@@ -664,6 +665,9 @@ export const renewApp = () => request("POST", "/api/app/update");
 export const tellTrouble = (trouble: Trouble & { chat?: string }) => request("POST", "/api/trouble", { body: trouble });
 
 export const setUpApp = (change: { atLogin: boolean }) => request<AppSetup>("PATCH", "/api/app", { body: change });
+
+/** Only from the slate on the desktop. */
+export const askTheApp = (wish: SlateWish) => request("POST", "/api/app/slate", { body: { wish } });
 
 /** Opens the settings of macOS where the microphone is allowed. Only in a window of the app. */
 export const openMicrophoneSettings = () => request("POST", "/api/app/microphone");

@@ -287,6 +287,16 @@ test("a word of complaint finds the setting, and the page goes to its line and m
   await expect(found(page).first()).toBeVisible();
 });
 
+test("the desktop of the companion is found only where there is one: in a window of the app", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings`);
+  await finder(page).fill("питомец");
+  await expect(page.getByText("Такой настройки нет")).toBeVisible();
+  core.app = { atLogin: false, notices: true };
+  await page.reload();
+  await finder(page).fill("питомец");
+  await expect(found(page)).toHaveText([/^Спутник на рабочем столе/]);
+});
+
 test("every line that the search knows is on its page, and a link leads right to it", async ({ page, core }) => {
   core.app = { atLogin: false, notices: true };
   core.setOutside({ step: "open", address: "https://hq.example.com" });

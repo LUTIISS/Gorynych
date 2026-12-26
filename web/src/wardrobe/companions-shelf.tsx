@@ -2,16 +2,21 @@ import { cn } from "@/lib/cn";
 import { choose } from "@/companion/choices";
 import { Figure } from "@/companion/figure";
 import { companions, readCompanion } from "@/companion/mood";
+import { useIsOut } from "@/companion/outside";
+import { inApp } from "@/lib/windows";
 import { useSetting } from "@/state/settings";
 import { text } from "@/text";
+import { WhereHeStands } from "./where-he-stands";
 
 /** Who stands on the edge of the field. "Nobody" is a choice like the others, and the first one. */
 export function CompanionsShelf() {
   const words = text.companion;
   const chosen = useSetting("companion", readCompanion);
+  const isOut = useIsOut();
   return (
     <>
-      <p className="mb-3 text-small text-pretty text-muted-foreground">{words.lead}</p>
+      <p className="mb-3 text-small text-pretty text-muted-foreground">{isOut ? words.leadOut : words.lead}</p>
+      {inApp() ? <WhereHeStands who={chosen} isOut={isOut} /> : null}
       <div role="radiogroup" aria-label={words.title} className="grid w-full grid-cols-3 gap-2 @md:grid-cols-4 @2xl:grid-cols-6">
         {(["none", ...companions] as const).map((who) => (
           <label

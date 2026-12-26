@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type AtWork, Figure } from "@/companion/figure";
 import type { Pose } from "@/companion/kit";
 import { readCompanion } from "@/companion/mood";
+import { useIsOut } from "@/companion/outside";
 import { ProviderMark } from "@/components/provider-mark";
 import { cn } from "@/lib/cn";
 import { readIcon } from "@/state/look";
@@ -16,12 +17,13 @@ const SHOWS = 9_000;
 
 /**
  * Everything together, as it is worn: a chat at half its size, with the drawing of the theme beside the field, the companion on the
- * edge of it, larger than he is, and the icon in a Dock. A press on what he can do shows it.
+ * edge of it or on the Dock, larger than he is there, and the icon in that Dock. A press on what he can do shows it.
  */
 export function Mirror() {
   const words = text.wardrobe;
   const who = useSetting("companion", readCompanion);
   const icon = useSetting("icon", readIcon);
+  const isOut = useIsOut();
   const [pose, setPose] = useState<Pose>("rests");
   const [isShowing, setShowing] = useState(false);
   useEffect(() => {
@@ -33,6 +35,8 @@ export function Mirror() {
     setPose(next);
     setShowing(true);
   };
+
+  const figure = who === "none" ? null : <Figure who={who} pose={pose} atWork={atWork} busy={isShowing} className="h-14" />;
 
   return (
     <section aria-label={words.mirror} className="@container">
@@ -55,7 +59,7 @@ export function Mirror() {
               <Lane provider="codex" lines={["w-11/12", "w-3/5"]} />
             </div>
           </div>
-          <Field>{who === "none" ? null : <Figure who={who} pose={pose} atWork={atWork} busy={isShowing} className="h-14" />}</Field>
+          <Field>{isOut ? null : figure}</Field>
         </div>
       </div>
 
@@ -77,7 +81,9 @@ export function Mirror() {
             ))}
           </div>
         )}
-        <span aria-hidden="true" className="flex shrink-0 items-center gap-2 self-center rounded-2xl border bg-raised p-2">
+        <span aria-hidden="true" className="relative flex shrink-0 items-center gap-2 self-center rounded-2xl border bg-raised p-2">
+          {/* On the Dock and in front of the window, as on the desktop */}
+          {isOut ? <span className="absolute end-1 bottom-full">{figure}</span> : null}
           <span className="size-10 rounded-[23%] bg-track" />
           <span className="size-10 overflow-hidden rounded-[23%]">
             <img src={`/icons/choice/${icon}.svg`} alt="" className="size-full scale-[1.243]" />

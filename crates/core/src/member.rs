@@ -462,13 +462,15 @@ impl Work {
                 }
                 // A yes for good does not reach beyond the boundaries.
                 let always = need.lasting().filter(|_| beyond.is_empty()).map(str::to_owned);
+                // Whoever has drawn a line wants to see what goes over it.
+                let light = beyond.is_empty() && risk::is_light(&need, &self.folder, &core.context_of(&id));
                 if let Some(tool) = &waits {
                     core.asks_about_deed(&id, tool);
                 }
                 self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask, need, tool: waits });
                 // In this order: whoever sees the ask must find the member waiting.
                 core.set_state(&id, MemberState::Waiting);
-                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always, beyond });
+                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always, beyond, light });
             }
             // The boundaries speak here, and for a key also the mode: nobody else asks about that one. What the mode has to say about
             // everything else comes when the program really asks.

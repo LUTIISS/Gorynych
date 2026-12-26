@@ -22,7 +22,7 @@ use wry::{
 };
 
 /// The page reads this to tell a Mac from a phone. The key of the window comes after it.
-const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+pub const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
 /// What a page has to say to the app.
 pub enum Said {
@@ -299,7 +299,7 @@ pub fn dress_all(theme: Option<Theme>) -> Option<Theme> {
     Some(if &*now == dark { Theme::Dark } else { Theme::Light })
 }
 
-fn is_ours(url: &str, origin: &str) -> bool {
+pub fn is_ours(url: &str, origin: &str) -> bool {
     url.strip_prefix(origin).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
 }
 

@@ -21,6 +21,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | ask | A program wants a yes, a choice or a plan approved. It waits as long as it has to | «просит разрешения», “asks for permission” |
 | need | What an ask is about, in one shape for all programs (`risk.rs`) | |
 | act | What a command does, by its name: commit, push, merge, publish (`risk/acts.rs`) | |
+| light | Of an ask: one may say yes to it from far away, without the chat (`is_light` in `risk.rs`) | |
 | refusal | A no of the core for something beyond the boundaries. It stands in the chat and can be allowed after all, once or for good (`let_through` in `bounds.rs`) | «Один раз», “Just this once” |
 | mode | How much an agent decides by itself: `ask`, `edits`, `auto`, `full`, `plan`, `program` | «Решает сам», “Decides on its own” |
 | draft, begun | What was typed and not sent. `begun.rs` keeps it on the Mac | «Черновик», “Draft” |
@@ -104,7 +105,9 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | wardrobe | Where theme, companion and icon are tried on | «Гардероб», “Wardrobe” |
 | palette | The colours of a theme, by name | «Палитра», “Palette” |
 | companion, hero, pose | A figure at the field, how it is drawn, and what it does | «Спутник», “Companion” |
-| mood | What a companion should show, read from the chats (`mood.ts`) | |
+| mood | What a companion should show, read from the chats (`mood.ts`). On the desktop from all of them (`companion.rs`) | |
+| slate | The small card on which one gives the companion on the desktop a task (`web/src/slate`) | «Что сделать?», “What should be done?” |
+| balloon | What he says there (`balloon.rs`). Bubbles are the quick replies | |
 | ink | A colour of a drawing, one for day and one for night | |
 
 ## Only in the code

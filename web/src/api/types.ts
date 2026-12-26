@@ -717,6 +717,8 @@ export type EventBody =
       always?: string;
       /** What of it is beyond the boundaries, the furthest at the end: this is why somebody is asked. */
       beyond?: Act[];
+      /** It can be taken back and wants nothing of anybody else, so a yes needs no more than the question itself. */
+      light?: boolean;
     }
   | {
       kind: "ask_done";
@@ -1845,7 +1847,12 @@ export interface AppSetup {
   atLogin: boolean;
   /** macOS shows its notices. Missing while the person has not been asked. */
   notices?: boolean;
+  /** The keys that call the companion on the desktop are ours. `false`: another program has them. Missing while nobody wants them. */
+  keys?: boolean;
 }
+
+/** What is wanted of the app on the slate that the companion on the desktop holds out (src/slate). `begun`: something was said in that chat. */
+export type SlateWish = "close" | "app" | { chat: string } | { begun: string };
 
 export interface FolderList {
   path: string;

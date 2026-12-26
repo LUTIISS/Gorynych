@@ -457,6 +457,9 @@ pub enum Body {
         /// What of it is beyond the boundaries (`bounds.rs`), the furthest at the end. This is why somebody is asked.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         beyond: Vec<Act>,
+        /// One may say yes to it from far away, without the chat around it: `is_light` in `risk.rs`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        light: bool,
     },
     AskDone {
         id: String,

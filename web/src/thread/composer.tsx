@@ -12,6 +12,7 @@ import { useNextWords } from "@/bubbles/use-next-words";
 import { askToRepeat } from "@/clock/wish";
 import { useBaked } from "@/chronicle/use-baked";
 import { readCompanion } from "@/companion/mood";
+import { useIsOut } from "@/companion/outside";
 import { Extra } from "@/components/broken";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { Button } from "@/components/ui/button";
@@ -243,7 +244,8 @@ export function Composer() {
   const isAskedAboutFolder = useBroughtNow(chat.id)?.state === "asks";
   const isEdgeFree = useEdge(members, later.length > 0 || onlySome || way !== undefined || isAskedAboutFolder);
   const who = useSetting("companion", readCompanion);
-  const companion = isEdgeFree && who !== "none" ? who : undefined;
+  const isOut = useIsOut();
+  const companion = isEdgeFree && who !== "none" && !isOut ? who : undefined;
   // Not only while the end of the chat is seen, as he is: a row that comes and goes would move that end itself.
   const isRoomy = useMedia(WIDE);
   const isMeeting = useSetting("meeting", readMeeting) === chat.id && isRoomy;

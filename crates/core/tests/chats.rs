@@ -135,6 +135,24 @@ async fn a_command_that_is_asked_about_looks_like_what_would_run() {
     }
 }
 
+/// The companion on the desktop has only the question and not the chat around it, so the core says what may be allowed there.
+#[test(flavor = "multi_thread")]
+async fn a_question_says_whether_one_may_say_yes_to_it_from_far_away() {
+    let mut desk = Desk::new().await;
+    for account in ALL {
+        let chat = desk.chat(&[account]);
+        let id = chat.members[0].id.clone();
+        for (command, expected) in [("git push origin fix-login", true), ("rm -rf ~/Documents", false)] {
+            desk.say(&chat, &format!("выполни: {command}"));
+            let (ask, body) = desk.ask().await;
+            let Body::Ask { light, .. } = body else { panic!() };
+            assert_eq!(light, expected, "{account}: {command}");
+            desk.core.answer(&ask, false, None, Default::default()).unwrap();
+            desk.turns(&[&id]).await;
+        }
+    }
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_command_waits_for_the_person_with_every_program() {
     let mut desk = Desk::new().await;

@@ -146,7 +146,7 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
   const bySetting = useMemo<Item[]>(() => {
     if (empty || alone) return [];
     // Projects, skills and subscriptions are found above under their own names.
-    const shown = findSettings(words, { isThere: ({ section }) => isThere(section) && !isOwnPage(section) }).slice(0, BY_SETTING);
+    const shown = findSettings(words, { isThere: (place) => isThere(place) && !isOwnPage(place.section) }).slice(0, BY_SETTING);
     return shown.map((place) => ({ kind: "setting", place }));
   }, [words, empty, alone, isThere]);
   const items: Item[] = [...byTitle, ...byProject, ...bySkill, ...commands, ...bySetting, ...inside];

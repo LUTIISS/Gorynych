@@ -198,7 +198,9 @@ async fn whoever_decides_by_himself_asks_beyond_the_line_and_not_before_it() {
         let (ask, body) = desk.ask().await;
         desk.core.answer(&ask, true, None, Default::default()).unwrap();
         desk.turns(&[&chat.members[0].id]).await;
-        let Body::Ask { beyond, .. } = body else { panic!("{body:?}") };
+        let Body::Ask { beyond, light, .. } = body else { panic!("{body:?}") };
+        // Whoever has drawn a line looks at what goes over it before a yes.
+        assert!(beyond.is_empty() || !light, "{command}");
         beyond
     };
     assert_eq!(asked(&mut desk, "git push -u origin fix").await, [], "only because this mode asks about every push");

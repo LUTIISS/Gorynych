@@ -269,6 +269,21 @@ const places = (): Place[] => [
     },
   },
   { name: "the settings in the app", path: "/settings", before: (core) => core.setUpdate({ version: "0.3.0" }) },
+  {
+    name: "the wardrobe, with the companion on the desktop",
+    path: "/settings/wardrobe#desktop",
+    before(core) {
+      core.app = { atLogin: false, notices: false, keys: false };
+      core.state.settings = { companion: "cat", companionOut: true, companionAway: true };
+    },
+  },
+  {
+    name: "the wardrobe, where the companion may go onto the desktop",
+    path: "/settings/wardrobe",
+    before: (core) => void (core.state.settings = { companion: "cat" }),
+  },
+  { name: "the slate on the desktop", path: "/slate", act: (page) => page.getByRole("textbox").fill(word("Почини", "Repair it")) },
+  { name: "what comes next, on the desktop", path: "/slate?chat=safari" },
   { name: "the first meeting", path: "/", before: (core) => void Object.assign(core.state, { chats: [], projects: [], settings: {} }) },
   { name: "the first page, with everything as it was", path: "/", before: (core) => void begin(core) },
   ...abovePlaces(),

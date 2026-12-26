@@ -24,11 +24,14 @@ struct Files;
 
 /// Whom the page of a phone asks whether there is a net at all, while it cannot reach this Mac (web/src/way/way.ts).
 const OTHERS: &str = "https://www.apple.com https://derp1.tailscale.com";
+/// One page for every address, and a small one for the slate on the desktop.
+const MAIN: &str = "index.html";
+const SLATE: &str = "slate.html";
 
 /// Agents write what is shown in the page. Nothing of theirs may run, and no picture of theirs may call out. The one script that
 /// stands in the page itself is let in by what it says.
 pub static RULES: LazyLock<HeaderValue> = LazyLock::new(|| {
-    let page = Files::get("index.html").map(|file| String::from_utf8_lossy(&file.data).into_owned());
+    let page = Files::get(MAIN).map(|file| String::from_utf8_lossy(&file.data).into_owned());
     let own = scripts_in(&page.unwrap_or_default())
         .map(|script| format!(" 'sha256-{}'", STANDARD.encode(Sha256::digest(script))))
         .collect::<String>();
@@ -51,10 +54,13 @@ pub async fn page(
     let path = uri.path().trim_start_matches('/');
     let (path, file) = match Files::get(path) {
         Some(file) if !path.is_empty() => (path, file),
-        _ if is_address(path) => match Files::get("index.html") {
-            Some(file) => ("index.html", file),
-            None => return StatusCode::NOT_FOUND.into_response(),
-        },
+        _ if is_address(path) => {
+            let own = file_of(path);
+            match Files::get(own) {
+                Some(file) => (own, file),
+                None => return StatusCode::NOT_FOUND.into_response(),
+            }
+        }
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     let kind = match path.rsplit('.').next() {
@@ -74,7 +80,7 @@ pub async fn page(
     let pressed = reads_brotli(&headers).then(|| Files::get(&format!("{path}.br"))).flatten();
     let is_pressed = pressed.is_some();
     let body = match path {
-        "index.html" => {
+        MAIN | SLATE => {
             let page = spoken(&String::from_utf8_lossy(&file.data), language::now());
             Body::from(match pass(&server, door, &headers, false) {
                 Pass::Yes(who) => {
@@ -99,6 +105,10 @@ pub async fn page(
 fn reads_brotli(headers: &HeaderMap) -> bool {
     let said = headers.get(header::ACCEPT_ENCODING).and_then(|value| value.to_str().ok()).unwrap_or_default();
     said.split(',').any(|one| one.split(';').next().is_some_and(|name| name.trim() == "br"))
+}
+
+fn file_of(address: &str) -> &'static str {
+    if address == "slate" { SLATE } else { MAIN }
 }
 
 /// An address of the page itself, like /chat/1. A missing file is missing. Only the name of a skill may have a dot in it: the
@@ -147,14 +157,20 @@ mod tests {
 
     #[test]
     fn nothing_russian_is_left_in_an_english_page_before_its_script_runs() {
-        let (page, manifest) =
-            (include_str!("../../../web/index.html"), include_str!("../../../web/public/manifest.webmanifest"));
-        for whole in [page, manifest] {
+        let page = include_str!("../../../web/index.html");
+        let slate = include_str!("../../../web/slate.html");
+        let manifest = include_str!("../../../web/public/manifest.webmanifest");
+        for whole in [page, slate, manifest] {
             assert_eq!(spoken(whole, Language::Ru), whole);
             let english = spoken(whole, Language::En);
             assert!(english.contains("Gorynych") && english.contains("\"en\""), "{english}");
             assert!(!english.chars().any(|letter| ('а'..='я').contains(&letter.to_lowercase().next().unwrap())));
         }
+    }
+
+    #[test]
+    fn the_slate_of_the_companion_has_a_page_of_its_own_and_every_other_address_the_usual_one() {
+        assert_eq!(["slate", "", "chat/1", "slate/1", "w/slate"].map(file_of), [SLATE, MAIN, MAIN, MAIN, MAIN]);
     }
 
     #[test]
@@ -179,6 +195,8 @@ mod tests {
         let rules = RULES.to_str().unwrap();
         let script = rules.split("; ").find(|rule| rule.starts_with("script-src")).unwrap();
         assert!(script.starts_with("script-src 'self'") && !script.contains("unsafe"), "{script}");
+        // The slate has none that stands in it, so its rules are the same.
+        assert_eq!(scripts_in(include_str!("../../../web/slate.html")).count(), 0);
         // Without a build of the page there is no script in it.
         let page = Files::get("index.html").unwrap();
         let page = std::str::from_utf8(&page.data).unwrap();
