@@ -38,9 +38,8 @@ export function ago(at: string, now: number): string {
 }
 
 export function day(at: string | number, now: number): string {
-  const date = new Date(at);
-  const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return date.toLocaleDateString(locale, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
+  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+  return write(at, sameYear ? "day" : "dayOfYear");
 }
 
 /** Over the things of one day: "Сегодня", "Вчера", "Вторник, 22 декабря", and the year when it is another one. */
@@ -70,15 +69,36 @@ const isTwelve =
   language === "en" && new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 === true;
 const hours = isTwelve ? ({ hour: "numeric", hourCycle: "h12" } as const) : ({ hour: "2-digit", hourCycle: "h23" } as const);
 
-/** "14:03", or "2:03 PM". */
-export function clock(at: string | number): string {
-  return new Date(at).toLocaleTimeString(locale, { ...hours, minute: "2-digit" });
+const shapes = {
+  clock: { ...hours, minute: "2-digit" },
+  clockWithSeconds: { ...hours, minute: "2-digit", second: "2-digit" },
+  day: { day: "numeric", month: "short" },
+  dayOfYear: { day: "numeric", month: "short", year: "numeric" },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
+
+/**
+ * To make one of these costs forty times as much as to use it, and `toLocaleTimeString` makes one every time. A long chat writes hundreds
+ * of times whenever it is drawn. They know only the time zone in which they were made, and a Mac travels while the page stays open.
+ */
+const kept = new Map<keyof typeof shapes, Intl.DateTimeFormat>();
+let zone: number | undefined;
+
+function write(at: string | number, shape: keyof typeof shapes): string {
+  const here = new Date().getTimezoneOffset();
+  if (here !== zone) kept.clear();
+  zone = here;
+  const format = kept.get(shape) ?? new Intl.DateTimeFormat(locale, shapes[shape]);
+  kept.set(shape, format);
+  const then = new Date(at);
+  // Of something that is no time it makes an error, and a whole answer would be gone for that.
+  return Number.isNaN(then.getTime()) ? "" : format.format(then);
 }
 
+/** "14:03", or "2:03 PM". */
+export const clock = (at: string | number): string => write(at, "clock");
+
 /** "14:03:21", where two tries a moment apart are to be told from each other. */
-export function clockWithSeconds(at: number): string {
-  return new Date(at).toLocaleTimeString(locale, { ...hours, minute: "2-digit", second: "2-digit" });
-}
+export const clockWithSeconds = (at: number): string => write(at, "clockWithSeconds");
 
 const tenths = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
