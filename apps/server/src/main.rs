@@ -1,6 +1,6 @@
 use anyhow::{Context as _, Result, bail};
 use gorynych_core::{Paths, language, log, say, word};
-use gorynych_server::{Home, Service, USUAL_PORT, home_address, new_link};
+use gorynych_server::{Home, Service, USUAL_PORT, home_of, new_link};
 use tokio::signal::unix::{SignalKind, signal};
 
 const HELP: [&str; 2] = [
@@ -42,8 +42,8 @@ fn main() -> Result<()> {
 async fn serve(port: u16) -> Result<()> {
     let paths = Paths::usual()?;
     log::begin(&paths.logs);
-    let service = Service::start(&paths, Home::at(port).await?).await?;
-    eprintln!("{}", say!("Горыныч работает: {}", "Gorynych is running: {}", home_address(port)));
+    let service = Service::start(&paths, Home::at(port).await?, false).await?;
+    eprintln!("{}", say!("Горыныч работает: {}", "Gorynych is running: {}", service.server.home()));
     let (mut ended, mut closed) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?);
     tokio::select! {
         _ = ended.recv() => {}
@@ -55,7 +55,7 @@ async fn serve(port: u16) -> Result<()> {
 
 fn link(port: u16) -> Result<()> {
     let paths = Paths::usual()?;
-    let (url, _) = new_link(&home_address(port), |code, ends| paths.add_link(code, ends))?;
+    let (url, _) = new_link(&home_of(&paths, port)?, |code, ends| paths.add_link(code, ends))?;
     println!(
         "{}",
         say!(

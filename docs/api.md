@@ -14,9 +14,11 @@ another: [working together](#working-together), [conversations from a terminal](
 - Every request except `GET /api/hello`, `POST /api/pair`, those under `/api/face`, three with which two Macs meet ("Other Macs") and three
   for whoever wants to come in ("The entrance") needs the cookie of a connected device. Without it the answer is
   `401 {"code":"not_connected"}` and the page shows how to connect.
-- Browsers on the Mac open `http://gorynych.localhost:<port>`. A cookie goes to every port of a name, so under plain
-  `localhost` any other local server would be given the key: there a page is sent on to the right name, and a link is
-  refused.
+- Browsers on the Mac open `http://<street>.gorynych.localhost:<port>`, and the street is another one after each start of the app
+  (`Server::home`). A cookie goes to every port of a name, so under plain `localhost` any other local server would be given the key. And while
+  the app is closed a program of somebody else may take its port: what that leaves behind in the browser stays with the old name. Under
+  every other name there is one page in plain words that says how to get in, no cookie counts, and a link is refused. Without an app
+  (`gorynych serve`) the name stays the same.
 - At this door only programs of the account are let in under which the service runs, also with a right cookie: `other_account` (403), and
   a page in plain words (`whose.rs`). Only a Gorynych of another account may knock, see "Other Macs". It is found out once for each connection, and one that is refused is closed.
 - The window of the app shows its key in `User-Agent`. It is not a device and is not in the list, and nobody asks it whose it is.

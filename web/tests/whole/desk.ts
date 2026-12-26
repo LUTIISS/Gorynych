@@ -12,7 +12,8 @@ import { BUILT, type Built } from "./build.ts";
 
 /** The real service with programs that only pretend. Here the page and the core meet, and nobody's limits are spent. */
 export class Desk {
-  readonly url: string;
+  /** The name that the service gives to browsers. Without an app it stays the same after another start. */
+  url = "";
   /** The folder of the only project there is. */
   readonly project: string;
   readonly #byNumber: string;
@@ -22,8 +23,7 @@ export class Desk {
   #service?: ChildProcess;
 
   constructor(port: number, language: Language) {
-    // The name that the service gives to browsers. Node asks by number, it may not know such names.
-    this.url = `http://gorynych.localhost:${port}`;
+    // Node may not know such names.
     this.#byNumber = `http://127.0.0.1:${port}`;
     const place = (...names: string[]) => join(this.#dir, ...names);
     this.project = place("home", "Мой проект");
@@ -62,7 +62,7 @@ export class Desk {
   async start() {
     this.#service = spawn(this.#built.gorynych, ["serve"], { env: this.#environment, stdio: "ignore" });
     for (let turn = 0; turn < 100; turn++) {
-      if (await this.answers()) return;
+      if (await this.answers()) return void (this.url ||= new URL(this.link()).origin);
       await pause(100);
     }
     throw new Error("the service has not started");

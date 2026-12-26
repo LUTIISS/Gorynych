@@ -97,7 +97,7 @@ describe("the page on the Mac itself", () => {
       vi.stubGlobal("location", new URL(address));
       return onThisMac();
     };
-    for (const name of ["gorynych.localhost", "localhost", "127.0.0.1", "[::1]"]) expect(at(`http://${name}:8800/`), name).toBe(true);
+    for (const name of ["4f2a9c1b.gorynych.localhost", "gorynych.localhost", "localhost", "127.0.0.1", "[::1]"]) expect(at(`http://${name}:8800/`), name).toBe(true);
     for (const address of ["https://gorynych.tail1a2b3c.ts.net/", "https://localhost:8443/", "http://192.168.1.20:8800/", "http://mac.local/"]) {
       expect(at(address), address).toBe(false);
     }

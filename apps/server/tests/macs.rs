@@ -53,7 +53,7 @@ async fn app(paths: Paths, port: Option<u16>) -> (Runtime, Service) {
             }
         };
         let home = tokio::time::timeout(PATIENCE, home).await.expect("its port is taken");
-        Service::start(&paths, home).await.unwrap()
+        Service::start(&paths, home, true).await.unwrap()
     });
     let service = starts.await.unwrap();
     (runtime, service)
@@ -126,11 +126,7 @@ impl Mac {
         let page = router(service.server.clone(), Door::Home);
         let port = service.port;
         let mut mac = Self { app: Some((runtime, service)), port, page, cookie: String::new(), project, dir };
-        let (link, _) = mac.link();
-        let paired = json!({ "code": link.split_once('#').unwrap().1, "name": "Chrome" });
-        let said = mac.send(Method::POST, "/api/pair", paired).await;
-        let cookie = said.headers[header::SET_COOKIE].to_str().unwrap();
-        mac.cookie = cookie.split(';').next().unwrap().to_owned();
+        mac.opens_in_a_browser().await;
         mac
     }
 
@@ -148,6 +144,7 @@ impl Mac {
         let (runtime, service) = app(paths(&self.dir), Some(self.port)).await;
         self.page = router(service.server.clone(), Door::Home);
         self.app = Some((runtime, service));
+        self.opens_in_a_browser().await;
     }
 
     /// As soon as the closed app has let go of it.
@@ -171,8 +168,23 @@ impl Mac {
         new_link(&home_address(self.port), |code, ends| self.core().add_link(code, ends, None)).unwrap()
     }
 
+    /// For another Mac.
     fn host(&self) -> String {
         format!("gorynych.localhost:{}", self.port)
+    }
+
+    /// For the browser of this one, which has another name to come in by after each start.
+    fn home(&self) -> String {
+        self.app.as_ref().unwrap().1.server.home().trim_start_matches("http://").to_owned()
+    }
+
+    /// A press in the menu of the app, and the browser is in.
+    async fn opens_in_a_browser(&mut self) {
+        let (link, _) = self.link();
+        let paired = json!({ "code": link.split_once('#').unwrap().1, "name": "Chrome" });
+        let said = self.send(Method::POST, "/api/pair", paired).await;
+        let cookie = said.headers[header::SET_COOKIE].to_str().unwrap();
+        self.cookie = cookie.split(';').next().unwrap().to_owned();
     }
 
     async fn send(&self, method: Method, path: &str, body: Value) -> Said {
@@ -180,7 +192,7 @@ impl Mac {
     }
 
     async fn send_bytes(&self, method: Method, path: &str, kind: &str, body: Vec<u8>) -> Said {
-        let request = Request::builder().method(method).uri(path).header("host", self.host());
+        let request = Request::builder().method(method).uri(path).header("host", self.home());
         let request = request.header("cookie", &self.cookie).header("x-gorynych", "1").header("content-type", kind);
         let answer = self.page.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
         let (status, headers) = (answer.status(), answer.headers().clone());
@@ -193,7 +205,7 @@ impl Mac {
     }
 
     async fn hears(&self) -> Ear {
-        let request = Request::get("/api/stream").header("host", self.host());
+        let request = Request::get("/api/stream").header("host", self.home());
         let request = request.header("cookie", &self.cookie).body(Body::empty()).unwrap();
         Ear { body: self.page.clone().oneshot(request).await.unwrap().into_body(), held: String::new() }
     }
@@ -785,7 +797,7 @@ async fn one_of_another_account_comes_in_by_its_key_and_nothing_else_of_that_acc
     // A browser over there has caught the cookie of one that is connected here.
     let page = router(server.clone(), Door::Home);
     let paired = json!({ "code": link().split_once('#').unwrap().1, "name": "Chrome" }).to_string();
-    let host = format!("gorynych.localhost:{port}");
+    let host = server.home().trim_start_matches("http://").to_owned();
     let pair = Request::post("/api/pair").header("host", &host).header("x-gorynych", "1");
     let pair = pair.header("content-type", "application/json").body(Body::from(paired)).unwrap();
     let answer = page.oneshot(pair).await.unwrap();

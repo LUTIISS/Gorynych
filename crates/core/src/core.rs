@@ -108,6 +108,12 @@ impl Paths {
         Store::open(&store)?.add_link(code_hash, expires, None)
     }
 
+    /// The same for what a service has kept for itself.
+    pub fn own(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        let store = store_in(&self.data);
+        if store.exists() { Store::open(&store)?.own(name) } else { Ok(None) }
+    }
+
     pub fn usual() -> Result<Self> {
         language::learn_from_the_mac();
         let home = std::env::home_dir().context("no home folder")?;
@@ -1921,6 +1927,11 @@ impl Core {
 
     pub fn add_link(&self, code_hash: &str, expires: i64, device: Option<&str>) -> Result<()> {
         self.lock().store.add_link(code_hash, expires, device)
+    }
+
+    /// They have no key, and no other Mac is without one either.
+    pub fn forget_browsers_of_this_mac(&self) -> Result<()> {
+        self.lock().store.forget_devices_without_a_key()
     }
 
     /// A good code turns into a device, once. Gives how it is called here, by us and by the person.

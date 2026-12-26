@@ -56,9 +56,11 @@ pub use password::Cost;
 pub use there::{Everything, is_there};
 pub use whose::home_door;
 
-/// Where browsers on this Mac open the page. They send a cookie to every port of a name, so under plain `localhost` any
-/// other server on this Mac would be given the key. This name is ours alone, and it leads to this Mac as well.
+/// The name of this Mac for the window of the app and for a Gorynych of another account. Browsers come in below it (`Server::home`): they send
+/// a cookie to every port of a name, so under plain `localhost` any other server on this Mac would be given the key.
 pub const NAME: &str = "gorynych.localhost";
+/// Under this the store keeps what stands before that name.
+const STREET: &str = "the street";
 
 /// The port that a person can remember.
 pub const USUAL_PORT: u16 = 8800;
@@ -75,6 +77,10 @@ pub enum Door {
 pub struct Server {
     pub core: Arc<Core>,
     port: u16,
+    /// Where browsers of this Mac come in: `4f2a9c1b.gorynych.localhost`. While the app is closed a program of somebody else may take its
+    /// port, and what that leaves behind in a browser (a worker that answers for us) stays with the name. So the app has another one after
+    /// each start, and a browser is let in anew, by one press in its menu.
+    street: OnceLock<String>,
     /// The public address, as soon as there is one.
     place: RwLock<Option<Arc<face::Place>>>,
     way: outside::Way,
@@ -204,6 +210,7 @@ impl Server {
         Arc::new(Self {
             core,
             port,
+            street: OnceLock::new(),
             place,
             way: Default::default(),
             questions: Default::default(),
@@ -219,6 +226,25 @@ impl Server {
             somebody: Default::default(),
             sent: Default::default(),
         })
+    }
+
+    /// A name that is known before. Nobody has asked for it yet.
+    pub fn live_in(&self, street: &str) {
+        assert!(self.street.set(street.to_owned()).is_ok(), "it has a name already");
+    }
+
+    fn street(&self) -> &str {
+        self.street.get_or_init(|| guard::secret()[..8].to_owned())
+    }
+
+    /// `host`: as a browser writes it, with the port.
+    fn is_home(&self, host: &str) -> bool {
+        self.home().strip_prefix("http://") == Some(host)
+    }
+
+    /// Where a browser on this Mac opens the page.
+    pub fn home(&self) -> String {
+        format!("http://{}.{NAME}:{}", self.street(), self.port)
     }
 
     fn keep_sent(&self, sent: sent::Sent) {
@@ -254,7 +280,7 @@ impl Server {
     /// Where a new device opens the page.
     pub fn address(&self) -> String {
         let place = self.place().filter(|_| self.is_reached());
-        place.map_or_else(|| home_address(self.port), |place| place.origin.clone())
+        place.map_or_else(|| self.home(), |place| place.origin.clone())
     }
 
     /// A device, or another Mac, is let in no more. Its open streams end.
@@ -281,6 +307,7 @@ impl Server {
     }
 }
 
+/// For the window of the app, which does not need a name of its own: it is known by its key.
 pub fn home_address(port: u16) -> String {
     format!("http://{NAME}:{port}")
 }
@@ -307,9 +334,30 @@ pub struct Service {
     _hold: Hold,
 }
 
+impl Server {
+    fn move_in(&self, is_the_app: bool) -> Result<()> {
+        if is_the_app {
+            // Their names lead nowhere any more.
+            self.core.forget_browsers_of_this_mac()?;
+        } else if let Some(kept) = self.core.own(STREET)?.and_then(|kept| String::from_utf8(kept).ok()) {
+            self.live_in(&kept);
+        }
+        self.core.keep_own(STREET, self.street().as_bytes())
+    }
+}
+
+/// Where the service that runs lets a browser in, for the command line.
+pub fn home_of(paths: &Paths, port: u16) -> Result<String> {
+    let street = paths.own(STREET)?.and_then(|kept| String::from_utf8(kept).ok());
+    let street =
+        street.context(word!("Сначала запусти службу: gorynych serve", "Start the service first: gorynych serve"))?;
+    Ok(format!("http://{street}.{NAME}:{port}"))
+}
+
 impl Service {
     /// Only programs of this account on this Mac get in. Other devices will come through a connection that the Mac opens itself.
-    pub async fn start(paths: &Paths, home: Home) -> Result<Self> {
+    /// `is_the_app`: there is a menu that leads a browser in. Without one the name stays, or the page would be lost with every start.
+    pub async fn start(paths: &Paths, home: Home, is_the_app: bool) -> Result<Self> {
         gorynych_core::program::allow_more_files();
         let hold = paths.hold()?;
         let port = home.port;
@@ -323,6 +371,7 @@ impl Service {
         core.follow_the_clock();
         core.learn_by_the_clock();
         let server = Server::new(core, port, None);
+        server.move_in(is_the_app)?;
         server.open_outside_again();
         server.meet_again()?;
         push::follow(&server, push::Pace::default())?;

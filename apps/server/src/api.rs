@@ -71,7 +71,7 @@ use crate::sent::Sent;
 use crate::there;
 use crate::trust;
 use crate::visits::not_for_a_guest;
-use crate::{App, Facts, Outside, Server, SlateWish, Wish, home_address, push, stream};
+use crate::{App, Facts, Outside, Server, SlateWish, Wish, push, stream};
 
 type Shared = State<Arc<Server>>;
 
@@ -1196,7 +1196,7 @@ async fn link(
     Query(place): Query<Where>,
 ) -> Answer<Value> {
     let keep = |code: &str, ends| server.core.add_link(code, ends, Some(&visitor.device));
-    let address = if place.here { home_address(server.port) } else { server.address() };
+    let address = if place.here { server.home() } else { server.address() };
     let (url, expires_at) = guard::new_link(&address, keep)?;
     let mut said = json!({ "url": url, "expiresAt": expires_at });
     // For a computer that cannot see the code on this screen. On this Mac nobody has to type anything.

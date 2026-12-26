@@ -13,9 +13,11 @@ use tower::ServiceExt as _;
 async fn a_stranger_gets_the_page_and_every_refusal_in_the_language_of_the_app() {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::open(&Paths::new(dir.path().join("data"))).unwrap();
-    let door = router(Server::new(core.clone(), 8800, None), Door::Home);
+    let server = Server::new(core.clone(), 8800, None);
+    server.live_in("try");
+    let door = router(server, Door::Home);
     let read = async |path: &str| {
-        let request = Request::get(path).header("host", "gorynych.localhost:8800").body(Body::empty()).unwrap();
+        let request = Request::get(path).header("host", "try.gorynych.localhost:8800").body(Body::empty()).unwrap();
         let answer = door.clone().oneshot(request).await.unwrap();
         let status = answer.status();
         (status, String::from_utf8(answer.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap())

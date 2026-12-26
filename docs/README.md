@@ -95,13 +95,13 @@ and `web/src/text`.
 ```sh
 cd web && pnpm exec vite build && pnpm mock     # the page with a pretended Mac. It prints a link; `pnpm mock en` is in English
 scripts/build.sh                                # dist/gorynych, the real service without a window
-GORYNYCH_DATA=/tmp/try dist/gorynych serve      # with data of its own, at http://gorynych.localhost:8800
+GORYNYCH_DATA=/tmp/try dist/gorynych serve      # with data of its own. It prints its address
 GORYNYCH_DATA=/tmp/try dist/gorynych link       # a link that connects one browser, once
 ```
 
 To see what you write at once, put `pnpm dev` in front of one of them: `PORT=5291 pnpm mock` and
-`GORYNYCH_CORE=http://localhost:5291 pnpm dev`, or `GORYNYCH_CORE=http://gorynych.localhost:8800 pnpm dev` before the real service (by its
-name, a number is refused). Then open the link at `http://localhost:5290/connect#CODE`, with the code out of the link.
+`GORYNYCH_CORE=http://localhost:5291 pnpm dev`, or with the address that the real service prints (by its name, a number is refused). Then open the
+link at `http://localhost:5290/connect#CODE`, with the code out of the link.
 
 | Variable | What for |
 | --- | --- |

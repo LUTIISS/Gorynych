@@ -22,7 +22,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::test;
 use tower::ServiceExt as _;
 
-const HOST: &str = "gorynych.localhost:8800";
+const HOST: &str = "try.gorynych.localhost:8800";
 const OUTSIDE: &str = "hq.example.com";
 const ORIGIN: &str = "https://hq.example.com";
 
@@ -66,6 +66,7 @@ impl Desk {
         let core = Core::open(&Paths::new(dir.path().join("data"))).unwrap();
         let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
         let server = Server::new(core.clone(), 8800, Some(ORIGIN));
+        server.live_in("try");
         let [home, outside] = [Door::Home, Door::Outside].map(|door| router(server.clone(), door));
         Self { home, outside, server, core, project, dir }
     }
@@ -1217,7 +1218,7 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     let link = desk.post(&mac, "/api/devices/link", json!({})).await.body;
     assert!(link["url"].as_str().unwrap().starts_with("https://gorynych.example.ts.net/connect#"), "{link}");
     let link = desk.post(&mac, "/api/devices/link?here=true", json!({})).await.body;
-    assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
+    assert!(link["url"].as_str().unwrap().starts_with("http://try.gorynych.localhost:8800/connect#"), "{link}");
     std::fs::write(node.join("break"), "").unwrap();
     assert_eq!(until_step(&mut stream, "broken").await["problem"], "the relay is gone");
     until_step(&mut stream, "open").await;
@@ -1228,7 +1229,7 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     assert_eq!(next.outside(), Outside::Off);
     // Nobody answers at the address any more, so a link does not lead there.
     let link = desk.post(&mac, "/api/devices/link", json!({})).await.body;
-    assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
+    assert!(link["url"].as_str().unwrap().starts_with("http://try.gorynych.localhost:8800/connect#"), "{link}");
 }
 
 /// On GitHub the page had asked, then the way broke, and only then did its stream begin. It showed the old state from then on.
@@ -2143,22 +2144,35 @@ async fn the_window_of_the_app_comes_in_by_itself_and_only_on_the_mac() {
 #[test(flavor = "multi_thread")]
 async fn a_browser_gets_its_key_only_under_a_name_of_our_own() {
     let desk = Desk::new().await;
-    for host in ["localhost:8800", "127.0.0.1:8800", "[::1]:8800"] {
+    // Also a name from an earlier start: whoever has listened there while the app was closed may have left something behind in the browser.
+    for host in
+        ["localhost:8800", "127.0.0.1:8800", "[::1]:8800", "gorynych.localhost:8800", "old.gorynych.localhost:8800"]
+    {
         let request = Request::get("/chat/1?a=b").header("host", host).body(Body::empty()).unwrap();
         let page = desk.send(request).await;
-        assert_eq!(page.status, StatusCode::TEMPORARY_REDIRECT, "{host}");
-        assert_eq!(page.headers["location"], "http://gorynych.localhost:8800/chat/1?a=b");
+        let words = page.body.as_str().unwrap();
+        assert!(page.status == StatusCode::OK && words.contains("Открой Горыныча из его меню"), "{host}: {words}");
+        assert!(!words.contains("/assets/"), "nothing of the real page is there: {host}");
         let body = json!({ "code": desk.code(), "name": "x" }).to_string();
         let request = Request::post("/api/pair").header("host", host).header("x-gorynych", "1");
         let said = desk.send(request.header("content-type", "application/json").body(Body::from(body)).unwrap()).await;
         assert_eq!((said.body["code"].as_str(), said.cookie), (Some("wrong_address"), None), "{host}");
     }
     let mac = desk.device("Mac").await;
-    let same = Server::new(desk.core.clone(), 8800, None);
-    let request =
-        Request::post("/api/devices/link").header("host", HOST).header("cookie", mac).header("x-gorynych", "1");
-    let link = desk.through(&router(same, Door::Home), request.body(Body::empty()).unwrap()).await.body;
-    assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
+    assert_eq!(desk.get(&mac, "/api/state").await.status, StatusCode::OK);
+    let link = desk.post(&mac, "/api/devices/link?here=true", json!({})).await.body;
+    assert!(link["url"].as_str().unwrap().starts_with("http://try.gorynych.localhost:8800/connect#"), "{link}");
+
+    // The app has been closed and opened again, and with that it has another name. The old cookie opens nothing there either.
+    let next = Server::new(desk.core.clone(), 8800, None);
+    let host = next.home().trim_start_matches("http://").to_owned();
+    assert_ne!(host, HOST);
+    for host in [host.as_str(), HOST] {
+        let request =
+            Request::get("/api/state").header("host", host).header("cookie", &mac).body(Body::empty()).unwrap();
+        let said = desk.through(&router(next.clone(), Door::Home), request).await;
+        assert_eq!(said.status, StatusCode::UNAUTHORIZED, "{host}");
+    }
 }
 
 #[test(flavor = "multi_thread")]
@@ -2270,8 +2284,8 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
     gorynych_stand_in::install();
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::new(dir.path().join("data"));
-    let first = Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
-    let second = Service::start(&paths, Home::anywhere().await.unwrap()).await;
+    let first = Service::start(&paths, Home::anywhere().await.unwrap(), false).await.unwrap();
+    let second = Service::start(&paths, Home::anywhere().await.unwrap(), false).await;
     assert!(second.err().unwrap().to_string().contains("уже работает"));
     assert!(Home::at(first.port).await.err().unwrap().to_string().contains("занят"));
 
@@ -2289,7 +2303,7 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
     // Accounts are looked at again and again only while a page is open, and here there has never been one.
     assert!(!first.server.core.somebody_looks());
     drop(first);
-    Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
+    Service::start(&paths, Home::anywhere().await.unwrap(), false).await.unwrap();
 }
 
 /// One request after another over the same real line.

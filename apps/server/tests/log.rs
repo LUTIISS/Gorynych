@@ -14,7 +14,7 @@ use tokio::test;
 use tower::ServiceExt as _;
 
 async fn ask(door: &Router, cookie: &str, path: &str, body: Value) -> (StatusCode, String) {
-    let request = Request::post(path).header("host", "gorynych.localhost:8800").header("x-gorynych", "1");
+    let request = Request::post(path).header("host", "try.gorynych.localhost:8800").header("x-gorynych", "1");
     let request = request.header("cookie", cookie).header("content-type", "application/json");
     let request = request.header("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1) Version/26.1 <b>");
     let answer = door.clone().oneshot(request.body(Body::from(body.to_string())).unwrap()).await.unwrap();
@@ -32,7 +32,7 @@ fn found(place: &str) -> Entry {
 }
 
 async fn read(door: &Router, cookie: &str, path: &str) -> String {
-    let request = Request::get(path).header("host", "gorynych.localhost:8800").header("cookie", cookie);
+    let request = Request::get(path).header("host", "try.gorynych.localhost:8800").header("cookie", cookie);
     let answer = door.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
     String::from_utf8(axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap()
 }
@@ -51,6 +51,7 @@ async fn whatever_goes_wrong_anywhere_is_found_in_the_log_and_nothing_private_is
     let core = Core::open(&paths).unwrap();
     let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
     let server = Server::new(core.clone(), 8800, None);
+    server.live_in("try");
     let door = router(server.clone(), Door::Home);
 
     // Something has broken on a page. A stranger has no page.

@@ -91,6 +91,7 @@ impl Desk {
 
     fn over(core: Arc<Core>, project: String, pace: Pace, dir: tempfile::TempDir) -> Self {
         let server = Server::new(core.clone(), 8800, Some(ORIGIN));
+        server.live_in("try");
         server.entrance.hurry(pace);
         let (told, finger) = (Arc::<Mutex<Vec<Told>>>::default(), Arc::new(Mutex::new(true)));
         let (hears, touches) = (Arc::clone(&told), Arc::clone(&finger));
@@ -230,7 +231,7 @@ async fn a_wrong_password_says_nothing_about_what_was_wrong() {
     state.is(StatusCode::UNAUTHORIZED, "not_connected");
     // On the Mac itself there is a window, and a link.
     let at_home =
-        Request::post("/api/entrance/enter").header("host", "gorynych.localhost:8800").header("x-gorynych", "1");
+        Request::post("/api/entrance/enter").header("host", "try.gorynych.localhost:8800").header("x-gorynych", "1");
     let body = Body::from(json!({ "password": PASSWORD }).to_string());
     let said = desk.through(&desk.home, at_home.header("content-type", "application/json").body(body).unwrap()).await;
     said.is(StatusCode::UNPROCESSABLE_ENTITY, "refused");
@@ -648,12 +649,12 @@ async fn how_one_gets_in_is_changed_by_the_owner_and_by_nobody_else() {
     }
     let codes = desk.password().await;
     // A browser beside the app has no finger to ask for.
-    let request = Request::post("/api/pair").header("host", "gorynych.localhost:8800").header("x-gorynych", "1");
+    let request = Request::post("/api/pair").header("host", "try.gorynych.localhost:8800").header("x-gorynych", "1");
     let body = Body::from(json!({ "code": desk.code(), "name": "Safari" }).to_string());
     let request = request.header("content-type", "application/json").body(body).unwrap();
     let browser = desk.through(&desk.home, request).await.new_cookie();
     let request =
-        Request::post("/api/entrance/password").header("host", "gorynych.localhost:8800").header("x-gorynych", "1");
+        Request::post("/api/entrance/password").header("host", "try.gorynych.localhost:8800").header("x-gorynych", "1");
     let request = request.header("cookie", browser).header("content-type", "application/json");
     let said = desk.through(&desk.home, request.body(Body::from(new.to_string())).unwrap()).await;
     said.is(StatusCode::FORBIDDEN, "in_the_window");
@@ -717,7 +718,7 @@ async fn whatever_comes_in_is_told_on_the_mac() {
     desk.show("", &phone).await;
     // Whoever only shows the face again is no news.
     desk.show(&cookie, &phone).await;
-    let request = Request::post("/api/pair").header("host", "gorynych.localhost:8800").header("x-gorynych", "1");
+    let request = Request::post("/api/pair").header("host", "try.gorynych.localhost:8800").header("x-gorynych", "1");
     let body = Body::from(json!({ "code": desk.code(), "name": "Safari" }).to_string());
     let request = request.header("content-type", "application/json").body(body).unwrap();
     desk.through(&desk.home, request).await.new_cookie();

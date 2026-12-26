@@ -168,9 +168,11 @@ async fn whoever_comes_in_is_told_on_the_phones_that_are_there_and_leaves_the_nu
     desk.core.set(quiet.as_object().unwrap()).unwrap();
     push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
     let keep = |code: &str, ends| desk.core.add_link(code, ends, None);
-    let (url, _) = new_link("http://gorynych.localhost:8800", keep).unwrap();
+    let (url, _) = new_link(&desk.server.home(), keep).unwrap();
     let pair = json!({ "code": url.split_once('#').unwrap().1, "name": "Safari" });
-    let request = Request::post("/api/pair").header("host", "gorynych.localhost:8800").header("x-gorynych", "1");
+    let request = Request::post("/api/pair")
+        .header("host", desk.server.home().trim_start_matches("http://"))
+        .header("x-gorynych", "1");
     let request = request.header("content-type", "application/json").body(Body::from(pair.to_string())).unwrap();
     let said = router(desk.server.clone(), Door::Home).oneshot(request).await.unwrap();
     assert_eq!(said.status(), StatusCode::OK);

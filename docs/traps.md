@@ -135,7 +135,11 @@ than a phone does and turns nobody away (`guests.go`), and nothing loads itself 
 remembers and greets them, and a helper that ends says goodbye to every line (`sayGoodbye`).
 
 **A cookie of `localhost` goes to every port of the Mac**, and so to every other server that somebody develops there. *Now:* the page lives
-at `gorynych.localhost`, and a page that asks by number is refused.
+below `gorynych.localhost`, and a page that asks by number is refused.
+
+**What a stranger leaves in a browser outlives the stranger.** While the app is closed any program may listen at its port. If the person opens
+the bookmark then, that program can leave a worker behind which later answers for us, with the cookie of the person. *Now:* the name for
+browsers of this Mac is another one after each start of the app, and the menu leads there (`Server::home`).
 
 **A chat that was left open on the Mac was never told to the phone, up to 0.12.1.** The window still lay in front, before nobody, so every
 answer counted as read at once. *Now:* `lies_open` in `somebody.rs` asks macOS whether somebody is there.

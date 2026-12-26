@@ -58,7 +58,9 @@ impl Address {
             return None;
         }
         let host = host.to_ascii_lowercase();
-        let is_here = [NAME, "localhost", "127.0.0.1"].contains(&host.as_str());
+        // The link for a browser on this Mac has a name in front (`Server::home`), and leads to the same door.
+        let is_here = [NAME, "localhost", "127.0.0.1"].contains(&host.as_str())
+            || host.strip_suffix(NAME).is_some_and(|street| street.ends_with('.'));
         let address = match scheme {
             "https" if !is_here => Self { far: true, host, port: port.unwrap_or(443) },
             // Without a seal nothing leaves this Mac.

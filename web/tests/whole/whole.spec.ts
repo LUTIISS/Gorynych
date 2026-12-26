@@ -207,10 +207,14 @@ test("the device that is disconnected sees nothing more", async ({ page, desk })
   await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
 });
 
-test("a browser that was sent to the plain address finds its way to the right one", async ({ page, desk }) => {
+test("a browser that comes by the plain address is told how it gets in, and finds nothing of the page there", async ({ page, desk }) => {
   await connect(page, desk);
-  await page.goto(`${desk.url.replace("gorynych.localhost", "localhost")}/accounts`);
-  await expect(page).toHaveURL(`${desk.url}/accounts`);
+  const { port } = new URL(desk.url);
+  for (const name of ["localhost", "gorynych.localhost"]) {
+    await page.goto(`http://${name}:${port}/accounts`);
+    await expect(page.getByRole("heading", { level: 1, name: "Открой Горыныча из его меню" })).toBeVisible();
+  }
+  await page.goto(`${desk.url}/accounts`);
   await expect(page.getByRole("heading", { level: 1, name: "Подписки" })).toBeVisible();
 });
 

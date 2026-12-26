@@ -111,6 +111,33 @@ pub fn of_another_account() -> Response {
     page
 }
 
+/// For a browser on this Mac that comes by a name from before, or by the number of the port.
+pub fn through_the_menu(server: &Server) -> Response {
+    let title = word!("Открой Горыныча из его меню", "Open Gorynych from its menu");
+    let (way, why) = if server.app.get().is_some() {
+        (
+            word!(
+                "В меню «Горыныч» наверху экрана выбери «Открыть в браузере». Страница откроется сразу, входить не нужно.",
+                "In the menu “Gorynych” at the top of the screen choose “Open in Browser”. The page opens at once, and there is nothing to sign in to."
+            ),
+            word!(
+                "Так после каждого запуска: пока приложение закрыто, на его месте может ждать чужая программа, и по прежнему адресу она бы осталась.",
+                "It is so after each start: while the app is closed a program of somebody else may wait in its place, and at the old address it would stay."
+            ),
+        )
+    } else {
+        (
+            word!(
+                "Набери в терминале gorynych link и открой ссылку.",
+                "Type gorynych link in a terminal and open the link."
+            ),
+            word!("Она сработает один раз.", "It works once."),
+        )
+    };
+    let body = format!("<h1>{title}</h1><p>{way}</p><p class=\"quiet\">{why}</p>");
+    whole(title, &body, LIGHT_OF_THE_MAC, false)
+}
+
 /// Somebody has held the core for long. It knows as well who may come in, so nobody else is told more than this.
 fn held() -> &'static str {
     word!(

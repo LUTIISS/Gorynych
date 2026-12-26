@@ -17,7 +17,7 @@ use gorynych_core::{Core, Paths, language, log};
 use gorynych_core::{note, say, word};
 use gorynych_server::companion::{self, Around, Away, Chosen, Key, Shown, Speech, keys};
 use gorynych_server::news::{ASK, Can, Kind as Reason, News, Now, Watch, Word};
-use gorynych_server::{Facts, Home, Server, Service, SlateWish, Update, Wish as Asked, home_address, new_link};
+use gorynych_server::{Facts, Home, Server, Service, SlateWish, Update, Wish as Asked, new_link};
 use objc2::MainThreadMarker;
 use objc2_foundation::NSString;
 use serde_json::{Map, Value};
@@ -124,7 +124,7 @@ pub fn run(check: bool) -> ! {
 
 async fn start(paths: &Paths, check: bool) -> Result<Service> {
     let home = if check { Home::anywhere().await? } else { Home::usual().await? };
-    Service::start(paths, home).await
+    Service::start(paths, home, true).await
 }
 
 fn fail(check: bool, problem: &anyhow::Error) -> ! {
@@ -144,7 +144,6 @@ struct Desk {
     keep: Keep,
     origin: String,
     key: String,
-    port: u16,
     wishes: EventLoopProxy<Wish>,
     /// Only while the app is running for the person.
     notices: Option<Notices>,
@@ -190,7 +189,6 @@ impl Desk {
             keep,
             origin,
             key,
-            port: service.port,
             wishes,
             notices: None,
             now: Now::default(),
@@ -392,7 +390,7 @@ impl Desk {
                     });
                 }
                 Event::UserEvent(Wish::Pick(pick)) => {
-                    self.pick(pick, core, target);
+                    self.pick(pick, &service.server, target);
                     // macOS changes a mark with the press itself, also when nothing has come of it.
                     if let Some((menu, icon)) = &kept {
                         let marks = menu.as_ref().ok().map(|(_, marks)| marks);
@@ -973,7 +971,8 @@ impl Desk {
         self.keep.save(windows);
     }
 
-    fn pick(&mut self, pick: Pick, core: &Core, target: &EventLoopWindowTarget<Wish>) {
+    fn pick(&mut self, pick: Pick, server: &Server, target: &EventLoopWindowTarget<Wish>) {
+        let core = &server.core;
         match pick {
             Pick::Show => self.main.show(),
             Pick::NewChat => self.main.go("/new"),
@@ -991,7 +990,7 @@ impl Desk {
                     self.main.tell("no-chat-to-detach");
                 }
             }
-            Pick::Browser => match new_link(&home_address(self.port), |code, ends| core.add_link(code, ends, None)) {
+            Pick::Browser => match new_link(&server.home(), |code, ends| core.add_link(code, ends, None)) {
                 Ok((url, _)) => open_in_browser(&url),
                 Err(problem) => note!("{problem:#}"),
             },

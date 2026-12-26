@@ -261,7 +261,7 @@ Whoever works on it, a person or an agent, begins with [AGENTS.md](AGENTS.md). Y
 
 ```sh
 scripts/build.sh            # dist/gorynych, the service without a window
-dist/gorynych serve         # http://gorynych.localhost:8800, reachable from this Mac only
+dist/gorynych serve         # reachable from this Mac only. It prints its address
 dist/gorynych link          # a link that connects one browser, once, for 5 minutes
 packaging/macos/bundle.sh   # dist/Gorynych.app and dist/Gorynych-macOS.zip
 ```

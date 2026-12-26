@@ -1,10 +1,12 @@
-/** The names under which the service lets its own Mac in, as in apps/server/src/guard.rs. From outside one comes by https. */
+/** The names under which the service is reached from its own Mac, as in apps/server/src/guard.rs. From outside one comes by https. */
 const HOME = ["gorynych.localhost", "localhost", "127.0.0.1", "[::1]"];
+/** A browser has a name of its own in front of it, another one after each start of the app. */
+const isHome = (host: string) => HOME.includes(host) || host.endsWith(`.${HOME[0]}`);
 
 /** The page is open on the Mac itself. There nobody is asked for a face, and the app shows the news. */
 export function onThisMac(): boolean {
   const { protocol, hostname } = globalThis.location ?? {};
-  return protocol === "http:" && HOME.includes(hostname);
+  return protocol === "http:" && isHome(hostname);
 }
 
 /** The code of a connection link, from the whole link or from its end. */

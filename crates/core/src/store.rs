@@ -1935,6 +1935,15 @@ impl Store {
 
     // Devices
 
+    /// Whoever comes from outside makes a key in the first minutes, and another Mac brings one.
+    pub fn forget_devices_without_a_key(&self) -> Result<()> {
+        let gone = "SELECT id FROM device WHERE passkey IS NULL AND mac IS NULL";
+        self.db.execute(&format!("DELETE FROM link WHERE device IN ({gone})"), [])?;
+        self.db.execute(&format!("DELETE FROM push WHERE device IN ({gone})"), [])?;
+        self.db.execute("DELETE FROM device WHERE passkey IS NULL AND mac IS NULL", [])?;
+        Ok(())
+    }
+
     /// `device`: who has made it. It goes with the device.
     pub fn add_link(&self, code: &str, expires: i64, device: Option<&str>) -> Result<()> {
         self.db.execute("DELETE FROM link WHERE expires < ?", [jiff::Timestamp::now().as_second()])?;

@@ -13,7 +13,7 @@ use axum::Json;
 use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{IntoResponse, Response};
 use gorynych_core::word;
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
@@ -25,7 +25,7 @@ use crate::entrance::{Came, NEEDS_A_FACE};
 use crate::face::{self, Place, bad_key};
 use crate::page::RULES;
 use crate::visits::{self, OF_A_GUEST, Visit, day, not_for_a_guest};
-use crate::{Door, NAME, News, Server, mac};
+use crate::{Door, NAME, News, Server, mac, plain};
 
 const COOKIE: &str = "gorynych";
 /// Devices that were connected when the app had another name.
@@ -130,8 +130,7 @@ pub async fn from_our_page(
     let host = host(headers).to_owned();
     let name = host.strip_suffix(&format!(":{}", server.port)).unwrap_or_default();
     let known = match door {
-        // Under the name from before one is sent on to the right one.
-        Door::Home => [NAME, "127.0.0.1", "localhost", "[::1]", "fugue.localhost"].contains(&name),
+        Door::Home => means_this_mac(name),
         Door::Outside => server.place().is_some_and(|place| place.host == host),
     };
     if !known {
@@ -148,9 +147,9 @@ pub async fn from_our_page(
     if page && server.guests.who(headers).is_some() {
         return mac::not_from_there();
     }
-    if door == Door::Home && name != NAME && page && !is_window(&server, headers) {
-        let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
-        return Redirect::temporary(&format!("{}{path}", crate::home_address(server.port))).into_response();
+    // A browser is only let in where it was led to since the app was started (`Server::home`), so the page is nowhere else.
+    if door == Door::Home && page && !server.is_home(&host) && !is_window(&server, headers) {
+        return plain::through_the_menu(&server);
     }
     let changes = !matches!(*request.method(), Method::GET | Method::HEAD);
     // A foreign page can send a form here, but it can neither add a header of its own nor hide where it is from.
@@ -180,6 +179,12 @@ pub async fn from_our_page(
         headers.insert(name, HeaderValue::from_static(value));
     }
     response
+}
+
+/// Every name under which a program of this Mac reaches this port, also those that browsers have had before.
+fn means_this_mac(name: &str) -> bool {
+    [NAME, "127.0.0.1", "localhost", "[::1]"].contains(&name)
+        || name.strip_suffix(NAME).is_some_and(|street| street.ends_with('.'))
 }
 
 /// The window of the app. It is not a device: nobody connects it, and nobody can take it away.
@@ -286,7 +291,11 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
     if let Some(visit) = visit(server, door, headers) {
         return if fresh { Pass::Guest } else { Pass::Yes(visit.id) };
     }
-    let token = cookie(headers).filter(|token| door == Door::Home || !token.starts_with(OF_THIS_MAC));
+    let own = format!("{OF_THIS_MAC}{}-", server.street());
+    let token = cookie(headers).filter(|token| match door {
+        Door::Home => token.starts_with(&own),
+        Door::Outside => !token.starts_with(OF_THIS_MAC),
+    });
     let known = token.and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
     let Some(known) = known else { return Pass::Stranger };
     if door == Door::Home {
@@ -520,15 +529,18 @@ pub async fn pair(
     headers: HeaderMap,
     Json(pair): Json<Pair>,
 ) -> Result<Response, Refused> {
-    if door == Door::Home && !host(&headers).starts_with(NAME) {
-        // The cookie would go to every other server under that name.
+    if door == Door::Home && !server.is_home(host(&headers)) {
+        // The cookie would go to every other server under that name, or to whoever has listened there while the app was closed.
         return Ok(refuse(
             StatusCode::MISDIRECTED_REQUEST,
             "wrong_address",
             word!("Открой ссылку такой, какая она есть", "Open the link exactly as it is"),
         ));
     }
-    let token = if door == Door::Home { format!("{OF_THIS_MAC}{}", secret()) } else { secret() };
+    let token = match door {
+        Door::Home => format!("{OF_THIS_MAC}{}-{}", server.street(), secret()),
+        Door::Outside => secret(),
+    };
     let Some((id, name)) = server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? else {
         tokio::time::sleep(Duration::from_millis(400)).await;
         return Ok(refuse(StatusCode::GONE, "bad_link", old_link()));
