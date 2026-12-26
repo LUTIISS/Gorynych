@@ -39,8 +39,25 @@ were green. *Now:* `go_back_to` in `store.rs`, and units that fill a database up
 fell over, and with it went the task that had to say that the program was gone. *Now:* that is said before anything is written down, and
 whoever hears nothing more of a program takes it for gone (`member.rs`).
 
+**In the app "Save" did nothing in three places, up to 0.15.1.** The window asks the app before it writes anything to the disk, and the app
+knew the addresses one by one. The codes to come back with, which are shown only once, the file for another Mac and a file from the tree of a
+project were not among them. The tests press the same in a browser, and that asks nobody. *Now:* a unit in `sheet.rs` knows every place of
+the page that saves something, and when nothing was saved the app says so.
+
 **git had not answered, and that passed for "there is nothing".** With its working copy went a `.env` that was nowhere else. *Now:* `unsure`
-in `worktrees.rs`. An `unwrap_or_default` behind a question about what may be deleted is a mistake.
+in `worktrees.rs`. An `unwrap_or_default` behind a question about what may be deleted is a mistake. Up to 0.15.1 it stood in two more places:
+an overview that could not be read was replaced by an empty one, with the lines of the person in it, and on a drive that was away all skills
+had been deleted.
+
+**What was read counted as read before it was kept.** On a full disk the deeds of a chat were gone until the next start of the app: it was not
+read again, and what was found in it had only been in the hands of whoever had failed. *Now:* what is found has its place first
+(`chronicle.rs`), or a chat counts as read only when all of it was (`listen` in `replies.rs`).
+
+**A working copy of a large project never came, up to 0.15.1.** git had twenty seconds for everything, also for laying down a hundred
+thousand files, and was ended in the middle. *Now:* `patience` in `trees.rs`, and the page waits as long.
+
+**One drive that slept hid the home folder.** All of them were gone through in one row, and the time was over before another had its turn.
+*Now:* each is asked by itself, and nobody waits twice for the same one (`ask` in `apps/server/src/folders.rs`).
 
 ## Two things in the wrong order
 
@@ -76,7 +93,9 @@ ended for not hearing. *Now:* `is_answering` in `agent.rs`.
 Mac the question was here first. *Now:* it waits until all is read that was said before it (`Knocks` in `agent.rs`).
 
 **A phone lost its line, and half of the files were back.** The work of a request ends where it is as soon as nobody waits for the answer.
-*Now:* what changes something, waits, and changes more goes through `to_the_end` in `once.rs`.
+Mended where it was found, and up to 0.15.1 it was so in five other places: a member was asked once more and nobody told it to begin, lines
+stood in a file and in no chat, half of a working copy kept its name. *Now:* every request that changes something goes on to its end
+(`to_its_end` in `apps/server/src/api.rs`), and `GET` changes nothing.
 
 **It was in the file, and nobody was told.** The step after it had found no room, and the page sent the message once more. *Now:* what belongs
 together is one write (`all_or_nothing`), and what is only noted does not keep the news from anybody.
@@ -112,6 +131,9 @@ and ends with the answer to it (`has_answered`): `what_is_allowed_once_does_not_
 
 **A refusal was copied into a branch and still belonged to the first chat.** “Allow” there would have changed the other chat and spoken into
 it. *Now:* `copy_events` gives it a new name. Whatever has an id inside of an event needs that, see [how-to/event.md](how-to/event.md).
+
+**`make ship` pushed, and no boundary had seen it, up to 0.15.1.** Its `Makefile` had a comment in the letters of Windows, and what is no UTF-8 counted
+as an empty file. *Now:* `words_in` in `risk.rs` reads what it can, and never opens a pipe.
 
 ## The page
 
