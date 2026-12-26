@@ -1132,13 +1132,16 @@ impl Core {
 
     /// Changes what is named and leaves the rest. `null` forgets a setting.
     pub fn set(&self, changes: &serde_json::Map<String, serde_json::Value>) -> Result<()> {
+        self.set_in(&self.lock(), changes)
+    }
+
+    fn set_in(&self, inner: &Inner, changes: &serde_json::Map<String, serde_json::Value>) -> Result<()> {
         let is_none = |(name, value): (&String, &serde_json::Value)| {
             name.is_empty() || name.len() > 60 || value.to_string().len() > 20_000
         };
         if changes.iter().any(is_none) {
             bail!(word!("Такую настройку не сохранить", "This setting cannot be saved"));
         }
-        let inner = self.lock();
         inner.store.all_or_nothing(|| {
             let mut all = changes.iter();
             all.try_for_each(|(name, value)| inner.store.set(name, Some(value).filter(|value| !value.is_null())))
@@ -1533,14 +1536,22 @@ impl Core {
             .open_ask(ask)?
             .always
             .context(word!("Это можно разрешить только один раз", "This can only be allowed once"))?;
-        let mut names = self.allowed_for_good();
-        if !names.contains(&name) {
-            names.push(name);
-            self.set(&[(ALLOWED.to_owned(), serde_json::json!(names))].into_iter().collect())?;
-        }
+        self.add_to_the_allowed(name)?;
         self.answer(ask, true, None, Answers::new())?;
         // Others may be waiting for the same.
         self.look_again();
+        Ok(())
+    }
+
+    /// Under one lock: of two that are pressed at the same moment the second one would write down the list without the first.
+    fn add_to_the_allowed(&self, name: String) -> Result<()> {
+        let inner = self.lock();
+        let kept = inner.store.settings()?.remove(ALLOWED);
+        let mut names: Vec<String> = kept.and_then(|names| serde_json::from_value(names).ok()).unwrap_or_default();
+        if !names.contains(&name) {
+            names.push(name);
+            self.set_in(&inner, &[(ALLOWED.to_owned(), serde_json::json!(names))].into_iter().collect())?;
+        }
         Ok(())
     }
 
@@ -2620,7 +2631,21 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use super::{noted_after, thin_out, title_of};
+    use super::{Core, Paths, noted_after, thin_out, title_of};
+
+    #[tokio::test]
+    async fn of_many_who_are_allowed_for_good_at_the_same_moment_nobody_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(&Paths::new(dir.path().join("data"))).unwrap();
+        std::thread::scope(|scope| {
+            for press in 0..8 {
+                let core = &core;
+                scope
+                    .spawn(move || (0..10).for_each(|n| core.add_to_the_allowed(format!("tool-{press}-{n}")).unwrap()));
+            }
+        });
+        assert_eq!(core.allowed_for_good().len(), 80);
+    }
 
     #[test]
     fn a_very_long_answer_is_not_written_down_a_hundred_times() {
