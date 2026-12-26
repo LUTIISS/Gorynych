@@ -553,4 +553,6 @@ async fn heard(agent: &mut Option<Agent>) -> Option<Out> {
     }
 }
 
-pub const PATIENCE: Duration = Duration::from_secs(15 * 60);
+/// How long a program is kept after its last answer. `claude` holds 130 MB before anybody has asked it anything and several
+/// hundred after a long conversation, and it is there again in a second or two: longer than one reads an answer is a waste.
+pub const PATIENCE: Duration = Duration::from_secs(5 * 60);

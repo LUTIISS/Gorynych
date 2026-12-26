@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { waiting } from "@/lib/chats";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
+import { later } from "@/lib/later";
 import { chatAddress, openChatWindow } from "@/lib/windows";
 import { callListBack, useRoomForPaper } from "@/papers/here";
-import { BesideChat } from "@/papers/panel";
 import { Rail, Sidebar } from "@/shell/sidebar";
 import { keepSidebarWidth, USUAL_WIDTH, useSidebarWidth } from "@/shell/sidebar-width";
 import { TabBar } from "@/shell/tab-bar";
@@ -24,6 +24,9 @@ import type { Trouble } from "@/state/trouble";
 import { lastOne, neighbour, nextNeeding } from "@/state/walk";
 import { type Called, nextAskHere } from "@/thread/asks-by-keys";
 import { text } from "@/text";
+
+/** It stands beside the chat, and comes with it. */
+const BesideChat = later(() => import("@/later/chat").then((file) => file.BesideChat));
 
 /** The frame around every page. On a phone a chat or a skill takes the whole screen, and the tabs stay with the lists. */
 export function Shell({ children }: { children: ReactNode }) {

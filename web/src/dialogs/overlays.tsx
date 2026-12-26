@@ -1,28 +1,35 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useRoute } from "wouter";
-import { BoundsDialog } from "@/bounds/bounds-dialog";
-import { RepeatDialog } from "@/clock/repeat-dialog";
-import { ReturnDialog } from "@/copies/return-dialog";
-import { AddAccountDialog } from "@/dialogs/add-account";
-import { ChatQuestions } from "@/dialogs/chat-questions";
-import { ChatSettingsDialog } from "@/dialogs/chat-settings";
-import { DeviceLinkDialog } from "@/dialogs/device-link";
-import { FoldersDialog } from "@/dialogs/folders";
-import { SignInDialog } from "@/dialogs/sign-in";
-import { PictureViewer } from "@/files/viewer";
+import { wish } from "@/clock/wish";
+import { later, Once } from "@/lib/later";
 import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
-import { OverviewDrawer } from "@/overview/panel";
-import { PaperPreview } from "@/papers/preview";
+import { pointed } from "@/papers/pointed";
 import { PaperSheet } from "@/papers/sheet";
-import { ProfileSaveDialog } from "@/profile/save-dialog";
-import { ProfileTakeDialog } from "@/profile/take-dialog";
-import { SearchDialog } from "@/search/search-dialog";
-import { BringDialog } from "@/sessions/bring/bring-dialog";
-import { SessionQuestion } from "@/sessions/question";
-import { CommandDialog } from "@/sessions/to-terminal";
+import { wanted } from "@/sessions/to-terminal";
+import { asked } from "@/state/chat-actions";
 import { isCovered, useShortcut } from "@/state/shortcuts";
-import { TaskDrawer } from "@/task/panel";
-import { BroughtDialog } from "@/trust/brought-dialog";
+import { useStore } from "@/state/store";
+
+const SearchDialog = later(() => import("@/later/places").then((file) => file.SearchDialog));
+const FoldersDialog = later(() => import("@/later/places").then((file) => file.FoldersDialog));
+const ChatSettingsDialog = later(() => import("@/later/chat").then((file) => file.ChatSettingsDialog));
+const ChatQuestions = later(() => import("@/later/places").then((file) => file.ChatQuestions));
+const PaperPreview = later(() => import("@/later/chat").then((file) => file.PaperPreview));
+const OverviewDrawer = later(() => import("@/later/chat").then((file) => file.OverviewDrawer));
+const PictureViewer = later(() => import("@/later/files").then((file) => file.PictureViewer));
+const SignInDialog = later(() => import("@/later/places").then((file) => file.SignInDialog));
+const AddAccountDialog = later(() => import("@/later/places").then((file) => file.AddAccountDialog));
+const DeviceLinkDialog = later(() => import("@/later/places").then((file) => file.DeviceLinkDialog));
+const RepeatDialog = later(() => import("@/later/chat").then((file) => file.RepeatDialog));
+const CommandDialog = later(() => import("@/later/places").then((file) => file.CommandDialog));
+const SessionQuestion = later(() => import("@/later/places").then((file) => file.SessionQuestion));
+const BringDialog = later(() => import("@/later/places").then((file) => file.BringDialog));
+const ReturnDialog = later(() => import("@/later/places").then((file) => file.ReturnDialog));
+const BoundsDialog = later(() => import("@/later/places").then((file) => file.BoundsDialog));
+const BroughtDialog = later(() => import("@/later/chat").then((file) => file.BroughtDialog));
+const ProfileTakeDialog = later(() => import("@/later/places").then((file) => file.ProfileTakeDialog));
+const ProfileSaveDialog = later(() => import("@/later/places").then((file) => file.ProfileSaveDialog));
+const TaskDrawer = later(() => import("@/later/places").then((file) => file.TaskDrawer));
 
 /** All dialogs that have an address. Any page can open them, for example a new chat opens the sign-in. */
 export function Overlays() {
@@ -52,41 +59,86 @@ export function Overlays() {
   const session = useSubject(name === "session", overlay.subject);
   const boundsOf = useSubject(name === "bounds", overlay.subject);
   const broughtTo = useSubject(name === "brought", overlay.subject);
-  const is = (wanted: OverlayName) => name === wanted;
+  const is = (one: OverlayName) => name === one;
+  // These are opened from anywhere, without an address.
+  const isPointed = useStore(pointed, (now) => now !== null);
+  const hasCommand = useStore(wanted, (now) => now !== undefined);
+  const isAsked = useStore(asked, (now) => now !== null);
+  const isWished = useStore(wish, (now) => now !== null);
   return (
     <>
-      <SignInDialog open={is("sign-in")} accountId={signIn} onClose={close} />
-      <AddAccountDialog
-        open={is("add-account")}
-        provider={provider === "claude" || provider === "codex" ? provider : undefined}
-        onClose={close}
-        onAdded={(accountId) => overlay.replace("sign-in", accountId)}
-      />
-      <FoldersDialog open={is("folders")} contextOf={contextOf ?? undefined} onClose={close} />
-      <DeviceLinkDialog open={is("device-link")} onClose={close} />
-      <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
-      <BoundsDialog open={is("bounds")} subject={boundsOf} onClose={close} />
-      <BroughtDialog open={is("brought")} chatId={broughtTo} onClose={close} />
-      <PictureViewer
-        open={is("picture")}
-        id={picture}
-        chatId={chat?.id}
-        onShow={(id) => replace("picture", id)}
-        onClose={close}
-      />
-      <SessionQuestion open={is("session")} subject={session} onClose={close} />
-      <BringDialog open={is("bring")} onClose={close} />
-      <ReturnDialog open={is("return")} onClose={close} />
-      <ProfileTakeDialog open={is("profile")} onClose={close} />
-      <ProfileSaveDialog open={is("profile-save")} onClose={close} />
-      <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
-      <OverviewDrawer />
+      <Once when={is("sign-in")}>
+        <SignInDialog open={is("sign-in")} accountId={signIn} onClose={close} />
+      </Once>
+      <Once when={is("add-account")}>
+        <AddAccountDialog
+          open={is("add-account")}
+          provider={provider === "claude" || provider === "codex" ? provider : undefined}
+          onClose={close}
+          onAdded={(accountId) => overlay.replace("sign-in", accountId)}
+        />
+      </Once>
+      <Once when={is("folders")}>
+        <FoldersDialog open={is("folders")} contextOf={contextOf ?? undefined} onClose={close} />
+      </Once>
+      <Once when={is("device-link")}>
+        <DeviceLinkDialog open={is("device-link")} onClose={close} />
+      </Once>
+      <Once when={is("settings")}>
+        <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
+      </Once>
+      <Once when={is("bounds")}>
+        <BoundsDialog open={is("bounds")} subject={boundsOf} onClose={close} />
+      </Once>
+      <Once when={is("brought")}>
+        <BroughtDialog open={is("brought")} chatId={broughtTo} onClose={close} />
+      </Once>
+      <Once when={is("picture")}>
+        <PictureViewer
+          open={is("picture")}
+          id={picture}
+          chatId={chat?.id}
+          onShow={(id) => replace("picture", id)}
+          onClose={close}
+        />
+      </Once>
+      <Once when={is("session")}>
+        <SessionQuestion open={is("session")} subject={session} onClose={close} />
+      </Once>
+      <Once when={is("bring")}>
+        <BringDialog open={is("bring")} onClose={close} />
+      </Once>
+      <Once when={is("return")}>
+        <ReturnDialog open={is("return")} onClose={close} />
+      </Once>
+      <Once when={is("profile")}>
+        <ProfileTakeDialog open={is("profile")} onClose={close} />
+      </Once>
+      <Once when={is("profile-save")}>
+        <ProfileSaveDialog open={is("profile-save")} onClose={close} />
+      </Once>
+      <Once when={is("search")}>
+        <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
+      </Once>
+      <Once when={is("overview")}>
+        <OverviewDrawer />
+      </Once>
       <PaperSheet />
-      <PaperPreview />
-      <TaskDrawer />
-      <CommandDialog />
-      <ChatQuestions />
-      <RepeatDialog />
+      <Once when={isPointed}>
+        <PaperPreview />
+      </Once>
+      <Once when={is("task")}>
+        <TaskDrawer />
+      </Once>
+      <Once when={hasCommand}>
+        <CommandDialog />
+      </Once>
+      <Once when={isAsked}>
+        <ChatQuestions />
+      </Once>
+      <Once when={isWished}>
+        <RepeatDialog />
+      </Once>
     </>
   );
 }

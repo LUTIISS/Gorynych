@@ -2,9 +2,7 @@ import { Button } from "@/components/ui/button";
 import { useOverlay } from "@/lib/overlay";
 import { Coming } from "@/overview/at-hand";
 import type { Sheet } from "@/overview/edits";
-import { readChosen, writerName, writerOf } from "@/overview/writer";
-import { useData } from "@/state/data";
-import { useSetting } from "@/state/settings";
+import { useWriterName } from "@/overview/use-writer";
 import { text } from "@/text";
 
 interface FirstTimeProps {
@@ -15,16 +13,6 @@ interface FirstTimeProps {
   none: string;
   willWrite(name: string): string;
   onMake(): void;
-}
-
-/** Who would write one, by name. Undefined when there is nobody who could. */
-export function useWriterName(): string | undefined {
-  const accounts = useData((data) => data.accounts);
-  const chosen = useSetting("digest", asItIs);
-  const writer = writerOf(accounts, readChosen(chosen));
-  if (writer) return writerName(writer);
-  // Right after the start of the Mac nobody is known to be signed in, and most likely somebody is.
-  return accounts.some(({ status }) => status === "checking") ? text.overview.somebody : undefined;
 }
 
 /** Before the first one: who will write it and from what. It costs a little, so it begins with a press. */
@@ -62,8 +50,6 @@ export function FirstTime({ sheet, making, none, willWrite, onMake }: FirstTimeP
     </div>
   );
 }
-
-const asItIs = (value: unknown) => value;
 
 interface ProblemProps {
   problem: string;

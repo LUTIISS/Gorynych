@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
-import { BoardScreen } from "@/board/board-screen";
 import { Broken } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -9,25 +8,14 @@ import { Overlays } from "@/dialogs/overlays";
 import { Confirming } from "@/face/confirming";
 import { Lock, Splash } from "@/face/lock";
 import { ROOMY, useMedia } from "@/lib/hooks";
+import { fetchAhead, later } from "@/lib/later";
 import { onThisMac } from "@/lib/link";
-import { LibraryScreen } from "@/library/library-screen";
-import { OverviewWindow } from "@/overview/window-screen";
-import { PaperWindow } from "@/papers/window-screen";
-import { SortingScreen } from "@/sorting/sorting-screen";
-import { WorktreesScreen } from "@/worktrees/worktrees-screen";
-import { ProjectScreen } from "@/project/project-screen";
-import { AccountsScreen } from "@/screens/accounts";
-import { ChatScreen } from "@/screens/chat";
 import { ChatsScreen } from "@/screens/chats";
 import { ConnectScreen } from "@/screens/connect";
 import { HomeScreenStep } from "@/screens/home-screen";
-import { NewChatScreen } from "@/screens/new-chat";
 import { NewKeyScreen } from "@/screens/new-key";
-import { ProjectsScreen } from "@/screens/projects";
 import { StrangerScreen } from "@/screens/stranger";
-import { SessionsScreen } from "@/sessions/sessions-screen";
 import { type SettingsSection, settingsAddress } from "@/settings/map";
-import { SettingsScreen } from "@/settings/settings-screen";
 import { Notices } from "@/shell/notices";
 import { Screen } from "@/shell/screen";
 import { Shell } from "@/shell/shell";
@@ -37,11 +25,35 @@ import { beginSession, tryNow, useSession } from "@/state/session";
 import { useStore } from "@/state/store";
 import { welcome } from "@/state/welcome";
 import { text } from "@/text";
-import { FilesScreen } from "@/tree/files-screen";
 import { WayToTheMac } from "@/way/steps";
 
 /** With everything that a gingerbread in the hand is made of, and hardly anybody goes there every day. */
 const ChronicleScreen = lazy(() => import("@/chronicle/chronicle-screen"));
+
+/** A place that takes longer than the blink of an eye says that it is coming. */
+function OnItsWay() {
+  return (
+    <div role="status" aria-label={text.common.loading} className="animate-fade-late p-5 pt-10 md:p-10">
+      <div className="skeleton h-40 rounded-xl" />
+    </div>
+  );
+}
+
+// The frame and the list of chats come at once: a phone begins with them. These follow, the most wanted first.
+const ChatScreen = later(() => import("@/later/chat").then((file) => file.ChatScreen), OnItsWay);
+const NewChatScreen = later(() => import("@/later/chat").then((file) => file.NewChatScreen), OnItsWay);
+const SettingsScreen = later(() => import("@/later/places").then((file) => file.SettingsScreen), OnItsWay);
+const AccountsScreen = later(() => import("@/later/places").then((file) => file.AccountsScreen), OnItsWay);
+const ProjectsScreen = later(() => import("@/later/places").then((file) => file.ProjectsScreen), OnItsWay);
+const ProjectScreen = later(() => import("@/later/places").then((file) => file.ProjectScreen), OnItsWay);
+const FilesScreen = later(() => import("@/later/places").then((file) => file.FilesScreen), OnItsWay);
+const WorktreesScreen = later(() => import("@/later/places").then((file) => file.WorktreesScreen), OnItsWay);
+const SortingScreen = later(() => import("@/later/places").then((file) => file.SortingScreen), OnItsWay);
+const BoardScreen = later(() => import("@/later/places").then((file) => file.BoardScreen), OnItsWay);
+const LibraryScreen = later(() => import("@/later/places").then((file) => file.LibraryScreen), OnItsWay);
+const SessionsScreen = later(() => import("@/later/places").then((file) => file.SessionsScreen), OnItsWay);
+const OverviewWindow = later(() => import("@/later/places").then((file) => file.OverviewWindow), OnItsWay);
+const PaperWindow = later(() => import("@/later/files").then((file) => file.PaperWindow), OnItsWay);
 
 export function App() {
   const [path] = useLocation();
@@ -56,6 +68,11 @@ function Connected({ path }: { path: string }) {
   const isNew = useStore(welcome, (value) => value);
   useEffect(beginSession, []);
   useSignsOfThePerson();
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(fetchAhead, 300);
+    return () => clearTimeout(timer);
+  }, [ready]);
 
   if (phase === "stranger" || phase === "link_or_face") return <StrangerScreen />;
   if (phase === "make_key") return <NewKeyScreen />;

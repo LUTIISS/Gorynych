@@ -46,6 +46,10 @@ async fn whoever_works_is_told_with_what_they_hold_and_whoever_has_finished_with
     let until: jiff::Timestamp = health.programs[0].rests_until.as_ref().unwrap().parse().unwrap();
     let minutes = until.duration_since(jiff::Timestamp::now()).as_secs() / 60;
     assert_eq!(minutes, 9, "ten minutes in this test");
+    // Whoever has just finished is kept for the next question, also when others are let go.
+    desk.core.let_rest(Duration::from_secs(60));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(desk.core.health().programs.len(), 1);
     // With a press it is closed now, and the conversation goes on as if nothing had happened.
     desk.core.let_all_rest();
     desk.health_until(|health| health.programs.is_empty()).await;

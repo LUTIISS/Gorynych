@@ -39,10 +39,28 @@ export function createStore<T>(initial: T): Store<T> {
   };
 }
 
-/** A hidden page gets no frames, and the count in its tab still has to change. */
+/** How often a page that nobody sees is told. The count in its tab still has to change, but nobody reads the words as they come. */
+const UNSEEN = 2000;
+const waiting = new Set<() => void>();
+let listens = false;
+
+/** A hidden page gets no frames. The window of the app is hidden for days while agents write, and each telling draws a chat anew. */
 function nextFrame(callback: () => void) {
-  if (document.hidden) setTimeout(callback, 200);
-  else requestAnimationFrame(callback);
+  if (!listens) document.addEventListener("visibilitychange", tellAll);
+  listens = true;
+  waiting.add(callback);
+  const run = () => {
+    if (waiting.delete(callback)) callback();
+  };
+  if (document.hidden) setTimeout(run, UNSEEN);
+  else requestAnimationFrame(run);
+}
+
+/** Whoever turns to the page sees at once how things are, and what waited for a frame does not wait for days. */
+function tellAll() {
+  const all = [...waiting];
+  waiting.clear();
+  for (const tell of all) tell();
 }
 
 /** `select` has to return the same reference while nothing has changed. */

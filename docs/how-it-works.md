@@ -8,7 +8,7 @@ For whoever uses it, and for whoever wants to know where to look when something 
   other second. A restart, a power cut and a crash leave all of it there.
 - **Gorynych opens by itself only when it may.** That is “Open at login” in the settings, off until somebody switches it on. Its windows come
   back to where they were.
-- **Agents neither start by themselves nor stay for nothing.** The program of an agent is started when somebody writes to it, and closed after 15
+- **Agents neither start by themselves nor stay for nothing.** The program of an agent is started when somebody writes to it, and closed after 5
   quiet minutes. Its memory is free then, and the conversation stays.
 - **An answer that breaks off with the app goes on by itself.** After an update always. After a crash when that was less than an hour ago. After a
   restart of the Mac when the app is opened within an hour of the sign-in, also when the Mac has waited for its password all night. The agents
@@ -20,7 +20,7 @@ For whoever uses it, and for whoever wants to know where to look when something 
 | Who | What for | When it comes and goes |
 | --- | --- | --- |
 | The app | Keeps the chats, gives the agents their work, shows the window | As long as nobody quits it. A closed window does not stop it |
-| `claude`, `codex`, `agy` | The agents. Every member of every chat has a program of its own, 200 to 400 MB | From the first message until 15 minutes after the last answer |
+| `claude`, `codex`, `agy` | The agents. Every member of every chat has a program of its own, 200 to 400 MB | From the first message until 5 minutes after the last answer, and one minute while the Mac is short of memory |
 | The same for a few seconds | To ask for the limits, one after another | Every five minutes while a window can be seen |
 | `gorynych-tunnel` | Keeps the address for a phone | While access from anywhere is on |
 | `gorynych-ear` | Turns speech into text | While somebody dictates, and up to five minutes longer |

@@ -10,17 +10,16 @@ import { Button } from "@/components/ui/button";
 import { leaveLineFirst, useFocusReturn } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tooltip";
 import { SPACIOUS, TOUCH, useMedia, WIDE } from "@/lib/hooks";
+import { later } from "@/lib/later";
 import { useOverlay } from "@/lib/overlay";
 import { openOverviewWindow } from "@/lib/windows";
 import { ArrangeMenu } from "@/overview/arrange-menu";
 import { arrange, type Face, NARROWEST, USUAL_WIDTH, useArrangement, WIDEST } from "@/overview/arrangement";
 import { useBrief, write } from "@/overview/brief";
-import { ChatFace } from "@/overview/chat-face";
 import type { Say } from "@/overview/context";
 import { make, useDigest } from "@/overview/digest";
 import { FaceSwitch } from "@/overview/face-switch";
 import { Head, Made, Renew } from "@/overview/head";
-import { Overview } from "@/overview/overview";
 import { bringBack, useIsOut } from "@/overview/own-window";
 import { useSayInChat } from "@/overview/say";
 import { AnswersFoot } from "@/overview/take-over";
@@ -28,6 +27,9 @@ import { useData } from "@/state/data";
 import { letNoticeBe } from "@/state/notice";
 import { PeopleOfChat } from "@/thread/people";
 import { text } from "@/text";
+
+const Overview = later(() => import("@/later/chat").then((file) => file.Overview));
+const ChatFace = later(() => import("@/later/chat").then((file) => file.ChatFace));
 
 /** Of what the overview speaks here: the chat that is open, in a window of its own as well, and its project if it has one. */
 interface Subject {

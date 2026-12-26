@@ -21,6 +21,8 @@ use crate::room;
 const SILENT: Duration = Duration::from_secs(10 * 60);
 /// Of one core, in percent. Below it a program waits for something.
 const NOTHING_TO_SPEAK_OF: u32 = 1;
+/// So long a program is kept after its last answer while the Mac is short of memory. Otherwise it is `member::PATIENCE`.
+const WHILE_TIGHT: Duration = Duration::from_secs(60);
 /// What went wrong before that nobody wants to read about any more.
 const LATELY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const MOST_TROUBLES: usize = 20;
@@ -254,8 +256,23 @@ impl Core {
 
     /// Closes the programs that only wait. Their conversations go on whenever somebody writes.
     pub fn let_all_rest(&self) {
+        self.let_rest(Duration::ZERO);
+    }
+
+    /// Those that have waited for so long already.
+    pub fn let_rest(&self, after: Duration) {
         for (_, member) in self.agents.members() {
-            self.order_if_there(&member, Order::Rest);
+            let quiet = self.doing(&member).and_then(|(_, doing)| doing.rests);
+            if quiet.is_some_and(|since| since.elapsed() >= after) {
+                self.order_if_there(&member, Order::Rest);
+            }
+        }
+    }
+
+    /// While this Mac is short of memory nobody holds hundreds of megabytes for a question that may come.
+    pub(crate) fn make_room_in_memory(&self) {
+        if is_tight() {
+            self.let_rest(WHILE_TIGHT);
         }
     }
 

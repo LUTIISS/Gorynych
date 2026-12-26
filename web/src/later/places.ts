@@ -1,0 +1,27 @@
+/** The other places, and the dialogs that are opened from there. */
+export { BoardScreen } from "@/board/board-screen";
+export { BoundsDialog } from "@/bounds/bounds-dialog";
+export { ReturnDialog } from "@/copies/return-dialog";
+export { AddAccountDialog } from "@/dialogs/add-account";
+export { ChatQuestions } from "@/dialogs/chat-questions";
+export { DeviceLinkDialog } from "@/dialogs/device-link";
+export { FoldersDialog } from "@/dialogs/folders";
+export { SignInDialog } from "@/dialogs/sign-in";
+export { LibraryScreen } from "@/library/library-screen";
+export { OverviewWindow } from "@/overview/window-screen";
+export { ProfileSaveDialog } from "@/profile/save-dialog";
+export { ProfileTakeDialog } from "@/profile/take-dialog";
+export { ProjectScreen } from "@/project/project-screen";
+export { AccountsScreen } from "@/screens/accounts";
+export { ProjectsScreen } from "@/screens/projects";
+export { SearchDialog } from "@/search/search-dialog";
+export { BringDialog } from "@/sessions/bring/bring-dialog";
+export { CommandDialog } from "@/sessions/command-dialog";
+export { SessionQuestion } from "@/sessions/question";
+export { SessionsScreen } from "@/sessions/sessions-screen";
+export { SettingsScreen } from "@/settings/settings-screen";
+export { SortingScreen } from "@/sorting/sorting-screen";
+export { TaskDrawer } from "@/task/panel";
+export { FilesScreen } from "@/tree/files-screen";
+export { TreeFace } from "@/tree/tree-face";
+export { WorktreesScreen } from "@/worktrees/worktrees-screen";

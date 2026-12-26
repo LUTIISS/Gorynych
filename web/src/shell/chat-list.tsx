@@ -15,7 +15,7 @@ import { isOvernight } from "@/lib/time";
 import { useSlow } from "@/lib/use-slow";
 import { useStill } from "@/lib/use-still";
 import { agree, useIsOpen, useLinesOf, writeOf } from "@/overview/brief";
-import { useWriterName } from "@/overview/states";
+import { useWriterName } from "@/overview/use-writer";
 import { LiveRows } from "@/sessions/live-rows";
 import { ChatRow, DenseChatRow } from "@/shell/chat-row";
 import { ClockRow, ProjectRow } from "@/shell/project-row";

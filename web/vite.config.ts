@@ -19,6 +19,44 @@ const pressed = (): Plugin => ({
   },
 });
 
+type Files = Record<string, { type: string; fileName: string; isEntry?: boolean; imports?: string[]; code?: string }>;
+
+/** The first script with everything that has to be there before it can run. */
+function firstOf(files: Files): string[] {
+  const all = Object.values(files).filter(({ isEntry }) => isEntry).map(({ fileName }) => fileName);
+  for (const name of all) all.push(...(files[name]?.imports ?? []).filter((next) => !all.includes(next)));
+  return all;
+}
+
+/** In bytes, before it is pressed. A phone far away sees nothing until it has all of that and has read it. */
+const FIRST = 1_000_000;
+
+/** The page was one piece of 1.4 MB once. Nobody noticed how it grew, so now the build does. */
+const lightAtFirst = (): Plugin => ({
+  name: "light-at-first",
+  apply: "build",
+  generateBundle(_, files) {
+    const size = firstOf(files).reduce((sum, name) => sum + Buffer.byteLength((files as Files)[name]?.code ?? ""), 0);
+    if (size <= FIRST) return;
+    const [now, most] = [size, FIRST].map((bytes) => Math.round(bytes / 1000));
+    this.error(`The first screen needs ${now} KB of script, and ${most} KB is the limit. What not everybody needs at once comes later: src/lib/later.tsx.`);
+  },
+});
+
+/** The files that come later stand in the page by name, so that the worker of a phone keeps them together with it (public/sw.js). */
+const laterByName = (): Plugin => ({
+  name: "later-by-name",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler(_, { bundle }) {
+      const first = firstOf((bundle ?? {}) as Files);
+      const later = Object.values(bundle ?? {}).filter(({ type, fileName }) => type === "chunk" && !first.includes(fileName));
+      return later.map(({ fileName }) => ({ tag: "link", attrs: { rel: "prefetch", href: `/${fileName}` }, injectTo: "head" as const }));
+    },
+  },
+});
+
 /** Behind the words for whoever waits: Safari paints nothing at all while a style sheet in the head is on its way. */
 const wordsFirst = (): Plugin => ({
   name: "words-first",
@@ -36,7 +74,7 @@ const wordsFirst = (): Plugin => ({
 const CORE = process.env.GORYNYCH_CORE ?? "http://127.0.0.1:8800";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pressed(), wordsFirst()],
+  plugins: [react(), tailwindcss(), pressed(), lightAtFirst(), laterByName(), wordsFirst()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
@@ -57,7 +95,7 @@ export default defineConfig({
     target: ["safari17", "chrome120"],
     // Fonts stay files: inlined into the stylesheet they would all load at once, whatever the text needs.
     assetsInlineLimit: 0,
-    // One script on purpose: it comes from the Mac nearby, and the browser keeps it until the next version.
+    // Only the first screen has a limit, and that one ends the build (`lightAtFirst`).
     chunkSizeWarningLimit: 1000,
   },
   test: {

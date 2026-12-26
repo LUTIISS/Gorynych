@@ -9,7 +9,7 @@ import { intoField, useHasField } from "@/state/field";
 import { isCovered } from "@/state/shortcuts";
 import { type Desk, putAway } from "./desk";
 import { LEAST, useBeside, usePaperWidth } from "./here";
-import { PaperView } from "./paper-view";
+import { PaperView } from "./view";
 import { openedFrom } from "./use-open";
 
 /** What stands beside a chat: the files that are open, and otherwise the overview of its project. */

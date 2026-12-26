@@ -24,9 +24,9 @@ flowchart LR
   process: `Service::start` opens the core and begins everything that runs by the clock. `apps/server/src/main.rs` is the same service
   without windows. The main window only hides when it is closed, so the agents go on.
 - **One core per data folder.** `Paths::hold` locks the file `in-use`: a second core would take the work of the first for broken off.
-- **An agent is a program of its own for each member**, 200 to 400 MB. It begins with the first message and ends after 15 quiet minutes
-  (`PATIENCE` in `member.rs`); its conversation stays and is taken up again. It starts through `taskpolicy -c utility`, a class below the
-  rest of the Mac (`program::worker`), and with a clean environment (`program::command`).
+- **An agent is a program of its own for each member**, 200 to 400 MB. It begins with the first message and ends after five quiet minutes
+  (`PATIENCE` in `member.rs`), or after one while the Mac is short of memory; its conversation stays and is taken up again. It starts through
+  `taskpolicy -c utility`, a class below the rest of the Mac (`program::worker`), and with a clean environment (`program::command`).
 - **The helpers** end when their input closes, so none outlives the app. `gorynych-draw` lives for one drawing and `gorynych-ear` until
   nobody has spoken for five minutes.
 - **What agents leave running** is known by `GORYNYCH_MEMBER` in its environment (`left.rs`, `processes.rs`), also after a restart.
@@ -204,6 +204,8 @@ React without a framework around it, `wouter` for the address, Tailwind for the 
 them. `web/src/app.tsx` has all addresses. The page is built into the service (`apps/server/src/page.rs`), which writes the language, the palette and the
 theme into it before the first frame.
 
+- **The first screen comes alone.** The frame, the list of chats and the connection are one script; the chat, the files and the other places
+  follow at once (`web/src/later`, `web/src/lib/later.tsx`). The build ends when the first one is over its limit (`web/vite.config.ts`).
 - **State** lies in small stores made by `createStore`. What the Mac knows is one of them, `data`, and only `applyPush` and the answers to
   requests change it.
 - **No storage of the browser** has anything of the app in it: settings and drafts lie on the Mac, the same for every device. What a page leaves

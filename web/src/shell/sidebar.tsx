@@ -32,6 +32,7 @@ import { placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { ariaCombo, type Combo, type ShortcutId, showCombo } from "@/lib/keys";
+import { later } from "@/lib/later";
 import { useOverlay } from "@/lib/overlay";
 import { useStill } from "@/lib/use-still";
 import { inApp } from "@/lib/windows";
@@ -50,7 +51,6 @@ import { useStore } from "@/state/store";
 import { text } from "@/text";
 import { Faces } from "@/tree/faces";
 import { face } from "@/tree/state";
-import { TreeFace } from "@/tree/tree-face";
 
 const system: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/board", label: text.nav.board, icon: SquareKanban },
@@ -75,6 +75,9 @@ export function Logo({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/** The room for it is there at once, so nothing below moves. */
+const TreeFace = later(() => import("@/later/places").then((file) => file.TreeFace), () => <div className="flex-1" />);
 
 /** `children` lies over it, and belongs to it for those who listen: the edge that can be pulled. */
 export function Sidebar({ onCollapse, children }: { onCollapse(): void; children?: ReactNode }) {

@@ -105,6 +105,7 @@ impl Core {
                 core.say_what_is_due(&Timestamp::now().to_zoned_datetime(TimeZone::system()));
                 core.go_on_when_it_is_time();
                 core.look_at_the_room();
+                core.make_room_in_memory();
                 if core.lock().awake.is_somebody_at_work() {
                     core.give_a_sign();
                 }

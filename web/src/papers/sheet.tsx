@@ -9,8 +9,8 @@ import { intoField, useHasField } from "@/state/field";
 import { letNoticeBe } from "@/state/notice";
 import { choose, type Desk, lay, putAway, useDesk } from "./desk";
 import { useChatHere } from "./here";
-import { PaperView } from "./paper-view";
 import { type MayPull, PullContext } from "./pull";
+import { PaperView } from "./view";
 
 const nameOf = (path: string) => path.split("/").at(-1)!;
 
