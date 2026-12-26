@@ -47,6 +47,9 @@ pub struct Worktree {
     /// Something was done here, and the main branch has all of it, in whatever commits.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub merged: bool,
+    /// git was too slow or has failed, so it is not known what would go with the copy. That is not the same as nothing.
+    #[serde(skip)]
+    pub unsure: bool,
     /// On the disk, in bytes. Missing until it is counted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
@@ -295,7 +298,9 @@ async fn look(mut tree: Tree, around: &Around) -> Worktree {
     if tree.gone {
         return Worktree { tree, ..Worktree::default() };
     }
-    let said = folder::ask(&path).await.ok().flatten().unwrap_or_default();
+    let said = folder::ask(&path).await.ok().flatten();
+    let mut unsure = said.is_none();
+    let said = said.unwrap_or_default();
     let mut changed: Vec<String> = said.states.keys().cloned().collect();
     changed.sort();
     tree.changed = changed.len();
@@ -328,12 +333,16 @@ async fn look(mut tree: Tree, around: &Around) -> Worktree {
     if around.server || trunk.is_some() {
         let mut words = vec!["log", "--format=%s", MOST_COMMITS, "HEAD", "--not", "--remotes"];
         words.extend(trunk.iter().flat_map(|trunk| &trunk.states).map(String::as_str));
-        let only_here = trees::say(&path, &words).await.unwrap_or_default();
+        let only_here = trees::say(&path, &words).await;
+        // On a branch nothing is lost with the copy, and one that has no commit yet has nothing to be told.
+        unsure |= tree.branch.is_none() && only_here.is_err();
+        let only_here = only_here.unwrap_or_default();
         copy.alone = only_here.lines().count();
         copy.commits = few(only_here.lines().map(str::to_owned));
     }
     if tree.branch.is_none() && copy.alone > 0 {
         let branches = trees::say(&path, &["for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads"]).await;
+        unsure |= branches.is_err();
         copy.adrift = branches.is_ok_and(|branches| branches.trim().is_empty());
     }
     if !tree.main {
@@ -343,9 +352,11 @@ async fn look(mut tree: Tree, around: &Around) -> Worktree {
             lost.sort();
             lost
         });
-        copy.unknown = lost.await.unwrap_or_default();
+        let lost = lost.await;
+        unsure |= lost.is_err();
+        copy.unknown = lost.unwrap_or_default();
     }
-    copy.tree = tree;
+    (copy.tree, copy.unsure) = (tree, unsure);
     copy
 }
 
@@ -467,6 +478,12 @@ impl Core {
             ));
         }
         let copy = look(tree, &around).await;
+        if copy.unsure {
+            bail!(word!(
+                "git не ответил, и неизвестно, что пропало бы вместе с ней. Попробуй ещё раз",
+                "git did not answer, so it is not known what would be lost with it. Try again"
+            ));
+        }
         if copy.tree.changed > 0 {
             bail!(word!(
                 "В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их",

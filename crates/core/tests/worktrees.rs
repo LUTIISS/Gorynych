@@ -162,6 +162,34 @@ async fn what_git_leaves_out_goes_only_after_the_person_has_seen_it_by_name() {
     assert_eq!((free, all.server), (vec![("one", false, true)], false));
 }
 
+/// From now on git says nothing about what is in this folder, as when it takes too long, and does everything else.
+fn is_silent_about(copy: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let git = gorynych_stand_in::install().join("git");
+    let real = git.canonicalize().unwrap();
+    let words = format!(
+        "#!/bin/sh\ncase \" $* \" in *' {} status '*) exit 1 ;; esac\nexec '{}' \"$@\"\n",
+        copy.display(),
+        real.display()
+    );
+    let new = git.with_extension("new");
+    std::fs::write(&new, words).unwrap();
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(new, git).unwrap();
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_copy_of_which_git_does_not_say_what_is_in_it_stays() {
+    let desk = Desk::new().await;
+    desk.repository();
+    let copy = desk.copy("one", "b.txt").await;
+    std::fs::write(copy.join(".env"), "KEY=there is no other").unwrap();
+    is_silent_about(&copy);
+    let done = desk.drop(&copy, &[]).await;
+    assert!(copy.join(".env").exists(), "the only one there was is gone, and nobody was asked: {done:?}");
+    assert!(done.unwrap_err().contains("git не ответил"));
+}
+
 #[test(flavor = "multi_thread")]
 async fn commits_that_belong_to_no_branch_keep_their_copy() {
     let desk = Desk::new().await;
