@@ -1,5 +1,5 @@
 # The first day of a released Gorynych on a Mac that has never seen it: fetched, unpacked, allowed and opened as README.md tells a person to do
-# it, on every macOS that it is made for. After each release, and by hand. What stood on the screen can be fetched from the run as pictures.
+# it, on every macOS that GitHub has: nothing older than 15, though Gorynych runs from 14 on. After each release, and by hand. What stood on the screen can be fetched from the run as pictures.
 name: First day
 
 on:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-14, macos-15, macos-26]
+        system: [macos-15, macos-26]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     steps:
