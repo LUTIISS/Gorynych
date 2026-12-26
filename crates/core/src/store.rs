@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
-use rusqlite::{Connection, OptionalExtension as _, Row, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Row, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::AccountRef;
@@ -450,16 +450,17 @@ fn as_stored(words: &str) -> Result<String> {
     Ok(serde_json::to_string(words)?.trim_matches('"').to_owned())
 }
 
+fn note_what_is_slow(said: TraceEvent) {
+    if let TraceEvent::Profile(statement, took) = said {
+        log::stored(took, &statement.sql());
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let mut db = Connection::open(path)
             .with_context(|| say!("Не удалось открыть {}", "{} could not be opened", path.display()))?;
-        let look = |said: TraceEvent| {
-            if let TraceEvent::Profile(statement, took) = said {
-                log::stored(took, &statement.sql());
-            }
-        };
-        db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(look))?;
+        db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(note_what_is_slow))?;
         // The `gorynych link` command writes into the same file while the core runs.
         db.busy_timeout(PATIENCE)?;
         // To read one line again costs more than to look it up, and one chat is asked for in a dozen of them. Usually only 16 are kept.
@@ -480,6 +481,15 @@ impl Store {
             store.renew(version, path)?;
         }
         Ok(store)
+    }
+
+    /// Eyes of their own for what takes long to look for, while the one with the lock goes on. Nothing can be changed with them.
+    pub fn open_to_look(path: &Path) -> Result<Self> {
+        let mut db =
+            Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(note_what_is_slow))?;
+        db.busy_timeout(PATIENCE)?;
+        Ok(Self { db, owed: RefCell::default(), rested: RefCell::default() })
     }
 
     fn renew(&mut self, from: i64, path: &Path) -> Result<()> {

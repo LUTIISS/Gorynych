@@ -1241,6 +1241,12 @@ impl Core {
         Ok(())
     }
 
+    /// For what is looked for in everything that was ever said, with each letter that is typed: usually that takes some hundredths of a second, and half a second as
+    /// long as the file lies on the disk alone. With the lock everybody would wait for it.
+    fn eyes(&self) -> Result<Store> {
+        Store::open_to_look(&store_in(&self.data))
+    }
+
     /// Titles and everything that was said, without the trash.
     pub fn find(&self, asked: &str) -> Result<Found> {
         const MOST: usize = 60;
@@ -1248,12 +1254,12 @@ impl Core {
         if words.is_empty() {
             return Ok(Found { hits: Vec::new(), more: false });
         }
-        let inner = self.lock();
-        let titles = inner.store.chats()?.into_iter().filter(|chat| chat.deleted.is_none()).filter_map(|chat| {
+        let store = self.eyes()?;
+        let titles = store.chats()?.into_iter().filter(|chat| chat.deleted.is_none()).filter_map(|chat| {
             let (text, marks) = search::hit(&chat.title, &words)?;
             Some(Hit { chat_id: chat.id, seq: None, member_id: None, at: chat.updated, text, marks })
         });
-        let said = inner.store.find(&words, None, 3000)?.into_iter().filter_map(|event| said_in(event, &words));
+        let said = store.find(&words, None, 3000)?.into_iter().filter_map(|event| said_in(event, &words));
         let mut hits: Vec<Hit> = titles.collect();
         let (said, more) = search::thin_out(said, MOST);
         hits.extend(said);
@@ -1268,7 +1274,7 @@ impl Core {
         if words.is_empty() {
             return Ok(Found { hits: Vec::new(), more: false });
         }
-        let said = self.lock().store.find(&words, Some(chat), EVERYTHING)?;
+        let said = self.eyes()?.find(&words, Some(chat), EVERYTHING)?;
         let mut hits: Vec<Hit> = said.into_iter().filter_map(|event| said_in(event, &words)).take(MOST + 1).collect();
         let more = hits.len() > MOST;
         hits.truncate(MOST);
@@ -2709,6 +2715,17 @@ mod one_lock {
         let taken = taken(&core, || assert!(core.begin("m", seq, None, MemberState::Working)));
         assert_eq!(taken, 1, "whoever looks in between sees nobody at work and nothing that waits");
         assert_eq!((member().queued, member().state), (0, MemberState::Working));
+    }
+
+    #[tokio::test]
+    async fn whoever_searches_leaves_the_lock_to_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _) = with_a_message(dir.path());
+        let mut found = Vec::new();
+        let taken =
+            taken(&core, || found.extend([core.find("привет").unwrap(), core.find_in_chat("c", "привет").unwrap()]));
+        assert_eq!(found.iter().map(|found| found.hits.len()).collect::<Vec<_>>(), [1, 1]);
+        assert_eq!(taken, 0);
     }
 
     #[tokio::test]

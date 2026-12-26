@@ -608,10 +608,11 @@ struct Search {
 }
 
 async fn search(State(server): Shared, Query(Search { q, chat }): Query<Search>) -> Answer<Found> {
-    Ok(Json(match chat {
-        Some(chat) => server.core.find_in_chat(&chat, &q)?,
-        None => server.core.find(&q)?,
-    }))
+    let find = move || match chat {
+        Some(chat) => server.core.find_in_chat(&chat, &q),
+        None => server.core.find(&q),
+    };
+    Ok(Json(tokio::task::spawn_blocking(find).await??))
 }
 
 async fn add_member(
