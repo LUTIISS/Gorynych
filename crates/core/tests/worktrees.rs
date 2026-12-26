@@ -60,6 +60,18 @@ fn of<'a>(all: &'a Worktrees, branch: &str) -> &'a Worktree {
     all.copies.iter().find(|copy| copy.tree.branch.as_deref() == Some(branch)).unwrap()
 }
 
+/// Its drive is not there. Nobody finds a better name for the branch then.
+#[test(flavor = "multi_thread")]
+async fn what_is_wrong_with_the_folder_is_not_told_as_a_mistake_in_the_name_of_a_branch() {
+    let desk = Desk::new().await;
+    desk.repository();
+    let name = "Так ветку назвать нельзя";
+    let says = async |branch: &str| desk.core.add_tree(&desk.project, branch).await.unwrap_err().to_string();
+    assert_eq!((says("a..b").await, says("--force").await), (name.into(), name.into()));
+    std::fs::rename(&desk.folder, desk.folder.with_file_name("away")).unwrap();
+    assert_ne!(says("fix").await, name);
+}
+
 #[test(flavor = "multi_thread")]
 async fn every_working_copy_says_by_name_what_of_it_is_nowhere_else() {
     let desk = Desk::new().await;

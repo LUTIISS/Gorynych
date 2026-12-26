@@ -98,8 +98,6 @@ const MOST_BRANCHES: &str = "--count=200";
 const AT_ONCE: usize = 4;
 /// Counting the files of a copy takes seconds, and its size does not matter to the byte.
 const SIZE_KEPT: Duration = Duration::from_secs(600);
-/// Packages and what was built are a hundred thousand files. Stopped halfway, a copy would be neither there nor gone.
-const TO_REMOVE: Duration = Duration::from_secs(1200);
 /// Larger files and folders are not compared, they are named.
 const LARGE: u64 = 20_000_000;
 const MANY: usize = 300;
@@ -508,7 +506,7 @@ impl Core {
         let core = self.clone();
         // Whoever has asked may go away meanwhile, and half a copy would be left.
         let removing = tokio::spawn(async move {
-            trees::say_for(&folder, &["worktree", "remove", &copy.tree.path], TO_REMOVE).await?;
+            trees::say(&folder, &["worktree", "remove", &copy.tree.path]).await?;
             core.sizes().keep(Path::new(&copy.tree.path), None);
             for chat in chats {
                 // It can be moved by hand as well, and the copy is gone in any case.

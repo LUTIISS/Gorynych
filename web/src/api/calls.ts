@@ -393,13 +393,16 @@ export const findFiles = (projectId: string, at: string | undefined, words: stri
 /** None without git. */
 export const readTrees = (projectId: string) => request<Tree[]>("GET", about(projectId, "trees"), { timeout: LONG });
 
+/** A hundred thousand files come and go for minutes, and the Mac gives them as long (`FOR_A_COPY` in trees.rs). */
+const FOR_A_COPY = 20 * MINUTE;
+
 /** On a new branch, or on an old one as it is. */
 export const addTree = (projectId: string, branch: string) =>
-  request<Tree>("POST", about(projectId, "trees"), { body: { branch }, timeout: LONG });
+  request<Tree>("POST", about(projectId, "trees"), { body: { branch }, timeout: FOR_A_COPY });
 
-/** `lose`: files that git leaves out and that the person has seen by name. A folder with packages goes for minutes. */
+/** `lose`: files that git leaves out and that the person has seen by name. */
 export const removeTree = (projectId: string, path: string, lose: readonly string[] = []) =>
-  request("DELETE", `${about(projectId, "trees")}?path=${id(path)}`, { body: { lose }, timeout: 20 * MINUTE });
+  request("DELETE", `${about(projectId, "trees")}?path=${id(path)}`, { body: { lose }, timeout: FOR_A_COPY });
 
 /** With what would go with each of them, and the branches beside them. */
 export const readWorktrees = (projectId: string) => request<Worktrees>("GET", about(projectId, "worktrees"), { timeout: LONG });

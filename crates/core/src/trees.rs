@@ -19,6 +19,14 @@ use crate::program;
 use crate::word;
 
 const PATIENCE: Duration = Duration::from_secs(20);
+/// All files of a large project are laid down for a copy, and with it go packages and what was built, a hundred thousand of them. Ended halfway it
+/// would be neither there nor gone.
+const FOR_A_COPY: Duration = Duration::from_secs(20 * 60);
+
+/// How long git has for this.
+fn patience(words: &[&str]) -> Duration {
+    if let ["worktree", "add" | "remove", ..] = words { FOR_A_COPY } else { PATIENCE }
+}
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,13 +58,9 @@ pub(crate) async fn git(folder: &Path, words: &[&str]) -> Result<Output> {
 }
 
 pub(crate) async fn git_with(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)]) -> Result<Output> {
-    git_for(folder, words, variables, PATIENCE).await
-}
-
-async fn git_for(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)], patience: Duration) -> Result<Output> {
     let mut run = asking(folder, words).await?;
     run.envs(variables.iter().copied());
-    program::ask(run, patience).await
+    program::ask(run, patience(words)).await
 }
 
 async fn asking(folder: &Path, words: &[&str]) -> Result<Command> {
@@ -83,7 +87,7 @@ async fn asking(folder: &Path, words: &[&str]) -> Result<Command> {
     }
     // Before git takes a copy away it looks whether something has changed in it.
     if ["diff", "status", "cat-file"].contains(&command) || (command, after.first()) == ("worktree", Some(&"remove")) {
-        run.envs(without_filters(&program, folder).await);
+        run.envs(without_filters(&program, folder).await?);
     }
     Ok(run)
 }
@@ -114,13 +118,18 @@ pub(crate) async fn feed(folder: &Path, words: &[&str], input: Vec<u8>) -> Resul
 }
 
 /// A file that has changed goes through a filter before it is compared or handed out, and that is a program. Those of the person stay, and
-/// those that only the folder itself names are emptied: then git takes the file as it is.
-async fn without_filters(program: &Path, folder: &Path) -> Vec<(String, String)> {
+/// those that only the folder itself names are emptied: then git takes the file as it is. As long as it is not known which there are, nothing
+/// is asked at all.
+async fn without_filters(program: &Path, folder: &Path) -> Result<Vec<(String, String)>> {
     let mut ask = program::command(program);
     ask.arg("-C").arg(folder);
     ask.args(["config", "-z", "--show-scope", "--name-only", "--get-regexp", r"^filter\."]);
-    let said = program::ask(ask, PATIENCE).await.map(|said| said.stdout).unwrap_or_default();
-    let said = String::from_utf8_lossy(&said);
+    let said = program::ask(ask, PATIENCE).await?;
+    // With 1 it says that there are none.
+    if !matches!(said.status.code(), Some(0 | 1)) {
+        bail!(why(&said));
+    }
+    let said = String::from_utf8_lossy(&said.stdout);
     let (mut parts, mut names) = (said.split('\0'), BTreeSet::new());
     while let (Some(scope), Some(key)) = (parts.next(), parts.next()) {
         names.extend(key.rsplit_once('.').filter(|_| ["local", "worktree"].contains(&scope)).map(|(name, _)| name));
@@ -134,16 +143,12 @@ async fn without_filters(program: &Path, folder: &Path) -> Vec<(String, String)>
     }
     // Not with `-c`: a name may have any letters in it.
     variables.push(("GIT_CONFIG_COUNT".into(), (variables.len() / 2).to_string()));
-    variables
+    Ok(variables)
 }
 
 /// What git says, or why it does not.
 pub(crate) async fn say(folder: &Path, words: &[&str]) -> Result<String> {
-    say_for(folder, words, PATIENCE).await
-}
-
-pub(crate) async fn say_for(folder: &Path, words: &[&str], patience: Duration) -> Result<String> {
-    let said = git_for(folder, words, &[], patience).await?;
+    let said = git(folder, words).await?;
     if !said.status.success() {
         bail!(why(&said));
     }
@@ -232,19 +237,22 @@ impl Core {
     pub async fn add_tree(&self, project: &str, branch: &str) -> Result<Tree> {
         let folder = self.project_folder(project)?;
         let branch = branch.trim();
-        if branch.starts_with('-') || say(&folder, &["check-ref-format", "--branch", branch]).await.is_err() {
-            bail!(word!("Так ветку назвать нельзя", "A branch cannot have this name"));
-        }
+        // The first, so that whatever is wrong with the folder is not told as a mistake in the name.
         let main = trees_of(&folder)
             .await?
             .into_iter()
             .next()
             .context(word!("Это не репозиторий git", "That is not a git repository"))?;
+        // Only a no counts as one, and not that git has said nothing for a while.
+        let says_yes = async |words: &[&str]| anyhow::Ok(git(&folder, words).await?.status.success());
+        if branch.starts_with('-') || !says_yes(&["check-ref-format", "--branch", branch]).await? {
+            bail!(word!("Так ветку назвать нельзя", "A branch cannot have this name"));
+        }
         let main = PathBuf::from(main.path);
         let name = main.file_name().context("no name")?.to_string_lossy().into_owned();
         let place = main.with_file_name(format!("{name}-trees")).join(branch.replace('/', "-"));
         let place = place.to_string_lossy().into_owned();
-        let known = say(&folder, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).await.is_ok();
+        let known = says_yes(&["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).await?;
         let words: &[&str] =
             if known { &["worktree", "add", &place, branch] } else { &["worktree", "add", "-b", branch, &place] };
         say(&folder, words).await?;
@@ -286,6 +294,30 @@ mod tests {
         std::fs::write(copy.join("a.txt"), "one").unwrap();
         say(&folder, &["worktree", "remove", copy.to_str().unwrap()]).await.unwrap();
         assert_eq!((copy.exists(), caught.exists()), (false, false));
+    }
+
+    /// A folder that names a program for its files, and git that does not say so: it takes too long, or it has fallen over.
+    #[tokio::test]
+    async fn as_long_as_it_is_not_known_which_programs_a_folder_names_git_is_not_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = dir.path().join("git");
+        for (script, is_known) in
+            [("exit 1", true), ("printf 'local\\0filter.mine.clean\\0'", true), ("exit 128", false)]
+        {
+            std::fs::write(&git, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&git, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            let said = without_filters(&git, dir.path()).await;
+            assert_eq!(said.is_ok(), is_known, "{script}: {said:?}");
+        }
+    }
+
+    #[test]
+    fn a_copy_of_a_large_project_has_time_to_come_and_to_go() {
+        let [comes, goes, looks] =
+            [&["worktree", "add", "-b", "x", "/x"][..], &["worktree", "remove", "/x"], &["worktree", "list"]]
+                .map(patience);
+        assert_eq!((comes, looks), (goes, PATIENCE));
+        assert!(comes >= Duration::from_secs(600), "twenty seconds were not enough for the files of a large project");
     }
 
     #[test]

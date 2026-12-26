@@ -626,7 +626,7 @@ impl Core {
         Ok(match self.plan(chat, &folder, point).await? {
             Ok((moment, plans, others)) => {
                 let files = plans.into_iter().map(|plan| plan.about).collect();
-                FilesBefore { no: None, files, others, commits: commits_since(&folder, &moment).await }
+                FilesBefore { no: None, files, others, commits: commits_since(&folder, &moment).await? }
             }
             Err(no) => no.into(),
         })
@@ -911,10 +911,12 @@ async fn is_grown_from(folder: &Path, before: Option<&str>, now: Option<&str>) -
     }
 }
 
-async fn commits_since(folder: &Path, moment: &Moment) -> usize {
-    let Some(head) = &moment.head else { return 0 };
-    let said = git(folder, &["rev-list", "--count", &format!("{head}..HEAD")]).await;
-    said.ok().and_then(|said| String::from_utf8_lossy(&said.stdout).trim().parse().ok()).unwrap_or(0)
+/// They stay, and the person is told so. When git says nothing for a while that is not told as "none".
+async fn commits_since(folder: &Path, moment: &Moment) -> Result<usize> {
+    let Some(head) = &moment.head else { return Ok(0) };
+    let said = git(folder, &["rev-list", "--count", &format!("{head}..HEAD")]).await?;
+    // Nor can anything be counted from a commit that is not there any more.
+    Ok(String::from_utf8_lossy(&said.stdout).trim().parse().unwrap_or(0))
 }
 
 #[cfg(test)]
