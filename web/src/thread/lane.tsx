@@ -310,20 +310,34 @@ function Now({ member }: { member: Member }) {
 
 /** The whole text is parsed again each time, and a long one takes a phone longer than a frame. */
 const REDRAW = 100;
+/**
+ * So many times as long as the last drawing has taken the page is free before the next one. A table of two thousand rows takes a fifth of a second
+ * even on a fast Mac: drawn ten times a second it left no moment for whoever scrolls or types meanwhile.
+ */
+const FREE = 3;
 
 function LiveText({ source }: { source: string }) {
   const [shown, setShown] = useState(source);
-  const drawn = useRef(performance.now());
+  const [last] = useState(() => ({ began: performance.now(), took: 0 }));
+  // Until it is painted: to lay out a long table takes longer than to read it.
+  useLayoutEffect(() => {
+    let painted: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => (painted = setTimeout(() => (last.took = performance.now() - last.began))));
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(painted);
+    };
+  }, [last, shown]);
   useEffect(() => {
     const timer = setTimeout(
       () => {
-        drawn.current = performance.now();
+        last.began = performance.now();
         setShown(source);
       },
-      Math.max(0, drawn.current + REDRAW - performance.now()),
+      Math.max(0, last.began + Math.max(REDRAW, last.took * (1 + FREE)) - performance.now()),
     );
     return () => clearTimeout(timer);
-  }, [source]);
+  }, [last, source]);
   const words = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = words.current;
