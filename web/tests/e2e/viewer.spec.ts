@@ -129,6 +129,8 @@ test("closed in any way, it leaves the person where the picture was", async ({ p
   saidWith(core, "Вот", [picture("экран.png", 900, 300)]);
   await page.goto(`${core.url}/chat/safari`);
   await thumb(page, "экран.png").click();
+  // The viewer is a part that comes later. An Escape before it is there closes nothing.
+  await expect(shown(page)).toBeVisible();
   // Alone it leads nowhere.
   await expect(viewer(page).getByRole("button", { name: "Следующая" })).toHaveCount(0);
   await page.keyboard.press("ArrowRight");
