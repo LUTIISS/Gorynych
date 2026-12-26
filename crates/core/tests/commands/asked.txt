@@ -986,3 +986,15 @@ npx gh-pages@6 -d dist
 pnpm dlx @vscode/vsce@3 publish
 ===
 export GIT_SSH_COMMAND='sh ../x.sh'
+===
+gsed -i 's/a/b/' ~/.zshrc
+===
+gfind ~/Documents -name '*.pdf' -delete
+===
+ls -d ~/old-* | gxargs rm -rf
+===
+ditto dist ~/.config/live
+===
+tailscale down
+===
+xh PUT https://api.example.com/x a=1

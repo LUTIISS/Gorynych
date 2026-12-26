@@ -114,7 +114,7 @@ Beside that:
 - Antigravity knows no such hook. What the person has allowed for good in it, it does without a word, and it does not ask before it
   reads a file or a page, so there `keys` and `web` are only told.
 
-`money` is only told everywhere. A script of the project is looked into, one of `package.json` and a `Makefile` too. An alias of git,
+`money` is only told everywhere. A script of the project is looked into, one of `package.json`, a `Makefile` or a `justfile` too. An alias of git,
 a shell that waits for what is typed into it and another agent that is started to ask nobody count as `unclear`. What a program does
 inside nobody can see.
 

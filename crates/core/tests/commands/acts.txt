@@ -618,3 +618,65 @@ find dist -exec git push origin fix ';' -exec rm -rf ~/x ';'
 ===
 unclear
 gemini --yolo -p 'push it'
+===
+push
+env -S 'git push origin fix'
+===
+push
+npx -c 'git push origin fix'
+===
+push
+npm exec -c 'git push origin fix'
+===
+unclear
+echo Z2l0IHB1c2g= | base64 -d | sh
+===
+unclear
+base64 -d <<'EOF' | python3
+cHJpbnQoMSk=
+EOF
+===
+publish
+http POST example.com/items name=x
+===
+publish
+xh post.example.com/items name=x
+===
+write
+http POST https://api.github.com/repos/a/b/issues/12/comments body=ok
+===
+web
+http example.com/items page==2
+===
+publish
+nc example.com 80 < notes.md
+===
+publish
+ngrok http 3000
+===
+publish
+cloudflared tunnel --url http://localhost:3000
+===
+publish
+tailscale funnel 3000
+===
+publish
+node --run deploy
+===
+unclear
+open build/run.command
+===
+unclear
+open -a Terminal scripts/run.sh
+===
+unclear
+shortcuts run Ship
+===
+push
+awk 'BEGIN { system("git push origin fix") }'
+===
+push
+hg push
+===
+push
+svn commit -m x

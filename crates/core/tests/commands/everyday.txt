@@ -667,3 +667,43 @@ hatch run lint
 python3 setup.py build
 ===
 php artisan make:model Note
+===
+gsed -i 's/a/b/' src/a.ts && gtimeout 60 pnpm test
+===
+echo '{"a":1}' | jq .a
+===
+printf 'a\nb\n' | sort | uniq -c
+===
+echo 'print(1)' | python3
+===
+cat <<'EOF' | bash
+pnpm test
+EOF
+===
+nc -z localhost 3000 && echo up
+===
+http :3000/api/items name=x
+===
+xh localhost:3000/api
+===
+open dist/index.html && open build/Site.app
+===
+tailscale status
+===
+ngrok version
+===
+awk '/git push/ { print $2 }' notes.md
+===
+ditto dist build/copy
+===
+hg status && svn diff
+===
+just --list
+===
+aws --version && terraform --version; vercel --help
+===
+env -S 'pnpm test'
+===
+npx -c 'eslint src'
+===
+just check

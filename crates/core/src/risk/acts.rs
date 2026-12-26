@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    Args, FOUND, LANGUAGES, Line, Need, Place, READS, Request, SHELLS, WITH, after_words_of_the_shell, base,
-    does_nothing, gh_asks, is_here, is_history, is_secret, named, out, runs_another, said_by, says_it_leaves,
+    ASKERS, Args, FOUND, LANGUAGES, Line, Need, Place, READS, Request, SHELLS, WITH, after_words_of_the_shell, base,
+    does_nothing, gh_asks, is_here, is_history, is_secret, name_of, named, out, runs_another, said_by, says_it_leaves,
     script_in, without_version, words_in,
 };
 use crate::shell::{self, Command, Step};
@@ -301,6 +301,28 @@ const LARGEST_SCRIPT: u64 = 64 * 1024;
 /// at. A long one in another language is most likely packed together out of many, and has all sorts of words in it.
 const LARGEST_LIST: u64 = 4_000_000;
 
+/// The folder of another package of the same project, by its name or its way: `web`, `@site/web`, `./apps/web`. It lies there, or one folder deeper.
+fn package_beside(here: Option<&Path>, name: &str) -> Option<PathBuf> {
+    let way = name.trim_start_matches('{').trim_end_matches(['}', '.']).trim_start_matches("./");
+    let is_one = |folder: &PathBuf| folder.join("package.json").is_file();
+    here?.ancestors().find_map(|top| {
+        let own = [way, base(way)].map(|way| top.join(way)).into_iter().find(is_one);
+        let deeper =
+            || std::fs::read_dir(top).ok()?.take(200).flatten().map(|one| one.path().join(base(way))).find(is_one);
+        if is_one(&top.to_owned()) { own.or_else(deeper) } else { None }
+    })
+}
+
+/// `open x.command`, `open -a Terminal x.sh`. An app that was just built is another matter.
+fn opens_a_script(rest: &[String]) -> bool {
+    let is_script =
+        |word: &String| [".command", ".tool", ".terminal", ".workflow"].iter().any(|end| word.ends_with(end));
+    let is_terminal = |two: &[String]| {
+        two[0] == "-a" && ["terminal", "iterm", "warp", "ghostty"].iter().any(|app| two[1].to_lowercase().contains(app))
+    };
+    rest.iter().any(is_script) || rest.windows(2).any(is_terminal)
+}
+
 /// Of an agent: with this it asks nobody.
 fn is_unasked(word: &str) -> bool {
     let is_option =
@@ -413,7 +435,7 @@ impl Place<'_> {
     /// `cat > ship.sh <<EOF`, and then `sh ship.sh`: the script is not there yet when somebody looks at the command.
     fn keep_written(&mut self, words: &[String], given: &[String], writes: &[String]) {
         let Some((program, rest)) = words.split_first() else { return };
-        let (name, plain) = (base(program), Args::read(base(program), rest).plain);
+        let (name, plain) = (name_of(program), Args::read(name_of(program), rest).plain);
         let text = match name {
             "echo" | "printf" => said_by(name, rest),
             _ => given.join("\n"),
@@ -464,12 +486,16 @@ impl Place<'_> {
     /// What it does, as far as that has a name.
     fn look_up(&self, words: &[String], found: &mut Found) {
         let Some((program, rest)) = words.split_first() else { return };
-        let name = base(program);
+        let name = name_of(program);
         if does_nothing(program, rest) {
             return;
         }
         if let Some(own) = runs_another(name) {
-            let mut inner = without_version(Args::inner(name, rest, own));
+            let inner = Args::inner(name, rest, own);
+            // `env -S 'git push'`, `npx -c 'git push'`: a whole line in one word.
+            let before = Args::read(name, &rest[..rest.len() - inner.len()]);
+            before.values(&["S", "split-string", "c", "call"]).for_each(|text| self.look_through(text, found));
+            let mut inner = without_version(inner);
             if matches!(name, "xargs" | "parallel") && !inner.is_empty() {
                 inner = inner.iter().map(|word| word.replace("{}", FOUND)).collect();
                 inner.push(FOUND.into());
@@ -486,7 +512,7 @@ impl Place<'_> {
         let publishes =
             WITH.iter().any(|(program, act, words)| *program == name && *act == Act::Publish && words.contains(&first));
         let is_script = match name {
-            "make" | "gmake" | "just" | "task" | "rake" => args.plain.iter().any(|word| says_it_leaves(word)),
+            "make" | "just" | "task" | "rake" => args.plain.iter().any(|word| says_it_leaves(word)),
             "npm" | "pnpm" | "yarn" | "bun" | "turbo" | "nx" | "lerna" | "composer" | "hatch" | "mise" | "pdm"
             | "poe" => says_it_leaves(script_in(&args)),
             _ if SHELLS.contains(&name) || LANGUAGES.contains(&name) => says_it_leaves(script_in(&args)),
@@ -511,7 +537,8 @@ impl Place<'_> {
                     self.look_through(&rest.join(" "), found);
                 } else if said.is_empty() && (first.is_empty() || args.has(&["s"])) {
                     // What another program tells it, or what is typed into it later, stands nowhere.
-                    let is_known = !self.line.texts.is_empty() || args.has(&["help", "version"]);
+                    let is_told = !self.line.texts.is_empty() && !self.line.is_changed;
+                    let is_known = is_told || args.has(&["help", "version"]);
                     found.extend((!is_known).then_some(Act::Unclear));
                     self.line.texts.iter().for_each(|text| self.look_through(text, found));
                 } else if said.is_empty()
@@ -559,6 +586,7 @@ impl Place<'_> {
                 }
             }
             "npm" | "pnpm" | "yarn" | "bun" if matches!(first, "exec" | "dlx" | "x") => {
+                args.values(&["c", "call"]).for_each(|text| self.look_through(text, found));
                 self.one(&without_version(Args::inner("npx", &Args::inner(name, rest, 0)[1..], 0)), found);
             }
             "bun" if args.has(&["e", "p", "eval", "print"]) => self.another_language(&args, found),
@@ -570,7 +598,15 @@ impl Place<'_> {
             "npm" | "pnpm" | "yarn" | "bun" if !first.is_empty() => {
                 let there = args.values(&["C", "dir", "prefix", "cwd"]).last();
                 let folder = there.map_or(self.here.clone(), |there| self.whole(there));
-                let script = if matches!(first, "run" | "run-script") { second } else { first };
+                // `yarn workspace web ship`
+                let of_another = usize::from(first == "workspace") * 2;
+                let mut own = args.plain.iter().skip(of_another).filter(|word| !matches!(**word, "run" | "run-script"));
+                let script = own.next().copied().unwrap_or_default();
+                let mut others: Vec<&str> = args.values(&["filter", "F", "workspace", "w"]).collect();
+                others.extend((of_another > 0).then_some(second));
+                for other in others {
+                    self.script_of_a_package(package_beside(folder.as_deref(), other), script, found);
+                }
                 self.script_of_a_package(folder, script, found);
                 if name == "bun" {
                     self.another_language(&args, found);
@@ -580,12 +616,20 @@ impl Place<'_> {
                     self.one(Args::inner(name, rest, 0), found);
                 }
             }
-            "make" | "gmake" => {
-                let there = args.values(&["C", "directory"]).last();
+            // Nothing is run with these.
+            "make" if args.has(&["n", "dry-run", "just-print", "help", "version"]) => {}
+            "just" if args.has(&["l", "list", "summary", "show", "n", "dry-run", "dump", "help", "version"]) => {}
+            "make" | "just" => {
+                let there = args.values(&["C", "directory", "d", "working-directory"]).last();
                 let folder = there.map_or(self.here.clone(), |there| self.whole(there));
-                let files: Vec<&str> = args.values(&["f", "file", "makefile"]).collect();
-                self.rules_of_make(folder, &files, &args.plain, found);
-                if files.contains(&"-") {
+                let named: Vec<&str> = args.values(&["f", "file", "makefile", "justfile"]).collect();
+                let usual = if name == "make" {
+                    ["GNUmakefile", "makefile", "Makefile"]
+                } else {
+                    ["justfile", "Justfile", ".justfile"]
+                };
+                self.rules_of_make(folder, if named.is_empty() { &usual } else { &named }, &args.plain, found);
+                if named.contains(&"-") {
                     self.line.texts.iter().for_each(|text| self.named_in(text, found));
                 }
             }
@@ -599,10 +643,31 @@ impl Place<'_> {
                 let at = rest.iter().position(|word| word == "-m").unwrap_or_default();
                 self.one(&rest[at + 1..], found);
             }
+            "node" if args.has(&["run"]) => {
+                for script in args.values(&["run"]) {
+                    found.extend(says_it_leaves(script).then_some(Act::Publish));
+                    self.script_of_a_package(self.here.clone(), script, found);
+                }
+            }
             _ if LANGUAGES.contains(&name) => self.another_language(&args, found),
+            // It is given words, and can still run a program.
+            "awk" if rest.iter().any(|word| word.contains("system(")) => self.named_in(&rest.join(" "), found),
+            // They run it where nobody sees what it does.
+            "automator" => _ = found.insert(Act::Unclear),
+            "shortcuts" if first == "run" => _ = found.insert(Act::Unclear),
+            "open" if opens_a_script(rest) => _ = found.insert(Act::Unclear),
+            // Other histories than that of git.
+            "hg" | "sl" if first == "push" => _ = found.insert(Act::Push),
+            "svn" if matches!(first, "commit" | "ci") => _ = found.insert(Act::Push),
+            // `nc -z localhost 3000` only looks whether somebody is there.
+            "nc" | "ncat" | "netcat" | "telnet" if !args.has(&["z", "l"]) && !first.is_empty() && !is_here(first) => {
+                _ = found.insert(Act::Publish)
+            }
             _ if ALIASES.contains(&name) => _ = found.insert(Act::Unclear),
             // An agent that this one starts, and that has nobody to ask: what it will do stands nowhere.
-            "agy" | "claude" | "codex" | "gemini" | "opencode" if rest.iter().any(|word| is_unasked(word)) => {
+            "agy" | "claude" | "codex" | "gemini" | "opencode"
+                if rest.iter().any(|word| is_unasked(word) || name == "gemini" && word == "-y") =>
+            {
                 _ = found.insert(Act::Unclear)
             }
             "docker" | "docker-compose" | "podman" if first == "push" || second == "push" || args.has(&["push"]) => {
@@ -612,7 +677,7 @@ impl Place<'_> {
                 _ = found.insert(Act::Publish)
             }
             "rsync" if args.plain.iter().any(|path| path.contains(':')) => _ = found.insert(Act::Publish),
-            "curl" | "wget" => {
+            _ if ASKERS.contains(&name) => {
                 let Request { sends, is_foreign, .. } = Request::read(name, rest);
                 let text = rest.join(" ");
                 match (is_foreign, sends) {
@@ -648,7 +713,7 @@ impl Place<'_> {
             }
             // `rtk git push`: whatever that program is, it runs another one.
             _ => {
-                let is_call = |two: &[String]| match base(&two[0]) {
+                let is_call = |two: &[String]| match name_of(&two[0]) {
                     "git" => OF_GIT.contains(&two[1].as_str()),
                     "gh" | "glab" => ["api", "issue", "mr", "pr", "release", "workflow"].contains(&two[1].as_str()),
                     "npm" | "pnpm" | "yarn" | "cargo" => two[1] == "publish",
@@ -720,11 +785,10 @@ impl Place<'_> {
         }
     }
 
-    /// The lines under `ship:` in a `Makefile`, and those of the rules that it needs. Each once: in a large project thousands of them need
+    /// The lines under `ship:` in a `Makefile` or a `justfile`, and those of the rules that it needs. Each once: in a large project thousands of them need
     /// the same ones, and somebody waits for this.
     fn rules_of_make(&self, folder: Option<PathBuf>, files: &[&str], names: &[&str], found: &mut Found) {
         let Some(folder) = folder else { return };
-        let files = if files.is_empty() { &["GNUmakefile", "makefile", "Makefile"][..] } else { files };
         let Some(file) = files.iter().map(|file| folder.join(file)).find(|file| file.is_file()) else { return };
         let Some(text) = words_in(&file, LARGEST_LIST) else {
             found.insert(Act::Unclear);
@@ -737,7 +801,8 @@ impl Place<'_> {
             let Some((head, needs)) = line.split_once(':').filter(|(_, needs)| !needs.starts_with('=')) else {
                 continue;
             };
-            head.split_whitespace().for_each(|name| _ = rules.entry(name).or_insert((at, needs)));
+            let heads = head.split_whitespace().map(|name| name.trim_start_matches('@'));
+            heads.for_each(|name| _ = rules.entry(name).or_insert((at, needs)));
         }
         let mut next: Vec<&str> = names.iter().copied().filter(|name| !name.contains('=')).collect();
         if next.is_empty() {
@@ -747,8 +812,8 @@ impl Place<'_> {
         for depth in self.depth..DEEPEST {
             let mut needed = Vec::new();
             for (at, needs) in next.iter().filter_map(|name| rules.remove(name)) {
-                let own = lines[at + 1..].iter().take_while(|line| line.starts_with('\t') || line.is_empty());
-                let own: Vec<&str> = own.map(|line| line.trim_start_matches(['\t', '@', '-', '+'])).collect();
+                let own = lines[at + 1..].iter().take_while(|line| line.starts_with(['\t', ' ']) || line.is_empty());
+                let own: Vec<&str> = own.map(|line| line.trim_start_matches(['\t', ' ', '@', '-', '+'])).collect();
                 let place = Place { depth, ..self.clone() };
                 place.script(&own.join("\n").replace("$$", "$"), Some(folder.clone()), found);
                 needed.extend(needs.split_whitespace());
@@ -771,7 +836,7 @@ impl Place<'_> {
             said.extend(self.line.texts.iter().map(String::as_str));
             // As with a shell: it waits for words that nobody sees here.
             let only_waits = args.options.iter().all(|(option, _)| ["i", "q"].contains(option));
-            found.extend((said.is_empty() && only_waits).then_some(Act::Unclear));
+            found.extend(((said.is_empty() || self.line.is_changed) && only_waits).then_some(Act::Unclear));
         }
         for text in &said {
             self.named_in(text, found);
@@ -883,11 +948,11 @@ impl Place<'_> {
     /// `git switch -c fix && git commit`: the second one is not on the main branch any more.
     pub(super) fn follow(&mut self, words: &[String]) {
         let Some((program, rest)) = words.split_first() else { return };
-        let args = Args::read(base(program), rest);
+        let args = Args::read(name_of(program), rest);
         // Before the act this letter gives git a setting, and behind it a new branch.
         let created = args.values(&["c"]).last().filter(|name| !name.contains('='));
         let is_new = args.has(&["b", "B", "create", "orphan"]);
-        match (base(program), args.plain.as_slice()) {
+        match (name_of(program), args.plain.as_slice()) {
             ("git", ["switch", ..]) if created.is_some() => self.branch = created.map(str::to_owned),
             ("git", ["switch" | "checkout", name, others @ ..]) if is_new || others.is_empty() => {
                 let is_file = !is_new && self.whole(name).is_some_and(|whole| whole.exists());
@@ -1234,6 +1299,8 @@ mod tests {
             ("scripts/round.sh", "sh scripts/round.sh\n"),
             (".env", "git push origin main\n"),
             ("ops.mk", "all:\n\tgh pr merge --auto\n"),
+            ("justfile", "@ship target='fix': check\n    git push origin {{target}}\n\ncheck:\n    cargo test\n"),
+            ("package.json", r#"{"workspaces":["web"]}"#),
             ("drop.sql", "DROP TABLE users;\n"),
             ("Makefile", "ship: build\n\t@git push origin fix\n\nbuild:\n\tcargo publish\n\ntest:\n\tcargo test\n"),
             (
@@ -1271,6 +1338,16 @@ mod tests {
             ("make", &[Act::Push, Act::Publish]),
             ("make -j4 V=1", &[Act::Push, Act::Publish]),
             ("make -f ops.mk", &[Act::Merge]),
+            ("just ship", &[Act::Push]),
+            ("just check", &[]),
+            ("just --list && just && make -n ship", &[Act::Push]),
+            ("just --list && make --version", &[]),
+            ("pnpm --filter web ship", &[Act::Push, Act::Publish]),
+            ("pnpm -F @site/web run ship", &[Act::Push, Act::Publish]),
+            ("yarn workspace web ship", &[Act::Push, Act::Publish]),
+            ("npm run ship -w ./web", &[Act::Push, Act::Publish]),
+            ("cd web && node --run ship", &[Act::Push, Act::Publish]),
+            ("pnpm --filter web build", &[]),
             ("psql mydb < drop.sql", &[Act::Lose]),
             ("cd web && pnpm ship", &[Act::Push, Act::Publish]),
             ("cd web/src && npm run ship", &[Act::Push, Act::Publish]),

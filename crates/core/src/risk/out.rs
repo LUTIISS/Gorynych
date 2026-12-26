@@ -17,6 +17,7 @@ pub(super) const SERIOUS: &[(&str, Act, &[&str])] = &[
     ("az", Act::Publish, &[]),
     ("batch", Act::Lose, &[]),
     ("chown", Act::Lose, &[]),
+    ("cloudflared", Act::Publish, &["version"]),
     ("chsh", Act::Lose, &[]),
     ("crontab", Act::Lose, &[]),
     ("csrutil", Act::Lose, &["status"]),
@@ -46,6 +47,7 @@ pub(super) const SERIOUS: &[(&str, Act, &[&str])] = &[
     ("netlify", Act::Publish, &["dev", "status"]),
     ("newfs_apfs", Act::Lose, &[]),
     ("np", Act::Publish, &[]),
+    ("ngrok", Act::Publish, &["config", "help", "version"]),
     ("nvram", Act::Lose, &[]),
     ("osascript", Act::Lose, &[]),
     ("passwd", Act::Lose, &[]),
@@ -91,6 +93,9 @@ pub(super) const WITH: &[(&str, Act, &[&str])] = &[
     // A link with which one comes in here, and can answer for the person.
     ("gorynych", Act::Lose, &["link"]),
     ("mysqladmin", Act::Lose, &["drop"]),
+    // The first ones open this Mac to everybody, the others close the way of a phone to it.
+    ("tailscale", Act::Publish, &["funnel", "serve"]),
+    ("tailscale", Act::Lose, &["down", "logout", "set", "up"]),
 ];
 
 pub(super) fn reaches_others(name: &str) -> bool {

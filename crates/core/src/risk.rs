@@ -173,7 +173,8 @@ pub fn is_light(need: &Need, project: &Path, notes: &[PathBuf]) -> bool {
 /// `python3 -c '...'`: what it does stands there, but nobody reads that in passing. A script of the project is another matter, and what the
 /// shell cannot read is no light one either.
 fn is_told_in_another_language(command: &str) -> bool {
-    let is_language = |word: &String| LANGUAGES.contains(&base(word)) || matches!(base(word), "bun" | "osascript");
+    let is_language =
+        |word: &String| LANGUAGES.contains(&name_of(word)) || matches!(name_of(word), "bun" | "osascript");
     let is_code = |word: &String| match word.strip_prefix("--") {
         Some(long) => ["eval", "print"].iter().any(|name| long.starts_with(name)),
         None => word.strip_prefix('-').is_some_and(|short| short.contains(['c', 'e', 'p', 'r'])) || word == "eval",
@@ -315,6 +316,8 @@ struct Line {
     is_chosen: bool,
     /// They may tell a program what to do.
     gives_orders: bool,
+    /// The texts have gone through another program since, like `base64 -d`, and nobody knows what has become of them.
+    is_changed: bool,
 }
 
 /// Stands for the names of files that another program has found: `find ... | xargs rm`.
@@ -537,7 +540,7 @@ impl<'a> Place<'a> {
         self.follow(words);
         let Some((program, rest)) = words.split_first() else { return };
         let to = rest.iter().map(String::as_str).find(|word| *word != "--");
-        match base(program) {
+        match name_of(program) {
             "cd" | "pushd" => {
                 self.left.push(self.here.take());
                 // `cd -` leads to where it was before, and that may have been long ago.
@@ -549,8 +552,8 @@ impl<'a> Place<'a> {
                 };
             }
             "popd" => self.here = self.left.pop().flatten(),
-            "echo" | "printf" => self.line.texts.push(said_by(base(program), rest)),
-            "curl" | "wget" => self.has_fetched |= Request::read(base(program), rest).is_foreign,
+            "echo" | "printf" => self.line.texts.push(said_by(name_of(program), rest)),
+            name if ASKERS.contains(&name) => self.has_fetched |= Request::read(name, rest).is_foreign,
             _ => {}
         }
         for (name, value) in words.iter().filter_map(|word| named(word)) {
@@ -562,8 +565,10 @@ impl<'a> Place<'a> {
             self.names.insert(name.clone(), values.to_vec());
         }
         if !is_piped {
-            self.line = Line { texts: std::mem::take(&mut self.line.texts), ..self.finds(base(program), rest) };
+            self.line = Line { texts: std::mem::take(&mut self.line.texts), ..self.finds(name_of(program), rest) };
         }
+        self.line.is_changed |=
+            !self.line.texts.is_empty() && !matches!(name_of(program), "echo" | "printf" | "cat" | "tee");
     }
 
     /// For the commands behind `-exec`: they get the names that this `find` finds.
@@ -599,13 +604,13 @@ impl<'a> Place<'a> {
             _ => false,
         };
         let gives_orders = from.iter().any(|path| self.is_ordering(path));
-        Line { texts: Vec::new(), is_far, is_noted, is_chosen, gives_orders }
+        Line { is_far, is_noted, is_chosen, gives_orders, ..Line::default() }
     }
 
     /// By the way it is done, and by the place, whatever it is called (`one` in `risk/acts.rs`). Commands in it are looked at by themselves.
     fn is_regretted(&self, words: &[String]) -> bool {
         let Some((program, rest)) = words.split_first() else { return false };
-        let name = base(program);
+        let name = name_of(program);
         if does_nothing(program, rest) || runs_another(name).is_some() {
             return false;
         }
@@ -615,7 +620,13 @@ impl<'a> Place<'a> {
         let second = args.plain.get(1).copied().unwrap_or_default();
         // What it is will be known only when it runs.
         let is_unknown = name.contains('$');
-        let only_tells = name == "pmset" && has(&["g"]) || name == "spctl" && has(&["a", "assess"]);
+        let is_only = |of: &[&str]| {
+            args.plain.is_empty()
+                && !args.options.is_empty()
+                && args.options.iter().all(|(option, _)| of.contains(option))
+        };
+        let only_tells =
+            name == "pmset" && has(&["g"]) || name == "spctl" && has(&["a", "assess"]) || is_only(&["help", "version"]);
         let is_named = SERIOUS.iter().any(|(program, _, tells)| *program == name && !tells.contains(&first))
             && !only_tells
             || name.starts_with("mkfs")
@@ -655,9 +666,7 @@ impl<'a> Place<'a> {
             "pkill" | "killall" => args.plain.is_empty() || args.plain.iter().any(|word| is_of_many(word)),
             "kill" => has(&["1"]) && first.is_empty(),
             "npm" | "pnpm" | "yarn" | "bun" | "turbo" | "nx" | "lerna" => says_far(script_in(&args)),
-            "make" | "gmake" | "just" | "task" | "rake" | "rails" | "artisan" => {
-                args.plain.iter().any(|word| says_far(word))
-            }
+            "make" | "just" | "task" | "rake" | "rails" | "artisan" => args.plain.iter().any(|word| says_far(word)),
             "docker" | "docker-compose" | "podman" => {
                 let leaves = |word: &&str| ["push", "login", "prune", "rm", "rmi"].contains(word);
                 args.plain.iter().take(2).any(leaves) || args.plain.contains(&"down") && has(&["v", "volumes"])
@@ -677,7 +686,7 @@ impl<'a> Place<'a> {
                 args.plain.iter().any(|path| lies_far(path) || is_part_of_history(path) || self.is_ordering(path))
             }
             // Only the place it goes to is changed.
-            "cp" | "ln" | "install" => {
+            "cp" | "ditto" | "ln" | "install" => {
                 let into = args.values(&["t", "target-directory"]).next();
                 let (from, to) = match (into, args.plain.split_last()) {
                     (Some(into), _) => (&args.plain[..], into),
@@ -722,7 +731,7 @@ impl<'a> Place<'a> {
             }
             "git" => self.git_asks(&args),
             "gh" | "glab" => gh_asks(rest, &args),
-            "curl" | "wget" => {
+            _ if ASKERS.contains(&name) => {
                 let Request { sends, is_foreign, saves } = Request::read(name, rest);
                 sends && is_foreign || saves.iter().any(|to| !self.may_put(to) || self.is_ordering(to))
             }
@@ -822,12 +831,12 @@ fn gh_asks(rest: &[String], args: &Args) -> bool {
 /// Programs that change nothing by themselves, and those whose own rule looks at where they write (`asks`).
 const READERS: &[&str] = &[
     ":", "[", "ag", "alias", "awk", "base64", "basename", "bat", "cat", "chmod", "cmp", "code", "column", "comm", "cp",
-    "curl", "cut", "date", "declare", "df", "diff", "dirname", "du", "echo", "egrep", "exa", "exit", "export", "eza",
-    "fd", "file", "find", "fold", "grep", "head", "hexdump", "install", "jq", "less", "ln", "local", "ls", "md5",
-    "mdfind", "mdls", "mkdir", "more", "mv", "nl", "open", "pbcopy", "printf", "pwd", "read", "realpath", "rg", "rm",
-    "rmdir", "rsync", "sed", "seq", "set", "shasum", "sleep", "stat", "strings", "tail", "tee", "test", "touch", "tr",
-    "trap", "trash", "tree", "true", "truncate", "type", "uniq", "unlink", "unset", "unzip", "wait", "wc", "wget",
-    "which", "xxd", "zgrep",
+    "curl", "cut", "date", "declare", "df", "diff", "dirname", "ditto", "du", "echo", "egrep", "exa", "exit", "export",
+    "eza", "fd", "file", "find", "fold", "grep", "head", "hexdump", "install", "jq", "less", "ln", "local", "ls",
+    "md5", "mdfind", "mdls", "mkdir", "more", "mv", "nl", "open", "pbcopy", "printf", "pwd", "read", "realpath", "rg",
+    "rm", "rmdir", "rsync", "sed", "seq", "set", "shasum", "sleep", "stat", "strings", "tail", "tee", "test", "touch",
+    "tr", "trap", "trash", "tree", "true", "truncate", "type", "uniq", "unlink", "unset", "unzip", "wait", "wc",
+    "wget", "which", "xxd", "zgrep",
 ];
 
 /// Whether nothing can change in the folders it is told about without being seen here.
@@ -892,7 +901,10 @@ fn is_here(address: &str) -> bool {
         || name.ends_with(".localhost")
 }
 
-/// What `curl` and `wget` do.
+/// They ask an address. The last ones say it as a person would: `http POST example.com/items name=x`.
+const ASKERS: &[&str] = &["curl", "wget", "http", "https", "xh", "xhs"];
+
+/// What they do.
 struct Request<'a> {
     sends: bool,
     /// To another machine.
@@ -903,6 +915,16 @@ struct Request<'a> {
 impl<'a> Request<'a> {
     fn read(program: &str, rest: &'a [String]) -> Self {
         let args = Args::read(program, rest);
+        if !["curl", "wget"].contains(&program) {
+            let is_method = |word: &&&str| word.chars().all(|letter| letter.is_ascii_uppercase());
+            let method = args.plain.first().filter(is_method);
+            let mut words = args.plain.iter().skip(usize::from(method.is_some()));
+            let is_foreign = words.next().is_some_and(|to| !to.starts_with(':') && !is_here(to));
+            // `a==b` belongs to the address.
+            let has_data = words.any(|word| word.replace("==", "").contains(['=', '@']));
+            let sends = method.map_or(has_data, |method| !only_asks(method));
+            return Self { sends, is_foreign, saves: args.values(&["o", "output"]).collect() };
+        }
         let is_data = |(option, _): &(&str, _)| {
             let starts = ["data", "form", "json", "upload-file", "post-", "body-"];
             matches!(*option, "d" | "F" | "T") || starts.iter().any(|start| option.starts_with(start))
@@ -999,7 +1021,7 @@ impl<'a> Args<'a> {
 
 /// These only change what is known here, and `command -v` only tells where a program is.
 fn does_nothing(program: &str, rest: &[String]) -> bool {
-    let name = base(program);
+    let name = name_of(program);
     let is_look = name == "command" && Args::read(name, rest).has(&["v", "V"]);
     matches!(name, "cd" | "pushd" | "popd") || named(program).is_some() || is_look
 }
@@ -1007,7 +1029,7 @@ fn does_nothing(program: &str, rest: &[String]) -> bool {
 /// Programs that run another one, and how many words of their own stand before it.
 fn runs_another(program: &str) -> Option<usize> {
     match program {
-        "timeout" | "gtimeout" => Some(1),
+        "timeout" => Some(1),
         "env" | "command" | "builtin" | "exec" | "nohup" | "time" | "nice" | "setsid" | "stdbuf" | "caffeinate"
         | "watch" | "xargs" | "parallel" | "npx" | "bunx" | "pnpx" | "uvx" => Some(0),
         // Those of macOS.
@@ -1025,15 +1047,16 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "glab" => ("R", &["repo"]),
         "gh" => ("R", &["repo", "hostname"]),
         "gh api" => ("XfFHqt", &["method", "field", "raw-field", "input", "header", "jq", "template", "hostname"]),
-        "npm" => ("w", &["prefix", "workspace", "registry"]),
+        "npm" => ("wc", &["prefix", "workspace", "registry", "call"]),
         "pnpm" => ("CF", &["dir", "filter", "registry"]),
         "yarn" => ("", &["cwd"]),
         "bun" => ("ep", &["cwd", "eval", "print"]),
         "npx" | "bunx" | "pnpx" => ("pc", &["package", "call"]),
         "uvx" | "uv" => ("p", &["from", "with", "python"]),
         "docker" | "docker-compose" | "podman" => ("Hfp", &["context", "host", "file", "project-name", "profile"]),
-        "make" | "gmake" => ("Cf", &["directory", "file", "makefile"]),
-        "env" => ("uCPS", &["unset", "chdir"]),
+        "make" => ("Cf", &["directory", "file", "makefile"]),
+        "just" => ("fd", &["justfile", "working-directory"]),
+        "env" => ("uCPS", &["unset", "chdir", "split-string"]),
         "arch" => ("ed", &[]),
         "sandbox-exec" => ("fnpD", &[]),
         "ssh-agent" => ("aEPt", &[]),
@@ -1046,11 +1069,11 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "time" => ("of", &[]),
         "stdbuf" => ("ioe", &[]),
         "caffeinate" => ("tw", &[]),
-        "timeout" | "gtimeout" => ("sk", &["signal", "kill-after"]),
+        "timeout" => ("sk", &["signal", "kill-after"]),
         "xargs" => ("InPLsEJRda", &["max-args", "max-procs", "delimiter", "arg-file"]),
         _ if SHELLS.contains(&program) => ("coO", &[]),
         "python" | "python3" => ("cmWX", &[]),
-        "node" | "tsx" | "ts-node" => ("epr", &["eval", "print", "require", "import", "env-file"]),
+        "node" | "tsx" | "ts-node" => ("epr", &["eval", "print", "require", "import", "env-file", "run"]),
         "ruby" | "perl" => ("eI", &[]),
         "php" => ("rfStd", &[]),
         "sed" => ("ef", &["expression", "file"]),
@@ -1059,6 +1082,8 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "cp" | "ln" | "mv" => ("t", &["target-directory"]),
         "install" => ("tmog", &["target-directory", "mode"]),
         "truncate" => ("s", &["size"]),
+        "http" | "https" | "xh" | "xhs" => ("ao", &["auth", "output", "session", "timeout"]),
+        "nc" | "ncat" => ("ispwx", &[]),
         "mkdir" => ("m", &["mode"]),
         "touch" => ("tdr", &["date", "reference"]),
         "rsync" => ("ef", &["exclude", "include", "exclude-from", "include-from", "rsh", "filter"]),
@@ -1157,6 +1182,16 @@ fn is_of_many(name: &str) -> bool {
 
 fn base(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
+}
+
+/// Of a program. Homebrew lays the tools of GNU beside those of macOS: `gsed`, `gfind`.
+fn name_of(program: &str) -> &str {
+    const OF_GNU: &[&str] = &[
+        "awk", "chmod", "chown", "cp", "dd", "env", "find", "install", "ln", "make", "mkdir", "mv", "nice", "nohup",
+        "rm", "rmdir", "sed", "shred", "stdbuf", "tar", "tee", "timeout", "touch", "truncate", "unlink", "xargs",
+    ];
+    let name = base(program);
+    name.strip_prefix('g').filter(|own| OF_GNU.contains(own)).unwrap_or(name)
 }
 
 /// `npm run deploy`, `yarn workspace web deploy`, `python3 scripts/deploy.py`: the script, by its name alone.
