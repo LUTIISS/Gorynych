@@ -628,6 +628,10 @@ export const turnContainers = (projectId: string, ids: string[], on: boolean, ag
 export const readContainerLog = (projectId: string, container: string) =>
   request<{ said: string }>("GET", `/api/projects/${id(projectId)}/containers/${id(container)}/log`);
 
+/** An address at which another device sees a site of the Mac, good once and for a minute. The way there is opened first. */
+export const askForSite = (project: string, port: number, way: string) =>
+  request<{ url: string }>("POST", "/api/sites", { body: { project, port, way } });
+
 /** With everything it has started. Takes up to three seconds. */
 export const endLeft = (leftId: string) => request("DELETE", `/api/left/${id(leftId)}`);
 

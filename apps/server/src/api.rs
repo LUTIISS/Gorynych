@@ -72,6 +72,7 @@ use crate::pauses::Pauses;
 use crate::plain;
 use crate::profile;
 use crate::sent::Sent;
+use crate::sites;
 use crate::there;
 use crate::trust;
 use crate::visits::{self, not_for_a_guest};
@@ -197,6 +198,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/servers/{server}/log", get(server_log))
         .route("/projects/{id}/containers", get(containers).post(turn_containers))
         .route("/projects/{id}/containers/{container}/log", get(container_log))
+        .route("/sites", post(sites::open))
         .route("/projects/{id}/tasks", get(tasks))
         .route("/projects/{id}/replies", get(first_replies))
         .route("/replies", get(learned).patch(change_learned))

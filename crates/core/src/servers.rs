@@ -7,6 +7,7 @@
 //! `left.rs`.
 
 use std::collections::{HashMap, HashSet};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -18,7 +19,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::core::Core;
 use crate::health::family;
-use crate::left::{all_ports, end_all, families, is_an_agent, is_shared, spoken};
+use crate::left::{HERE, all_ports, end_all, families, is_an_agent, is_shared, places_of, spoken};
 use crate::processes::{self, MARK, Process};
 use crate::provider::Provider;
 use crate::store::Writing;
@@ -428,6 +429,32 @@ impl Core {
         }
         servers.rests.sort_by(|one, other| other.at.cmp(&one.at));
         Ok(servers)
+    }
+
+    /// Where a server or a container of this project answers at a port, for whoever shows it on another device. Whatever else listens on this Mac is
+    /// nobody's business there. Takes some hundredths of a second, and with containers a second or two.
+    pub async fn places_of_site(self: &Arc<Self>, project: &str, port: u16) -> Result<Vec<SocketAddr>> {
+        let (core, own) = (self.clone(), project.to_owned());
+        let of_a_server = tokio::task::spawn_blocking(move || -> Result<Vec<SocketAddr>> {
+            let folders = core.folders_of_project(&own)?;
+            let everybody = processes::all();
+            let found = core.find_servers(&own, &everybody, &folders)?;
+            let Some((one, _)) = found.iter().find(|(one, _)| one.ports.contains(&port)) else { return Ok(Vec::new()) };
+            Ok(places_of(&one.all.iter().map(|one| one.pid).collect::<Vec<_>>(), port))
+        });
+        let places = of_a_server.await??;
+        if !places.is_empty() {
+            return Ok(places);
+        }
+        let containers = self.containers(project).await?;
+        ensure!(
+            containers.all.iter().any(|one| one.runs && one.ports.contains(&port)),
+            word!(
+                "На этом порту у проекта сейчас ничего не работает",
+                "Nothing of this project is running at this port right now"
+            )
+        );
+        Ok(HERE.map(|at| SocketAddr::new(at, port)).into())
     }
 
     fn chat_in(&self, project: &str, member: &str) -> Result<Option<String>> {

@@ -44,9 +44,8 @@ an answer gets lost easily, and nobody can tell that from a question that was lo
 **One way for old and for new data.** The tables of a new installation are made by the same steps that an old one goes through, so there is
 only one shape to test. A released step is never edited: there are people with such data.
 
-**Going back in a chat never cuts anything.** What stood after the changed message is put aside, and each program goes on with a copy of its
-conversation that ends there. The files stay as they are until the person says otherwise, and every agent hears what the other version has
-changed.
+**Going back in a chat never cuts anything.** What stood after the changed message is put aside, and each program goes on with a copy of its conversation
+that ends there. The files stay as they are until the person says otherwise, and every agent hears what the other version has changed.
 
 **Files go back by name, after a list and a yes** (`before.rs`). With three agents in one folder the work of the others would go along. So the folder is
 looked at before every message, now and then during an answer and after it, and each change is written down with whoever has made it. A tool names
@@ -58,8 +57,8 @@ files and know nothing of commands and of others, and a stash or a commit of our
 **What broke off goes on by itself**, after an update always, after a crash or a restart of the Mac once: whatever it did may be what has
 brought the app down. Whoever has closed the app has been told what breaks off, and finds a button. Agents begin one after another.
 
-**What an agent says on a full disk is kept in memory, what a person does is refused.** Nobody can make an agent say the same again, and a
-person can press again, once they know.
+**What an agent says on a full disk is kept in memory, what a person does is refused.** Nobody can make an agent say the same again, and a person can press
+again, once they know.
 
 **Copies lie apart from the data**, in the home folder: a program that cleans up behind a deleted app takes the data along. No sign-in, no
 key and no device is in them. What comes back from one never changes what is here.
@@ -73,19 +72,17 @@ Only overviews and a few quick replies are written by the smallest model, and on
 answers. Tried with the real ones: their automatic modes let a push through, or refuse something without a word. It is a list of what people
 regret, not a wall. The working copies of a repository count as its project, and something new may be put anywhere in the home folder.
 
-**Boundaries are held where they can be, and only said where they cannot** (`bounds.rs`, `risk/acts.rs`). What goes too far is refused in
-the mode that never asks, with the reason, and the agent goes on; in “Decides on its own” the person is asked. Claude Code and Codex tell of
-everything first, also of what their own settings allow (`gate.rs`), and every silence there is a no. What a program does without telling is
-only said to it, and the page says which of both it is. *Not:* calling it a guarantee, writing into the settings of the person, and waiting at
-night for somebody who sleeps.
+**Boundaries are held where they can be, and only said where they cannot** (`bounds.rs`, `risk/acts.rs`). What goes too far is refused in the mode that
+never asks, with the reason, and the agent goes on; in “Decides on its own” the person is asked. Claude Code and Codex tell of everything first, also of
+what their own settings allow (`gate.rs`), and every silence there is a no. What a program does without telling is only said to it, and the page says which
+of both it is. *Not:* calling it a guarantee, writing into the settings of the person, and waiting at night for somebody who sleeps.
 
-**What a folder brings runs only after a yes** (`trust.rs`, `trust/brings.rs`). In a terminal the programs ask once whether a folder can be
-trusted, and in the way they are started here they ask nobody: the hooks and servers of a cloned repository ran with the first message. So the
-core looks before every message, and the agent begins at once without whatever nobody has allowed. A yes is for the commands as they are,
-with the scripts that they name, and not for the folder: a pull request in a working copy brings others. What is not known to be harmless is
-named. Who has written it is no matter, so an agent that writes a hook for itself has gained nothing. Where somebody had worked before, and
-what a terminal trusts, counts as allowed once. *Not:* a question before the first word, trust by the path, and writing into the settings of the
-person.
+**What a folder brings runs only after a yes** (`trust.rs`, `trust/brings.rs`). In a terminal the programs ask once whether a folder can be trusted, and in
+the way they are started here they ask nobody: the hooks and servers of a cloned repository ran with the first message. So the core looks before every
+message, and the agent begins at once without whatever nobody has allowed. A yes is for the commands as they are, with the scripts that they name, and not
+for the folder: a pull request in a working copy brings others. What is not known to be harmless is named. Who has written it is no matter, so an agent
+that writes a hook for itself has gained nothing. Where somebody had worked before, and what a terminal trusts, counts as allowed once. *Not:* a question
+before the first word, trust by the path, and writing into the settings of the person.
 
 **What an agent hears of the others is quoted line by line**, so nobody's words can pass for those of the person (`talk.rs`).
 
@@ -110,11 +107,11 @@ libraries for each format inside of the core, and asking for Office.
 **The window of the app is a browser window.** It shows the same page that a phone gets, so there is one interface to build and to test. The
 page has no way into the app, because agents write what stands on it. *Not:* a native interface, and a bridge between page and app.
 
-**A phone needs no app and no VPN.** A link, Face ID, and the page on the Home Screen. An app of our own would have to go through a shop,
-and a VPN on the phone is one more thing that can be off.
+**A phone needs no app and no VPN.** A link, Face ID, and the page on the Home Screen. An app of our own would have to go through a shop, and a VPN on the
+phone is one more thing that can be off.
 
-**Settings and drafts live on the Mac, not in a browser.** So every device has the same ones, and what was begun on the phone waits on the
-Mac. The core keeps the settings and does not understand them, but for the language and a few that it needs.
+**Settings and drafts live on the Mac, not in a browser.** So every device has the same ones, and what was begun on the phone waits on the Mac. The
+core keeps the settings and does not understand them, but for the language and a few that it needs.
 
 **A chat follows its end until the person scrolls up** (`web/src/thread/follow.ts`), also behind another window. One rule in one place:
 several of them had stopped it for reasons that nobody could see.
@@ -126,11 +123,10 @@ something above has to hold the line that is read (`web/src/thread/use-thread-sc
 says (`web/words-apart.ts`). The chat, the files and the other places are three more (`web/src/later`), fetched as soon as it stands. The build limits
 the first screen and the first chat (`web/vite.config.ts`). *Not:* a file for each place, a wait at every press, or for each language, mostly unsaid.
 
-**Dialogs live in the address** (`web/src/lib/overlay.ts`). A reload in the middle of a sign-in comes back to the same place, and the back
-key closes a dialog.
+**Dialogs live in the address** (`web/src/lib/overlay.ts`). A reload in the middle of a sign-in comes back to the same place, and the back key closes one.
 
-**The interface has no colour of its own.** Colour means something: a program, a warning, a mistake, a success. Themes are to be played with
-and still have to be readable, and a test measures that.
+**The interface has no colour of its own.** Colour means something: a program, a warning, a mistake, a success. Themes are to be played with and
+still have to be readable, and a test measures that.
 
 **Russian and English stand beside each other**, and neither is the translation of the other (`word!`, `say!`, `ru.ts` with `en.ts`).
 Whoever changes one sees the other. A sentence that is missing in one of them does not compile. *Not:* files of a translator, which rot in
@@ -146,22 +142,22 @@ that, because somebody waits. *Not:* a sound for each agent, and sounds that a p
 something was touched in the last three minutes. The window lies before an empty chair as well, and the phone would hear nothing of that chat.
 Whoever has read for longer gets one notice too many; with ten minutes, whoever has left would hear of it too late.
 
-**A notice that nobody has taken goes again, one that was refused does not** (`Pace` in `apps/server/src/push.rs`): after 10 seconds, a minute and
-five minutes, as long as it is news. *Not:* for hours. A notice about something that was answered long ago is worse than none.
+**A notice that nobody has taken goes again, one that was refused does not** (`Pace` in `apps/server/src/push.rs`): after 10 seconds, a minute and five
+minutes, as long as it is news. *Not:* for hours. A notice about something that was answered long ago is worse than none.
 
 ## On the desktop
 
-**The companion is drawn by the app, and his slate is a page** (`apps/mac/src/companion`, `web/src/slate`). He stands there all day, so he
-may cost next to nothing: his outlines are taken from the page once (`web/src/companion/flat.ts`), macOS draws them, and while nothing goes
-on he only looks every five seconds whether all is well. The slate has fields, lists and a microphone, so it is a page, begun when it is
-wanted and gone three minutes later. *Not:* a page for him as well. It needs some seventy megabytes instead of four.
+**The companion is drawn by the app, and his slate is a page** (`apps/mac/src/companion`, `web/src/slate`). He stands there all day, so he may cost next to
+nothing: his outlines are taken from the page once (`web/src/companion/flat.ts`), macOS draws them, and while nothing goes on he only looks every
+five seconds whether all is well. The slate has fields, lists and a microphone, so it is a page, begun when it is wanted and gone three minutes
+later. *Not:* a page for him as well. It needs some seventy megabytes instead of four.
 
 **He takes nothing away from the person**: no focus, no sound, no press that is meant for what lies behind him, no place on a screen that one
 program fills. He speaks when something has changed, once, and one press sends him away. Creatures like him in other apps stop hearing the
 mouse after some hours and want a restart, so he asks macOS now and then who would get a press on him, and is made anew (`health.rs` there).
 
-**From the desktop one allows only what can be taken back and wants nothing of others** (`is_light` in `risk.rs`), and only while all of it is seen.
-Everything else leads into the chat, where one reads what came before. *Not:* a yes to whatever fits: in passing people read the first words.
+**From the desktop one allows only what can be taken back and wants nothing of others** (`is_light` in `risk.rs`), and only while all of it is seen. Everything
+else leads into the chat, where one reads what came before. *Not:* a yes to whatever fits: in passing people read the first words.
 
 **While he is in sight macOS waits a minute with a notice** (`Speech` in `apps/server/src/companion.rs`). One of the two is enough, and whoever
 was not there still gets it, with its sound. A phone hears of it at once, as always.
@@ -179,9 +175,9 @@ answer for.
 **The address has two doors.** A phone with the app of Tailscale comes straight to the Mac, everybody else through the relays. With the
 public door alone the first kind is refused, and nothing says why (`openBothWays`).
 
-**A silent address repairs itself**, and says whose fault it was (`helpers/tunnel/watch.go`). The helper asks its own address once a minute,
-as a phone does. When only that is silent it opens new lines to the relays after 20 seconds and joins the network anew after three minutes.
-Never while somebody is inside, and not when it is our own service that does not answer.
+**A silent address repairs itself**, and says whose fault it was (`helpers/tunnel/watch.go`). The helper asks its own address once a minute, as a phone
+does. When only that is silent it opens new lines to the relays after 20 seconds and joins the network anew after three minutes, never while
+somebody is inside, and not when it is our own service that does not answer.
 
 **Nobody is cut off, however slow they are.** iOS shows a first request that ends too early as a page that is "not secure", and stays there.
 So the helper waits longer than an iPhone does, and a full house lets go of whoever was silent for longest (`helpers/tunnel/guests.go`). The
@@ -197,19 +193,22 @@ is said before the first link and agreed to (`web/src/components/full-access.tsx
 device says yes, with the number from the other screen and with a look at its address, because a copy shows that number too; or a code from paper is
 right as well. Every no is the same after the same time. *Not:* mail, messages, a yes without a number.
 
-**No stranger can lock the person out.** A right code goes through while the door rests, and nobody counts wrong letters. What those letters bring is
-said on the device that shows them. *Not:* where they are typed: any program on that computer could make itself a device of the person.
+**No stranger can lock the person out.** A right code goes through while the door rests, and nobody counts wrong letters. What they bring is said on the
+device that shows them. *Not:* where they are typed: any program on that computer could make itself a device of the person.
 
-**The first password is set on the Mac, and a phone needs the old one beside the face.** Whoever has stolen a phone with its passcode has the face, and
-could make himself a way in that outlives the phone. What lets agents do more needs a face as well, but for one chat in the middle of an answer.
+**The first password is set on the Mac, and a phone needs the old one beside the face.** Whoever has stolen a phone with its passcode has the face, and could
+make himself a way in that outlives the phone. What lets agents do more needs a face too, but for one chat in the middle of an answer.
 
-**Another Mac is a guest with a short list, and no second home.** The service comes in there with a key of its own and hands on what the person
-does in its chats; the page speaks with its own service only (`apps/server/src/there.rs`). What it may do there is written down in one place,
-`MAY` in `mac.rs`: talk, answer, stop, look at files of a chat. Nothing on that list lets anybody new in, because the Mac at the other end may
-have been taken over, and for the same reason everything that comes from there is read as foreign. But whoever talks to the agents and says yes
-for them can do what they can, and that is what the person reads beside it in the list of devices. It gets no page of this Mac, and nothing of a
-chat that was put away. *Not:* a frame with the page of the other Mac, which would be a foreign page inside of ours; the cookie of a phone, which
-could do everything; one history for all Macs, which needs somebody in between.
+**Another Mac is a guest with a short list, and no second home.** The service comes in there with a key of its own and hands on what the person does in its
+chats; the page speaks with its own service only (`apps/server/src/there.rs`). What it may do there is written down in one place, `MAY` in
+`mac.rs`: talk, answer, stop, look at files of a chat. Nothing on that list lets anybody new in, because the Mac at the other end may have been taken
+over, and what comes from there is read as foreign. But whoever says yes for the agents can do what they can, and that is what the person reads beside it
+in the list of devices. *Not:* a frame with the page of the other Mac, which would be a foreign page inside of ours; the cookie of a phone, which could
+do everything; one history for all Macs, which needs somebody in between.
+
+**A site of this Mac has a port of its own on the phone, and no name of its own** (`apps/server/src/sites.rs`). A second name would keep the cookies apart by
+itself, and cost one more sign-in to Tailscale and one more certificate. *Not:* a way below our address or a frame in our page, where a script of
+the site could speak with the service; a door that is always open.
 
 ## Speech
 
@@ -223,13 +222,12 @@ it takes for another one come back translated: short Russian with an English wor
 needs fifty times less to be believed than English, which was measured, and still every English phrase was heard as one. *Not:* a language that
 has to be chosen first. Many people mix two of them within an hour.
 
-**A sentence is believed when it was read twice with the same words.** Whisper puts a full stop where there was only a breath
-(`dictation.rs`).
+**A sentence is believed when it was read twice with the same words** (`dictation.rs`). Whisper puts a full stop where there was only a breath.
 
 ## The project
 
-**Programs that pretend, and no mocks inside.** `crates/stand-in` speaks the real protocols over real pipes, so starting, stopping, dying
-and waiting are tested too. The page has a pretended Mac for the same reason.
+**Programs that pretend, and no mocks inside.** `crates/stand-in` speaks the real protocols over real pipes, so starting, stopping, dying and waiting are
+tested too. The page has a pretended Mac for the same reason.
 
 **The signature is our own.** macOS remembers permissions by it, so they stay from version to version. Apple does not know it, and that is
 why a new installation needs one command in the terminal. An update is believed only with the same certificate, a newer number, and a page

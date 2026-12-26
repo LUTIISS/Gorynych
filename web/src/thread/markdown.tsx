@@ -7,6 +7,7 @@ import { legible } from "@/lib/legible";
 import { isWebLink, leadsElsewhere } from "@/lib/link";
 import { PaperMark } from "@/papers/paper-name";
 import { MARK, markPapers } from "@/papers/said";
+import { isOnTheMac, openSite, showsSites, siteOf, useProjectHere } from "@/servers/site";
 import { CodeBlock } from "@/thread/code-block";
 import { text } from "@/text";
 
@@ -15,6 +16,7 @@ type Props<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<Tag> 
 /** Agents often link to files on the Mac. Those that are there have been marked before (`Marked`), any other is only its words. */
 export function Link({ href, children }: Props<"a">) {
   if (!isWebLink(href)) return <span title={href}>{children}</span>;
+  if (isOnTheMac(href) && showsSites()) return <ToSite href={href}>{children}</ToSite>;
   const elsewhere = leadsElsewhere(wordsOf(children), href);
   return (
     <>
@@ -23,6 +25,24 @@ export function Link({ href, children }: Props<"a">) {
       </a>
       {elsewhere === undefined ? null : <span className="text-warning"> ({elsewhere})</span>}
     </>
+  );
+}
+
+/** "It runs at localhost:5173", read on a phone. Where the Mac cannot hand it over, the link would lead to nobody. */
+function ToSite({ href, children }: { href: string; children: ReactNode }) {
+  const projectId = useProjectHere();
+  const site = siteOf(href);
+  if (!projectId || !site) return <span title={href}>{children}</span>;
+  return (
+    <a
+      href={href}
+      onClick={(event) => {
+        event.preventDefault();
+        void openSite(projectId, site);
+      }}
+    >
+      {children}
+    </a>
   );
 }
 

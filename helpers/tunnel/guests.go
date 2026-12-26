@@ -177,7 +177,11 @@ func (g *guests) sayGoodbye() {
 	time.Sleep(timeToLeave)
 }
 
-func (g *guests) handOver(line net.Conn) {
+// handOver leads a guest to the service.
+func (g *guests) handOver(line net.Conn) { g.lead(line, g.open) }
+
+// lead takes a guest through a door of this Mac.
+func (g *guests) lead(line net.Conn, open func() (net.Conn, error)) {
 	defer line.Close()
 	one := g.comeIn(line)
 	defer g.goOut(one)
@@ -207,7 +211,7 @@ func (g *guests) handOver(line net.Conn) {
 		patience = timeToServe
 	}
 	began := time.Now()
-	inside, err := g.knock(patience)
+	inside, err := knock(open, patience)
 	if err != nil {
 		if isHello {
 			io.WriteString(line, busy)
@@ -231,9 +235,9 @@ func (g *guests) handOver(line net.Conn) {
 	<-done
 }
 
-func (g *guests) knock(patience time.Duration) (net.Conn, error) {
+func knock(open func() (net.Conn, error), patience time.Duration) (net.Conn, error) {
 	for began := time.Now(); ; time.Sleep(200 * time.Millisecond) {
-		inside, err := g.open()
+		inside, err := open()
 		if err == nil || time.Since(began) > patience {
 			return inside, err
 		}

@@ -2789,6 +2789,8 @@ const text = {
     logOf: (name: string) => `Что пишет ${name}`,
     logEmpty: "Пока ничего не написал.",
     forget: "Убрать из списка",
+    /** In a new tab of a phone, while the Mac opens the way to its site. */
+    opening: "Открываю сайт с Mac",
     /** Before a command runs from here for the first time. */
     ask: {
       title: (name: string) => `Запустить ${name} на этом Mac?`,

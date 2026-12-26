@@ -2,6 +2,7 @@
 
 pub mod docker;
 pub mod github;
+pub mod site;
 pub mod sound;
 pub mod strange;
 

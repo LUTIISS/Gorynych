@@ -10,6 +10,8 @@ and for five minutes, from outside a face is needed as well, and pages keep no k
 becomes a command or a part of the page. On the Mac itself only programs of the same account get in (`apps/server/src/whose.rs`).
 Another Gorynych that is let in has a key of its own and a short list of what it may do (`apps/server/src/mac.rs`), and what it says is
 foreign text as well. Two of them notice a program that opens the sealed line between them, from 0.15.2 on. A page in a browser cannot notice that, on a
-computer or a phone that somebody else looks after. What a folder brings along, hooks and servers, starts only after a yes (`crates/core/src/trust.rs`). Questions
+computer or a phone that somebody else looks after. What a folder brings along, hooks and servers, starts only after a yes (`crates/core/src/trust.rs`). A site
+that runs on the Mac and is looked at on a phone stands at another port with a cookie of its own, hears of no cookie of the page and cannot speak with
+the service (`apps/server/src/sites.rs`); what it can do is put cookies of its own beside ours, and at worst the phone has to sign in again. Questions
 before dangerous commands (`crates/core/src/risk.rs`) and boundaries (`crates/core/src/gate.rs`) are a help against mistakes and not a
 wall: an agent works with the rights of the person.

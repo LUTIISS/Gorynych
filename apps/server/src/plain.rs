@@ -94,6 +94,28 @@ fn whole(title: &str, body: &str, light: &str, goes_on: bool) -> Response {
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], page).into_response()
 }
 
+/// A word instead of a site of this Mac (`sites.rs`). It stands at an address where nothing else of ours is. `comes_back`: it asks again after a while.
+pub fn sign(status: StatusCode, title: &str, words: &str, comes_back: bool) -> Response {
+    let lang = if language::now() == Language::Ru { "ru" } else { "en" };
+    let again = if comes_back { "<meta http-equiv=\"refresh\" content=\"4\">" } else { "" };
+    let page = format!(
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\">{again}\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\
+         <title>{}</title><style>{STYLE}</style></head><body><main><h1>{}</h1><p>{}</p></main></body></html>",
+        safe(title),
+        safe(title),
+        safe(words)
+    );
+    let rules = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+    let headers = [
+        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::CONTENT_SECURITY_POLICY, rules),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    (status, headers, page).into_response()
+}
+
 /// For a browser of another account of this Mac (`whose.rs`), and for one that comes to us through a program of somebody else.
 pub fn of_another_account() -> Response {
     let title = word!("Горыныч открыт в другой учётной записи", "Gorynych is open in another account");

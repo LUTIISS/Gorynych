@@ -340,6 +340,20 @@ is `missing`, `off` or `on`: one that does not run is not asked and never starte
 memory?, processor? }`: those that `docker compose` has made in a folder of the project, and those that have a part of one inside.
 `GET /api/projects/:id/containers/:container/log` is `{ said }`, the last thousand lines of what one has written.
 
+### A site of this Mac on another device
+
+On a phone `localhost` is the phone. So the page asks with `POST /api/sites` `{ project, port, way? }`, and `{ url }` is an address at which this device sees
+what a server or a container of that project shows at that port. Everything else that listens on this Mac is refused, and so are a guest, another Mac
+and a browser on the Mac itself, which opens the site at its own address. It takes a second or two when the way has to be opened first.
+
+The address is that of the page with the port 8443, which is open only while somebody looks and an hour longer. It holds a ticket, good once and for
+a minute, that becomes the cookie `__Host-gorynych-site`. Neither opens anything of `/api`, and the cookie of the page opens no site. A
+browser sees one of them at a time, because each wants to begin at the root of its address. The next one clears what the last one has stored there.
+
+The site hears a browser of this Mac: `Host`, `Origin` and `Referer` say `localhost`, as servers for work in progress want it, live pages
+(WebSocket) included. It hears of no cookie of ours, and what it says about cookies of our name, about certificates or about the storage of the
+whole name does not reach the browser (`apps/server/src/passing.rs`). A server that speaks HTTPS itself is not reached.
+
 ### Room on the disk
 
 `State.room` is there only while less than 2 GB are left or something waits: `{ left, waiting }`, in bytes and in events. Then
@@ -424,6 +438,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/projects/:id/servers/:kept` | `{ agreed? }` | `{}`; starts one that has run before. One that ends within a second and a half is refused with its last words. With `again` the name is the `id` of one that runs, and that is ended first |
 | `DELETE /api/projects/:id/servers/:id` | | `{}`; ends it with everything it has started. With `?forget=true` the name is a `kept` one, and it is not offered any more |
 | `POST /api/projects/:id/containers` | `{ ids, on, again? }` | `{}`; starts or stops these, up to forty seconds. Only those of the project. With `again` those that run are stopped first |
+| `POST /api/sites` | `{ project, port, way? }` | `{ url }`; good once and for a minute, see "A site of this Mac on another device". Only from outside |
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
 | `PUT /api/bounds` | `Bounds` | `{}`; how far agents go in every project, see "How far an agent goes". What is left out is not set any more |

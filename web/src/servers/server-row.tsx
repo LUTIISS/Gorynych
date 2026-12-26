@@ -159,7 +159,7 @@ function Running({ project, server, onDone, onAsk }: RowProps<Server>) {
       >
         <Facts>
           {ports.map((port) => (
-            <Place key={port} port={port} />
+            <Place key={port} port={port} projectId={project.id} />
           ))}
           <span>{span(now - Date.parse(since))}</span>
           <Processor share={processor} />

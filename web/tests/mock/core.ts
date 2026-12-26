@@ -1020,6 +1020,8 @@ export class MockCore {
       case "POST page":
         this.pagesSeen.push(body.seen);
         return {};
+      case "POST sites":
+        return this.servers.show(body);
       case "DELETE left/:id":
         if (!this.state.left.some((one) => one.id === id)) {
           throw new Refusal(word("Эта программа уже закончилась", "This program has ended already"));

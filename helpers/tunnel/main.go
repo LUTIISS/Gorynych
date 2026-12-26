@@ -3,10 +3,11 @@
 // network interface, no root, nothing to install on the phone, and the VPN of this Mac stays as it is. TLS ends here, so
 // the relay on the way sees only sealed bytes.
 //
-//	gorynych-tunnel <folder with its keys> <socket of the service> <name for a new address>
+//	gorynych-tunnel <folder with its keys> <socket of the service> <its socket for sites> <name for a new address>
 //
 // What happens is said in lines of JSON. The program ends when its input is closed: nobody needs it any more. The word
 // "forget" on its input takes the node out of the network first, and "try" goes through both doors and tells what came of it.
+// "sites" opens a second port for a site that runs on this Mac, and "no sites" closes it (sites.go).
 package main
 
 import (
@@ -68,8 +69,8 @@ func sayPause(one pause) {
 }
 
 func main() {
-	if len(os.Args) != 4 {
-		log.Fatal("usage: gorynych-tunnel <folder> <socket> <name>")
+	if len(os.Args) != 5 {
+		log.Fatal("usage: gorynych-tunnel <folder> <socket> <socket for sites> <name>")
 	}
 	// Tailscale would send its log home. Nothing here is their business.
 	envknob.SetNoLogsNoSupport()
@@ -84,7 +85,7 @@ func main() {
 	}
 
 	nothing := func(string, ...any) {}
-	node := &tsnet.Server{Dir: os.Args[1], Hostname: os.Args[3], Logf: nothing, UserLogf: nothing}
+	node := &tsnet.Server{Dir: os.Args[1], Hostname: os.Args[4], Logf: nothing, UserLogf: nothing}
 	client, err := node.LocalClient()
 	if err != nil {
 		say(said{Step: "broken", Problem: err.Error()})
@@ -93,7 +94,16 @@ func main() {
 	guests := newGuests(func() (net.Conn, error) { return net.Dial("unix", os.Args[2]) })
 	entrances := readEntrances(filepath.Join(os.Args[1], "entrances.json"))
 	sealed := &tls.Config{GetCertificate: (&seal{tell: sayCertificate}).around(client.GetCertificate)}
-	go listenToTheService(node, client, guests, func() { sayTrial(tryBothDoors(node, client, guests.ours)) })
+	shown := &sites{
+		open: func() (net.Listener, error) {
+			sealed := oneLineForAll(&tls.Config{GetCertificate: client.GetCertificate})
+			return node.ListenFunnel("tcp", portOfSites, tsnet.FunnelTLSConfig(sealed))
+		},
+		lead: func(line net.Conn) {
+			guests.lead(line, func() (net.Conn, error) { return net.Dial("unix", os.Args[3]) })
+		},
+	}
+	go listenToTheService(node, client, guests, shown, func() { sayTrial(tryBothDoors(node, client, guests.ours)) })
 	// For the entrances of Tailscale this node can be gone while everything looks well from here (tailscale/tailscale#21114), and then
 	// only joining the network anew helps. So the program ends as it does with the app, and the service starts another. The address
 	// is not closed first: the names of the world would forget it for minutes.
@@ -118,7 +128,7 @@ func main() {
 	}
 }
 
-func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests, try func()) {
+func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests, shown *sites, try func()) {
 	lines, forget := bufio.NewScanner(os.Stdin), false
 	for !forget && lines.Scan() {
 		switch lines.Text() {
@@ -126,6 +136,11 @@ func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests
 			forget = true
 		case "try":
 			go try()
+		case "sites":
+			// It may take a while, and "forget" does not wait for it.
+			go func() { saySites(true, shown.turn(true)) }()
+		case "no sites":
+			go func() { saySites(false, shown.turn(false)) }()
 		}
 	}
 	guests.sayGoodbye()

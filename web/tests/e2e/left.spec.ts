@@ -35,11 +35,11 @@ test("one that could not be ended is still there, and why is said", async ({ pag
   await expect(stop).toBeEnabled();
 });
 
-test("on a phone the place of a server is only told: nobody is there", async ({ page, context, core, phone }) => {
+test("on a phone the address of a server does not lead to the phone: the Mac hands its site over", async ({ page, context, core, phone }) => {
   core.leaveRunning("video", "npm run dev", [5173]);
   await letIn(context, core, phone);
   await page.goto(`${core.phoneUrl}/chat/video`);
-  await expect(page.getByText("localhost:5173")).toBeVisible();
+  await expect(page.getByRole("button", { name: "localhost:5173" })).toBeVisible();
   await expect(page.getByRole("link", { name: "localhost:5173" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Остановить npm run dev" })).toBeVisible();
 });

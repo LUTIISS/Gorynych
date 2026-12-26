@@ -75,6 +75,16 @@ export class Running {
     here.runs.push({ ...server, id: `${4000 + this.#count}-1`, ports: [5173], since: at(0), memory: 60 * MB, isKnown: true, hasLog: true });
   }
 
+  /** The real one hands the site over at another port of its address (apps/server/src/sites.rs). */
+  show({ project, port, way }: { project: string; port: number; way: string }) {
+    const { runs } = this.here(project);
+    const containers = this.containers[project]?.all.filter((one) => one.runs) ?? [];
+    if (![...runs, ...containers].some(({ ports = [] }) => ports.includes(port))) {
+      throw new Refusal(word("На этом порту у проекта сейчас ничего не работает", "Nothing of this project is running at this port right now"));
+    }
+    return { url: `${this.#core.phoneUrl}/a-site-of-the-mac/${port}${way}` };
+  }
+
   answer(method: string, path: string, asked: URLSearchParams, body: any): object | undefined {
     const [, , , projectId = "", what = "", name = ""] = path.split("/").map(decodeURIComponent);
     const here = this.here(projectId);

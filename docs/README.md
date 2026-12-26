@@ -90,6 +90,7 @@ and `web/src/text`.
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |
 | how Gorynych itself is, and the page for when the page does not open | `health.rs`, `processes.rs`, `room.rs`, `apps/server/src/plain.rs` | `web/src/health` | `--test health`, the tests in `plain.rs`, `health.spec.ts` |
 | what runs for a project: servers and containers | `servers.rs`, `containers.rs`, `left.rs`, `processes.rs` | `web/src/servers`, `web/src/thread/left-running.tsx` | `--test servers`, `servers.spec.ts`, `left.spec.ts` |
+| a site of this Mac on a phone | `sites.rs`, `passing.rs` in `apps/server/src`; `places_of_site` in `servers.rs`; `helpers/tunnel/sites.go` | `web/src/servers/site.ts` | `cargo test -p gorynych --test sites`, `site.spec.ts`, `outside.spec.ts` of `pnpm whole` |
 | the landing page | | `site/src`, `site/scenes` | `pnpm test` in `site` |
 
 ## You want to see it

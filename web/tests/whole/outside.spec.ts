@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import { type Browser, devices, type Page } from "@playwright/test";
 import { finishButton, microphone, pretend } from "../e2e/voice-steps.ts";
 import { pretendOthers } from "../mock/others.ts";
@@ -148,6 +151,47 @@ test("while the Mac is away the phone opens a page of ours that says so, and goe
   await desk.start();
   await expect(far.getByRole("link", { name: /привет/ })).toBeVisible({ timeout: 30_000 });
   await far.context().close();
+});
+
+test("a site that runs on the Mac opens on a phone, live, and has nothing to do with the page of Gorynych", async ({ page, desk, browser }) => {
+  test.skip(process.platform !== "darwin", "only macOS tells which program has a port");
+  const site = spawn(process.execPath, [fileURLToPath(new URL("site.mjs", import.meta.url))], { cwd: desk.project, stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    const [said] = (await once(site.stdout, "data")) as [Buffer];
+    const place = `localhost:${said.toString().trim()}`;
+    const link = await linkForPhone(page, desk);
+    const service = new URL(link).origin;
+    const far = await phone(browser);
+    await comeIn(far, link);
+    await far.goto(new URL(await beginOnMac(page, desk, `Витрина на http://${place}/?service=${service}`), link).href);
+    const opening = far.waitForEvent("popup");
+    await far.getByRole("article", { name: "Ответ: Claude", exact: true }).getByRole("link").click();
+    const shown = await opening;
+    await expect(shown.getByRole("heading", { name: "Витрина" })).toBeVisible();
+    await expect(shown).toHaveURL(`https://localhost:8443/?service=${service}`);
+    await expect(shown.locator("#live")).toHaveText("живая");
+    await expect(shown.locator("#cookies")).toHaveText("theme=dark");
+    // Its server takes the phone for a browser of the Mac, and hears of no cookie of ours.
+    await expect(shown.locator("#heard")).toHaveText(new RegExp(`^${place} +theme=dark$`));
+    await expect(shown.locator("#asked")).toHaveText(/^нет, (нет|opaque), нет$/);
+    expect(await shown.evaluate(() => window.opener)).toBeNull();
+
+    // What it has put beside our cookie shuts nobody out.
+    await far.reload();
+    await expect(far.getByRole("article", { name: "Ответ: Claude", exact: true })).toBeVisible();
+    const cookies = (await far.context().cookies()).map(({ name }) => name).sort();
+    expect(cookies).toEqual(["__Host-gorynych", "__Host-gorynych-site", "gorynych", "theme"]);
+
+    await page.goto(`${desk.url}/settings/devices`);
+    await page.getByRole("button", { name: "Отключить iPhone" }).first().click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
+    await expect(far.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
+    await shown.reload();
+    await expect(shown.getByRole("heading", { name: "Этот сайт открывается из Горыныча" })).toBeVisible();
+    await far.context().close();
+  } finally {
+    site.kill();
+  }
 });
 
 test("strangers outside get the page and nothing else", async ({ page, desk, browser }) => {

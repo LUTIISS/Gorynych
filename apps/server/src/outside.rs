@@ -7,9 +7,9 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use gorynych_core::log::{self, Speaker};
-use gorynych_core::{Caffeine, word};
+use gorynych_core::{Caffeine, say, word};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,7 +22,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 use crate::face::Place;
 use crate::misses::{self, Diary, Miss};
 use crate::pauses::{Pause, Pauses};
-use crate::{Door, News, Server, router};
+use crate::{Door, News, Server, router, sites};
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
@@ -98,7 +98,14 @@ pub struct Way {
     /// The last certificates of the address, the newest first. While one is renewed there are lines under both.
     certificates: Mutex<Vec<String>>,
     /// Leads to the program that keeps the address, as long as there is one.
-    curious: Mutex<Option<mpsc::Sender<Curious>>>,
+    program: Mutex<Option<mpsc::Sender<Order>>>,
+}
+
+/// What is asked of that program.
+enum Order {
+    Try(Curious),
+    /// To open the second port, or to close it, and whoever waits for that.
+    Sites(bool, oneshot::Sender<Result<(), String>>),
 }
 
 /// The way tried from this end, because somebody who sits at the Mac wants to know whether a phone gets in.
@@ -138,6 +145,12 @@ enum Said {
     /// Under which certificate the lines to our address are opened from now on.
     Certificate {
         certificate: String,
+    },
+    /// Whether the second port is open.
+    Sites {
+        sites: bool,
+        #[serde(default)]
+        problem: Option<String>,
     },
 }
 
@@ -254,12 +267,33 @@ impl Server {
     /// Goes through both doors as a phone would. It takes as long as the slowest of them, 12 seconds at most (helpers/tunnel/try.go).
     pub(crate) async fn try_the_way(&self) -> Result<Trial> {
         const LONGEST: Duration = Duration::from_secs(20);
-        let not_open = || word!("Доступ снаружи сейчас не открыт", "Access from anywhere is not open right now");
-        let program = locked(&self.way.curious).clone().with_context(not_open)?;
         let (tell, told) = oneshot::channel();
-        program.send(tell).await.ok().with_context(not_open)?;
+        self.order(Order::Try(tell)).await?;
         // It was closed meanwhile, or the program is stuck itself.
         tokio::time::timeout(LONGEST, told).await.ok().and_then(Result::ok).with_context(not_open)
+    }
+
+    async fn order(&self, order: Order) -> Result<()> {
+        let program = locked(&self.way.program).clone().with_context(not_open)?;
+        program.send(order).await.ok().with_context(not_open)
+    }
+
+    /// Opens the second port, or closes it (`sites.rs`). The network of Tailscale needs a second or two for that.
+    pub(crate) async fn turn_sites(&self, on: bool) -> Result<()> {
+        const LONGEST: Duration = Duration::from_secs(20);
+        if self.outside() == Outside::Missing {
+            // Somebody else takes care of the address, and of its ports.
+            return Ok(());
+        }
+        let (tell, told) = oneshot::channel();
+        self.order(Order::Sites(on, tell)).await?;
+        let turned = tokio::time::timeout(LONGEST, told).await.ok().and_then(Result::ok).with_context(not_open)?;
+        turned.map_err(|problem| {
+            anyhow!(say!(
+                "Tailscale не открыл второй порт адреса: {problem}",
+                "Tailscale did not open the second port of the address: {problem}"
+            ))
+        })
     }
 
     /// A phone cannot wake the Mac up. So on the charger it does not fall asleep while the way is open, unless the person
@@ -355,6 +389,10 @@ impl Server {
     }
 }
 
+fn not_open() -> &'static str {
+    word!("Доступ снаружи сейчас не открыт", "Access from anywhere is not open right now")
+}
+
 fn wants_awake(way: &Outside, setting: Option<&Value>) -> bool {
     // Also while it is broken: it comes back by itself, and nobody is there to help.
     let is_open = matches!(way, Outside::Opening { .. } | Outside::Open { .. } | Outside::Broken { .. });
@@ -447,14 +485,19 @@ async fn run(
     folder: &Path,
     stop: &mut oneshot::Receiver<End>,
 ) -> Result<Option<String>> {
-    let door = folder.join("door");
-    let _ = std::fs::remove_file(&door);
-    let listener = UnixListener::bind(&door).context("no door for the outside")?;
-    let guests = tokio::spawn(axum::serve(listener, router(server.clone(), Door::Outside)).into_future());
+    let [door, sites] = ["door", "sites"].map(|name| folder.join(name));
+    let open = |door: &Path| {
+        let _ = std::fs::remove_file(door);
+        UnixListener::bind(door).context("no door for the outside")
+    };
+    let guests = tokio::spawn(axum::serve(open(&door)?, router(server.clone(), Door::Outside)).into_future());
     let _guests = Guests(guests.abort_handle());
+    let at_the_sites = tokio::spawn(sites::welcome(open(&sites)?, server.clone()));
+    let _at_the_sites = Guests(at_the_sites.abort_handle());
     let mut child = Command::new(helper)
         .arg(folder.join("node"))
         .arg(&door)
+        .arg(&sites)
         .arg(name_in(folder))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -469,9 +512,10 @@ async fn run(
     let errors = tokio::spawn(last_words(child.stderr.take().context("no errors")?));
     let mut lines = BufReader::new(child.stdout.take().context("no output")?).lines();
     let mut last = String::new();
-    let (ask, mut curious) = mpsc::channel(4);
-    *locked(&server.way.curious) = Some(ask);
+    let (ask, mut orders) = mpsc::channel(4);
+    *locked(&server.way.program) = Some(ask);
     let mut waiting: Vec<Curious> = Vec::new();
+    let mut for_sites: Vec<(bool, oneshot::Sender<Result<(), String>>)> = Vec::new();
     let mut still_open = tokio::time::interval(STILL_OPEN);
     loop {
         tokio::select! {
@@ -486,7 +530,12 @@ async fn run(
                             say_it_ourselves(problem);
                             last.clone_from(problem);
                         }
+                        let is_open = matches!(now, Outside::Open { .. });
                         server.tell_outside(now);
+                        // A new program knows nothing of what somebody was looking at.
+                        if is_open && server.sites.are_shown() && let Some(input) = &mut child.stdin {
+                            let _ = input.write_all(b"sites\n").await;
+                        }
                     }
                     Ok(Said::Pause { pause }) => {
                         server.change_pauses(|pauses| pauses.add(pause, Timestamp::now()));
@@ -495,6 +544,12 @@ async fn run(
                     }
                     Ok(Said::Certificate { certificate }) => server.has_a_certificate(certificate),
                     Ok(Said::Trial { trial }) => waiting.drain(..).for_each(|one| drop(one.send(trial.clone()))),
+                    Ok(Said::Sites { sites, problem }) => {
+                        let is_meant = |(on, _): &(bool, _)| *on == (sites || problem.is_some());
+                        for (_, one) in for_sites.extract_if(.., |one| is_meant(one)) {
+                            let _ = one.send(problem.clone().map_or(Ok(()), Err));
+                        }
+                    }
                     Err(_) => {}
                 },
                 _ => {
@@ -507,12 +562,21 @@ async fn run(
                     return Ok(Some(ended));
                 }
             },
-            Some(one) = curious.recv() => {
-                // One answer is for all who wait.
-                if waiting.is_empty() && let Some(input) = &mut child.stdin {
-                    let _ = input.write_all(b"try\n").await;
+            Some(order) = orders.recv() => {
+                let word: &[u8] = match order {
+                    Order::Try(one) => {
+                        waiting.push(one);
+                        // One answer is for all who wait.
+                        if waiting.len() == 1 { b"try\n" } else { b"" }
+                    }
+                    Order::Sites(on, one) => {
+                        for_sites.push((on, one));
+                        if on { b"sites\n" } else { b"no sites\n" }
+                    }
+                };
+                if let Some(input) = &mut child.stdin {
+                    let _ = input.write_all(word).await;
                 }
-                waiting.push(one);
             }
             end = &mut *stop => {
                 let mut input = child.stdin.take();
@@ -558,6 +622,23 @@ mod tests {
         assert!(matches!(said, Said::Certificate { certificate } if certificate == "p5N7"));
         let program = include_str!("../../../helpers/tunnel/seal.go");
         assert!(program.contains(r#"map[string]string{"certificate": certificate}"#));
+    }
+
+    #[test]
+    fn what_the_program_says_of_its_second_port_is_understood() {
+        let read = |line: &str| match serde_json::from_str::<Said>(line).unwrap() {
+            Said::Sites { sites, problem } => (sites, problem),
+            _ => panic!("{line}"),
+        };
+        assert_eq!(read(r#"{"sites":true}"#), (true, None));
+        assert_eq!(
+            read(r#"{"sites":false,"problem":"port 8443 is not allowed"}"#).1.unwrap(),
+            "port 8443 is not allowed"
+        );
+        let program = include_str!("../../../helpers/tunnel/sites.go");
+        assert!(program.contains(r#"`json:"sites"`"#) && program.contains(r#"`json:"problem,omitempty"`"#));
+        let orders = include_str!("../../../helpers/tunnel/main.go");
+        assert!(orders.contains(r#"case "sites":"#) && orders.contains(r#"case "no sites":"#));
     }
 
     #[test]

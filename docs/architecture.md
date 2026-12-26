@@ -182,6 +182,7 @@ flowchart LR
   tunnel -- "socket, only for this user" --> door["Door::Outside"]
   window["window or browser on this Mac"] -- "127.0.0.1" --> home["Door::Home"]
   door --> guard["guard: cookie and face"]
+  tunnel -- "a second port, while somebody looks" --> sites["sites: a cookie of its own"] --> site["a server of a project"]
   home --> whose["whose: only programs of this account"] --> pass["guard: key of the window, or cookie"]
 ```
 
@@ -194,6 +195,9 @@ flowchart LR
   the screen outside (`knocks.rs`), or a code from the paper of the person. Both lead to what a link leads to. The password is kept as an Argon2id
   string and the codes as hashes (`password.rs`), with the count of failures (`book.rs`), among what the service keeps for itself. Somebody at
   a computer that is not his own is a guest for an hour (`visits.rs`), who is on no disk and never shows a face.
+- **A site that runs on this Mac** is seen on a phone at a second port of the address (`sites.rs`, `helpers/tunnel/sites.go`), which is open only while
+  somebody looks. What was written by somebody else never stands where our page does. It has the same name, though, and for cookies and the like a
+  browser looks at nothing else: so `passing.rs` lets nothing of ours through to it, and nothing back that would count for the whole name.
 - **Whatever comes in is told** on the Mac and on the phones, by whatever way it has come (`somebody_is_in` in `entrance.rs`).
 - **What is kept**: only hashes of cookies and codes. The window of the app has a key in its `User-Agent`, new at every start and written nowhere.
 - **News** to a closed page are sealed for the phone and handed to its push service, which sees whom to wake and not what for (`push.rs`).

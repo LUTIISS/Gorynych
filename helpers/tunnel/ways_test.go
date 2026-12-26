@@ -26,6 +26,7 @@ import (
 	"tailscale.com/envknob"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tailcfg/nodecap"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
@@ -44,6 +45,10 @@ func newNetwork(t *testing.T) *network {
 		DNSConfig:      &tailcfg.DNSConfig{Proxied: true},
 		MagicDNSDomain: "example.ts.net",
 		Logf:           logger.Discard,
+		// What Tailscale gives to whoever may be reached from outside.
+		DefaultNodeCapabilities: &tailcfg.NodeCapMap{
+			nodecap.HTTPS: nil, nodecap.Funnel: nil, nodecap.FunnelPorts + "?ports=443,8443,10000": nil,
+		},
 	}
 	control.HTTPTestServer = httptest.NewServer(control)
 	t.Cleanup(control.HTTPTestServer.Close)
@@ -75,8 +80,8 @@ func (n *network) entrance(ctx context.Context) *tsnet.Server {
 	return node
 }
 
-// byInternet comes to an entrance, which asks the Mac to take the guest over.
-func byInternet(ctx context.Context, entrance, mac *tsnet.Server, name string) (net.Conn, error) {
+// byInternet comes to an entrance, which asks the Mac to take the guest over. `address`: with the port.
+func byInternet(ctx context.Context, entrance, mac *tsnet.Server, address string) (net.Conn, error) {
 	client, err := mac.LocalClient()
 	if err != nil {
 		return nil, err
@@ -94,7 +99,7 @@ func byInternet(ctx context.Context, entrance, mac *tsnet.Server, name string) (
 	line.SetDeadline(until)
 	asked, _ := http.NewRequest("POST", "http://"+there+"/v0/ingress", nil)
 	asked.Header.Set("Tailscale-Ingress-Src", "192.0.2.7:1234")
-	asked.Header.Set("Tailscale-Ingress-Target", name+":443")
+	asked.Header.Set("Tailscale-Ingress-Target", address)
 	reader := bufio.NewReader(line)
 	if err := asked.Write(line); err != nil {
 		return nil, errors.Join(err, line.Close())
@@ -187,11 +192,7 @@ func letIn(t *testing.T, mac *tsnet.Server, name string) *guests {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { outside.Close() })
-	guests := newGuests(func() (net.Conn, error) {
-		inside, service := net.Pipe()
-		go io.Copy(service, service)
-		return inside, nil
-	})
+	guests := newGuests(sayAgain)
 	go func() {
 		for {
 			line, err := outside.Accept()
@@ -202,6 +203,13 @@ func letIn(t *testing.T, mac *tsnet.Server, name string) *guests {
 		}
 	}()
 	return guests
+}
+
+// sayAgain leads to a service that says whatever it has heard.
+func sayAgain() (net.Conn, error) {
+	inside, service := net.Pipe()
+	go io.Copy(service, service)
+	return inside, nil
 }
 
 func certificateFor(t *testing.T, name string) *tls.Config {
@@ -265,7 +273,7 @@ func TestAPhoneIsBackSoonWhenTheNetHasForgottenTheLineToTheRelay(t *testing.T) {
 	letIn(t, mac, name)
 
 	doors := map[string]func(context.Context) (net.Conn, error){
-		"by way of the internet":    func(ctx context.Context) (net.Conn, error) { return byInternet(ctx, entrance, mac, name) },
+		"by way of the internet":    func(ctx context.Context) (net.Conn, error) { return byInternet(ctx, entrance, mac, name+":443") },
 		"with the app of Tailscale": func(ctx context.Context) (net.Conn, error) { return phone.Dial(ctx, "tcp", name+":443") },
 	}
 	comesIn := func(door string, patience time.Duration) error {

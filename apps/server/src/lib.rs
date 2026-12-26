@@ -21,6 +21,7 @@ pub mod news;
 mod outside;
 mod page;
 mod papers;
+mod passing;
 mod password;
 mod pauses;
 mod plain;
@@ -28,6 +29,7 @@ mod power;
 mod profile;
 pub mod push;
 mod sent;
+pub mod sites;
 mod somebody;
 mod stream;
 mod there;
@@ -85,6 +87,8 @@ pub struct Server {
     place: RwLock<Option<Arc<face::Place>>>,
     way: outside::Way,
     questions: guard::Questions,
+    /// Sites of this Mac that somebody looks at from outside.
+    pub sites: sites::Sites,
     /// Other Macs that are in at this moment.
     guests: mac::Guests,
     /// People at the computer of somebody else, for an hour.
@@ -214,6 +218,7 @@ impl Server {
             place,
             way: Default::default(),
             questions: Default::default(),
+            sites: Default::default(),
             guests: Default::default(),
             visits: Default::default(),
             entrance: Default::default(),

@@ -125,7 +125,7 @@ function Row({ projectId, container, isTurning, isBusy, onTurn }: RowProps) {
       >
         <Facts>
           {isIll ? <span className="text-warning">{words.docker.ill}</span> : null}
-          {runs ? ports.map((port) => <Place key={port} port={port} />) : <span>{words.docker.rests}</span>}
+          {runs ? ports.map((port) => <Place key={port} port={port} projectId={projectId} />) : <span>{words.docker.rests}</span>}
           <Processor share={processor} />
           <span className="min-w-0 truncate">{image}</span>
         </Facts>

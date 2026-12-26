@@ -6,6 +6,7 @@ import type { Left } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Place } from "@/servers/place";
 import { useShowServers } from "@/servers/show";
+import { useProjectHere } from "@/servers/site";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
@@ -29,6 +30,7 @@ export function LeftRunning({ chatId }: { chatId: string }) {
 function Line({ left: { id, name, ports = [] } }: { left: Left }) {
   const [asked, setAsked] = useState(false);
   const show = useShowServers();
+  const projectId = useProjectHere();
   const words = text.left;
 
   const stop = async () => {
@@ -62,7 +64,7 @@ function Line({ left: { id, name, ports = [] } }: { left: Left }) {
           <span className="min-w-0 truncate">{words.runs(name)}</span>
         )}
         {ports.map((port) => (
-          <Place key={port} port={port} />
+          <Place key={port} port={port} projectId={projectId} />
         ))}
       </p>
       <Button variant="ghost" size="compact" disabled={asked} aria-label={words.stopOf(name)} onClick={() => void stop()}>

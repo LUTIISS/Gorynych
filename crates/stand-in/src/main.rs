@@ -100,7 +100,7 @@ fn main() {
         },
         "gh" => std::process::exit(gorynych_stand_in::github::gh(&words)),
         "docker" => std::process::exit(gorynych_stand_in::docker::docker(&words)),
-        "gorynych-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
+        "gorynych-tunnel" => tunnel(Path::new(words[0]), [words[1], words[2]].map(Path::new)),
         "gorynych-ear" => ear(Path::new(words[0]), Path::new(words[1])),
         other => panic!("nobody taught me to be {other}"),
     }
@@ -183,10 +183,10 @@ fn ear(model: &Path, silence: &Path) {
 /// Keeps no address and says that it does. A file `signed-in` in its folder is the person who has signed in, a file `break`
 /// ends it once, and a file `pause` has what it has noticed. Its own file `goodbye` says that it was given time to leave. Asked to
 /// try the way it finds that a phone with the app of Tailscale is refused.
-fn tunnel(folder: &Path, door: &Path) {
+fn tunnel(folder: &Path, doors: [&Path; 2]) {
     let say = |said: Value| write(said);
     std::fs::create_dir_all(folder).unwrap();
-    assert!(door.exists(), "there is nobody to hand anything over to");
+    assert!(doors.iter().all(|door| door.exists()), "there is nobody to hand anything over to");
     let home = folder.to_owned();
     std::thread::spawn(move || {
         for line in std::io::stdin().lines() {
@@ -203,6 +203,13 @@ fn tunnel(folder: &Path, door: &Path) {
                     write(
                         json!({"trial":{"net":true,"relay":"Frankfurt","outer":{"took":612},"inner":{"why":"refused"}}}),
                     );
+                }
+                // The real one opens a second port of the address, and closes it.
+                word @ ("sites" | "no sites") => {
+                    std::fs::write(home.join("sites"), word).unwrap();
+                    let is_refused = word == "sites" && home.join("one-port-only").exists();
+                    let no = json!({"sites":false,"problem":"port 8443 is not allowed for funnel"});
+                    write(if is_refused { no } else { json!({ "sites": word == "sites" }) });
                 }
                 _ => {}
             }
@@ -934,7 +941,7 @@ fn long_command() -> std::process::Child {
     command
 }
 
-/// Its port is written into the file `port`. Not quite for ever, if a test forgets it.
+/// Its port is written into the file `port`.
 fn serve_for_ever() {
     let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     // As servers say it: in colours, and with the port that they were given.
@@ -945,7 +952,7 @@ fn serve_for_ever() {
         eprintln!("Error: listen EADDRINUSE: address already in use :::3000");
         std::process::exit(1);
     }
-    std::thread::sleep(Duration::from_secs(120));
+    gorynych_stand_in::site::serve(door);
 }
 
 // Claude Code: `claude -p` with JSON lines both ways.

@@ -46,11 +46,19 @@ async fn a_server_of_an_agent_is_stopped_and_started_again_without_the_agent() {
     std::fs::create_dir(&other).unwrap();
     let other = desk.core.add_project(other.to_str().unwrap()).unwrap().id;
     assert!(desk.core.servers(&other).unwrap().runs.is_empty(), "it is the matter of one project");
+    // It may be shown on another device, and only by the project to which it belongs.
+    let place = std::net::SocketAddr::from(([127, 0, 0, 1], first));
+    assert_eq!(desk.core.places_of_site(&desk.project, first).await.unwrap(), [place]);
+    assert!(desk.core.places_of_site(&other, first).await.is_err());
 
     let kept = one.kept.clone().unwrap();
     assert!(desk.core.start_server(&desk.project, &kept, true).await.is_err(), "it runs already");
     desk.core.end_server(&desk.project, &one.id).unwrap();
     assert!(!answers(first));
+    assert!(
+        desk.core.places_of_site(&desk.project, first).await.is_err(),
+        "whoever takes the port now is somebody else"
+    );
     let seen = desk.core.servers(&desk.project).unwrap();
     let [rests] = &seen.rests[..] else { panic!("{seen:?}") };
     assert_eq!((seen.runs.len(), &rests.kept, rests.chat_id.as_deref()), (0, &kept, Some(chat.id.as_str())));
@@ -175,6 +183,8 @@ async fn the_containers_of_a_project_are_shown_with_what_they_hold_and_turned_by
     let seen = desk.core.containers(&desk.project).await.unwrap();
     assert_eq!((seen.docker, seen.has_compose, seen.all.len()), (Docker::Off, true, 0), "nobody is asked who sleeps");
     let _engine = Engine::start();
+    assert_eq!(desk.core.places_of_site(&desk.project, 5432).await.unwrap().len(), 2);
+    assert!(desk.core.places_of_site(&desk.project, 5433).await.is_err());
     let seen = desk.core.containers(&desk.project).await.unwrap();
     let told: Vec<_> = seen.all.iter().map(|one| (one.name.as_str(), one.runs, one.memory)).collect();
     assert_eq!((seen.docker, told), (Docker::On, vec![("cache", false, None), ("db", true, Some(26_214_400))]));

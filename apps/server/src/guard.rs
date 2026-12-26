@@ -11,7 +11,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::Json;
 use axum::extract::{Extension, Request, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use gorynych_core::word;
@@ -28,6 +28,9 @@ use crate::visits::{self, OF_A_GUEST, Visit, day, not_for_a_guest};
 use crate::{Door, NAME, News, Server, mac, plain};
 
 const COOKIE: &str = "gorynych";
+/// The same from outside. Under such a name a browser takes a cookie from this very address alone and for all of it. A site of this Mac stands there
+/// as well, at another port (`sites.rs`), and could give our page a cookie of its own otherwise.
+const COOKIE_OUTSIDE: &str = "__Host-gorynych";
 /// Devices that were connected when the app had another name.
 const COOKIE_BEFORE: &str = "fugue";
 /// The cookie of a browser on this Mac begins like this, and at the other door it is worth nothing. A browser hands it to any program that
@@ -155,7 +158,11 @@ pub async fn from_our_page(
     // A foreign page can send a form here, but it can neither add a header of its own nor hide where it is from.
     let foreign =
         text(header::ORIGIN).is_some_and(|origin| origin.split_once("://").is_none_or(|(_, from)| from != host));
-    if changes && (foreign || !headers.contains_key("x-gorynych")) {
+    // A site of this Mac has our name and another port, and for that a browser sends our cookie along (`sites.rs`). It cannot read what it asks for, and
+    // is not to ask either.
+    let from_elsewhere = text(HeaderName::from_static("sec-fetch-site"))
+        .is_some_and(|from| !page && !["same-origin", "none"].contains(&from));
+    if from_elsewhere || changes && (foreign || !headers.contains_key("x-gorynych")) {
         return refuse(
             StatusCode::FORBIDDEN,
             "foreign_page",
@@ -260,12 +267,15 @@ pub enum Pass {
     Guest,
 }
 
-fn cookie(headers: &HeaderMap) -> Option<String> {
+/// What a browser has brought under our names, the best name first. Of the older ones there may be several, and only one of them is from us.
+fn tokens(headers: &HeaderMap) -> Vec<String> {
+    const MOST: usize = 8;
     let cookies = headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok());
     let all: Vec<(&str, &str)> =
         cookies.flat_map(|line| line.split(';')).filter_map(|cookie| cookie.trim().split_once('=')).collect();
-    let named = |wanted: &str| all.iter().find(|(name, _)| *name == wanted).map(|(_, token)| (*token).to_owned());
-    named(COOKIE).or_else(|| named(COOKIE_BEFORE))
+    let named = |wanted: &'static str| all.iter().filter(move |(name, _)| *name == wanted);
+    let ours = [COOKIE_OUTSIDE, COOKIE, COOKIE_BEFORE].into_iter().flat_map(named);
+    ours.map(|(_, token)| (*token).to_owned()).take(MOST).collect()
 }
 
 fn host(headers: &HeaderMap) -> &str {
@@ -274,8 +284,8 @@ fn host(headers: &HeaderMap) -> &str {
 
 /// Somebody at the computer of somebody else. Only at the outer door: on this Mac nobody is a guest.
 fn visit(server: &Server, door: Door, headers: &HeaderMap) -> Option<Visit> {
-    let token = cookie(headers).filter(|token| door == Door::Outside && token.starts_with(OF_A_GUEST))?;
-    server.visits.who(&token)
+    let mut tokens = tokens(headers).into_iter().filter(|token| door == Door::Outside && token.starts_with(OF_A_GUEST));
+    tokens.find_map(|token| server.visits.who(&token))
 }
 
 /// `fresh`: the face must have been shown just now.
@@ -292,11 +302,11 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
         return if fresh { Pass::Guest } else { Pass::Yes(visit.id) };
     }
     let own = format!("{OF_THIS_MAC}{}-", server.street());
-    let token = cookie(headers).filter(|token| match door {
+    let mut tokens = tokens(headers).into_iter().filter(|token| match door {
         Door::Home => token.starts_with(&own),
         Door::Outside => !token.starts_with(OF_THIS_MAC),
     });
-    let known = token.and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
+    let known = tokens.find_map(|token| server.core.device_of(&hash(&token)).ok().flatten());
     let Some(known) = known else { return Pass::Stranger };
     if door == Door::Home {
         return Pass::Yes(known.device);
@@ -398,7 +408,7 @@ pub async fn hello(
         said["guest"] = json!({ "id": visit.id, "endsAt": day(visit.ends), "takesOffUntil": visit.takes_off_until() });
     }
     let mut answer = Json(said).into_response();
-    let was_a_guest = door == Door::Outside && cookie(&headers).is_some_and(|token| token.starts_with(OF_A_GUEST));
+    let was_a_guest = door == Door::Outside && tokens(&headers).iter().any(|token| token.starts_with(OF_A_GUEST));
     if was_a_guest && visit.is_none() {
         // His hour is over, or he has gone. The page asks this right after it, and then that browser throws away what it holds of us: the
         // cookie, the page itself and everything that was written in it.
@@ -411,9 +421,9 @@ pub async fn hello(
 /// `lives`: how long a browser keeps it. Without that it is gone when the browser is closed, as it should be on the computer of somebody else.
 pub fn with_cookie(door: Door, token: &str, lives: Option<Duration>) -> Result<Response> {
     // Safari does not keep a Secure cookie from http, and only this Mac itself comes by http.
-    let secure = if door == Door::Home { "" } else { "; Secure" };
+    let (name, secure) = if door == Door::Home { (COOKIE, "") } else { (COOKIE_OUTSIDE, "; Secure") };
     let lives = lives.map(|lives| format!("; Max-Age={}", lives.as_secs())).unwrap_or_default();
-    let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict{lives}{secure}");
+    let cookie = format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict{lives}{secure}");
     let mut response = Json(json!({})).into_response();
     response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie)?);
     Ok(response)
@@ -467,7 +477,7 @@ pub async fn show_face(
     server.core.count_passkey(&face.id, counter)?;
     // Always a new cookie. If the old one had been copied, the copy must not live on with the face of the person.
     let token = secret();
-    let known = cookie(&headers).and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
+    let known = tokens(&headers).iter().find_map(|token| server.core.device_of(&hash(token)).ok().flatten());
     match known.filter(|known| known.passkey.as_deref() == Some(face.id.as_str())) {
         Some(known) => {
             server.core.prove_device(&known.device, &face.id, Some(&hash(&token)))?;

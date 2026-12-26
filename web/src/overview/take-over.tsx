@@ -23,6 +23,7 @@ import {
 import { shownLine } from "@/overview/lines";
 import { mayName, useNamed } from "@/papers/named";
 import { PaperName } from "@/papers/paper-name";
+import { isOnTheMac, openSite, showsSites, siteOf, useProjectHere } from "@/servers/site";
 import { useData } from "@/state/data";
 import { usePeople } from "@/thread/people";
 import { text } from "@/text";
@@ -144,12 +145,6 @@ function Waiting({ answer, autoFocus, onEdit, onDrop }: WaitingProps) {
 
 const isPull = (address: string) => /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(address);
 
-/** A server that an agent has started answers only on the Mac it runs on. */
-function isOnTheMac(address: string): boolean {
-  const { hostname } = new URL(address);
-  return hostname === "localhost" || hostname.endsWith(".localhost") || ["127.0.0.1", "0.0.0.0", "[::1]"].includes(hostname);
-}
-
 /** A program with its words, and no path. */
 const isCommand = (words: string) => /^[\w.-]+( |$)/.test(words) && !mayName(words.split(" ")[0]!);
 
@@ -161,7 +156,17 @@ function Opens({ chatId, item: { open = "", from } }: { chatId: string; item: It
   const words = text.overview.answers;
   const isPage = /^https?:\/\//i.test(open) && URL.canParse(open);
   const { place, papers } = useNamed(chatId, from ?? 0, isPage ? "" : open);
+  const projectId = useProjectHere();
   if (open === "") return null;
+  const site = isPage && showsSites() ? siteOf(open) : undefined;
+  if (site && projectId) {
+    return (
+      <Button variant="ghost" size="compact" title={open} onClick={() => void openSite(projectId, site)} className={small}>
+        <ExternalLink />
+        {words.openPage}
+      </Button>
+    );
+  }
   if (isPage && isOnTheMac(open) && !onThisMac()) {
     return (
       <span className="flex items-center gap-1.5 px-2 text-muted-foreground" title={open}>

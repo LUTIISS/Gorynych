@@ -2489,6 +2489,7 @@ export const en: Words = {
       logOf: (name) => `What ${name} says`,
       logEmpty: "It has said nothing yet.",
       forget: "Take it off the list",
+      opening: "Opening the site from the Mac",
       ask: {
         title: (name) => `Start ${name} on this Mac?`,
         text: "This is how it was started before. If you agree once, from then on one press is enough.",

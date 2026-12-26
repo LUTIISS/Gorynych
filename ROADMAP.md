@@ -12,7 +12,8 @@ In the order in which it is likely to come. What is done stands in the [releases
 
 ## Later
 
-- [ ] A site that runs on the Mac, opened on the phone; then a choice of the browser that shows it, and the simulators of iPhone and Android
+- [x] A site that runs on the Mac, opened on the phone
+- [ ] A choice of the browser that shows it, and the simulators of iPhone and Android
 - [ ] A phone in the same network comes in without Tailscale
 - [ ] A mode for whoever wants to see the code
 - [ ] **Windows.** The core, the service and the page are not tied to the Mac. To be built anew: the window with its menu and notices
