@@ -165,6 +165,12 @@ export function useStopsHere(isWanted: boolean) {
   return isThere;
 }
 
+/**
+ * Mostly the button goes with the answer. But that may have ended by itself as the press came, and the next message of the line has
+ * begun at once: for this page the member was at work all the time, and that one has to be stopped as well.
+ */
+const ONCE_MORE = 2000;
+
 export function StopButton({ member, name, className }: { member: Member; name: string; className?: string }) {
   const [asked, setAsked] = useState(false);
 
@@ -172,6 +178,7 @@ export function StopButton({ member, name, className }: { member: Member; name: 
     setAsked(true);
     try {
       await stopMember(member.id);
+      setTimeout(() => setAsked(false), ONCE_MORE);
     } catch (error) {
       showNotice(text.member.stopFailed(name, problemText(error)));
       setAsked(false);

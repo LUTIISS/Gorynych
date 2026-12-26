@@ -106,6 +106,21 @@ test("each member at work can be stopped, and the end is said in words", async (
   await expect(lanes(page, "Codex").last()).toContainText("Не закончил. Лимит на 5 часов закончился.");
 });
 
+test("whoever has pressed as the answer ended by itself can stop the next one, which has begun at once", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "there one button stands for all of them");
+  await page.goto(`${core.url}/chat/safari`);
+  await send(page, "Начинайте");
+  // There is nothing to stop any more on the Mac, and the page has seen this member at work all the time.
+  await page.route("**/api/members/*/stop", (route) => route.fulfill({ json: {} }));
+  const press = page.getByRole("button", { name: "Остановить: Claude" });
+  await press.click();
+  await expect(press).toBeDisabled();
+  await expect(press).toBeEnabled();
+  await page.unroute("**/api/members/*/stop");
+  await press.click();
+  await expect(lanes(page, "Claude").last()).toContainText("Остановлено");
+});
+
 test("no name in the field runs from under the mouse, whoever begins or is done meanwhile", async ({ page, core, isMobile }) => {
   test.skip(isMobile, "a finger has no pointer that could be still there");
   await page.goto(`${core.url}/chat/cases`);
