@@ -1113,3 +1113,51 @@ async fn what_the_mode_has_answered_is_no_news() {
     .await;
     assert!(!unread, "nobody has to look before it is done");
 }
+
+/// The answer has come to its end, and the press was on its way already.
+#[test(flavor = "multi_thread")]
+async fn a_stop_that_comes_a_moment_too_late_stops_nothing_that_comes_after_it() {
+    use gorynych_core::agent::{self, In, Launch, Out};
+    let programs = gorynych_stand_in::install();
+    for provider in Provider::ALL {
+        let dir = tempfile::tempdir().unwrap();
+        let mut run = tokio::process::Command::new(programs.join(provider.program()));
+        for home in ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+            run.env(home, dir.path());
+        }
+        let mut agent = agent::start(Launch {
+            provider,
+            run,
+            folder: dir.path().into(),
+            more: Vec::new(),
+            model: None,
+            mode: Mode::Auto,
+            fence: Default::default(),
+            gate: None,
+            session: None,
+            copies: false,
+            place: None,
+            suggests: false,
+            is_bare: false,
+            running: Default::default(),
+            agents: Default::default(),
+            trust: Default::default(),
+        });
+        for stops in [true, false] {
+            agent.input.send(In::Say("который раз".to_owned().into())).unwrap();
+            let end = tokio::time::timeout(common::PATIENCE, async {
+                loop {
+                    match agent.output.recv().await {
+                        Some(Out::Turn(status, _)) => return status,
+                        Some(_) => {}
+                        None => panic!("{provider:?} is gone"),
+                    }
+                }
+            });
+            assert_eq!(end.await.unwrap(), TurnStatus::Done, "{provider:?}, after a late stop: {}", !stops);
+            if stops {
+                agent.input.send(In::Stop).unwrap();
+            }
+        }
+    }
+}

@@ -285,6 +285,8 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
     let _inside = launch.agents.enter(program.pid(), member);
     let mut io = Io::default();
     let mut give_up: Option<Instant> = None;
+    // From a message until the end of the answer. It may also begin one by itself.
+    let mut is_answering = false;
     protocol.hello(&launch, &mut io);
     loop {
         for message in io.write.drain(..) {
@@ -298,9 +300,10 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
         for out in io.out.drain(..) {
             match out {
                 Out::Turn(..) => {
-                    give_up = None;
+                    (give_up, is_answering) = (None, false);
                     gate.iter_mut().for_each(Gate::turn_away);
                 }
+                Out::Text(_) | Out::ToolStart { .. } | Out::Ask { .. } | Out::Taken(_) => is_answering = true,
                 Out::Unguarded => gate::forget(),
                 _ => {}
             }
@@ -327,9 +330,12 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
             (name, asked) = knocks(&mut gate) => protocol.before(name, &asked, &mut io),
             order = orders.recv() => match order {
                 Some(In::Say(message)) => {
-                    give_up = None;
+                    (give_up, is_answering) = (None, true);
                     protocol.say(message, &mut io);
                 }
+                // The answer has ended while the word was on its way. The next one is not meant, and a program that only waits would
+                // be ended after a while for not hearing, with everything it has started.
+                Some(In::Stop) if !is_answering => {}
                 Some(In::Stop) => {
                     protocol.stop(&mut io);
                     give_up.get_or_insert_with(|| Instant::now() + STOPPING);
