@@ -2511,6 +2511,7 @@ pub(crate) fn unknown(account: &AccountRef) -> Account {
         limits_checked_at: None,
         models: Vec::new(),
         usual: None,
+        by_itself: None,
         rev: 0,
     }
 }

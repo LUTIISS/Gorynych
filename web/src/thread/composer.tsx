@@ -353,7 +353,7 @@ export function Composer() {
               {backTab && !mac ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}{" "}
               {line.isShown ? text.line.howToReach : null}
             </span>
-            <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0 @max-md:gap-0.5">
+            <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0 @max-md:gap-0.5 @max-sm:gap-0">
               <ClipButton onFiles={files.take} />
               {mac ? null : (
                 <ModeButton
@@ -361,6 +361,7 @@ export function Composer() {
                   onChoose={(next) => chooseMode(to, next)}
                   onEach={() => overlay.open("settings")}
                   disabled={to.length === 0}
+                  crowded={several}
                   bounds={bounds}
                 />
               )}

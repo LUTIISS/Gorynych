@@ -71,7 +71,21 @@ export interface Account {
   models: Model[];
   /** The model that the program takes by itself, as it is set up on that Mac. */
   usual?: string;
+  /** What it asks about when nobody has chosen a mode for it here. Missing when it does not say. */
+  byItself?: ByItself;
 }
+
+/** `crates/core/src/by_itself.rs` says what each of them means. */
+export type ByItself =
+  | "asks_about_all"
+  | "asks_about_commands"
+  | "decides"
+  | "asks_nothing"
+  | "only_plans"
+  | "leaves_out"
+  | "works_inside"
+  | "stays_inside"
+  | "only_reads";
 
 export interface Project {
   id: string;

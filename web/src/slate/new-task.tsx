@@ -186,7 +186,7 @@ export function NewTask({ turn }: { turn: number }) {
             </Tip>
           ))}
         </span>
-        {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} bounds={bounds} /> : null}
+        {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded bounds={bounds} /> : null}
         <MindAtField
           subjects={subjects}
           onChoose={(minds) => setOwn(withMinds(chosen, minds))}

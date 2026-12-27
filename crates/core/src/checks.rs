@@ -9,6 +9,7 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 
 use crate::accounts::AccountRef;
+use crate::by_itself::{self, ByItself};
 use crate::core::Core;
 use crate::cut;
 use crate::mind::{Level, name_of, scale};
@@ -32,6 +33,7 @@ struct Found {
     models: Vec<Model>,
     /// The model that it takes by itself.
     usual: Option<String>,
+    by_itself: Option<ByItself>,
 }
 
 impl Core {
@@ -88,6 +90,7 @@ impl Core {
                 }
                 if !found.models.is_empty() {
                     (known.models, known.usual) = (found.models, found.usual);
+                    known.by_itself = found.by_itself;
                 }
             }
             // What was known a moment ago is better than nothing.
@@ -152,6 +155,7 @@ impl Core {
         }
         let now = applied(&answers);
         found.usual = now["model"].as_str().and_then(|full| listed(&found.models, full));
+        found.by_itself = answers.get(NOW).and_then(|answer| by_itself::of_claude(&answer["effective"]));
         if found.usual.is_none() {
             // An older version that does not say what it works with. Whether it takes a level at its start nobody knows either.
             found.models.iter_mut().for_each(|model| model.levels.clear());
@@ -215,6 +219,7 @@ impl Core {
         if let Some(models) = answers.get("4") {
             (found.models, found.usual) =
                 models_of_codex(models, answers.get("5").map_or(&Value::Null, |all| &all["config"]));
+            found.by_itself = answers.get("5").and_then(|all| by_itself::of_codex(all.get("config")?));
         }
         Ok(found)
     }
@@ -281,7 +286,7 @@ fn response_of(message: &Value) -> Option<(String, Value)> {
     (message["type"] == "control_response").then(|| (id_of(&response["request_id"]), response["response"].clone()))
 }
 
-/// Nothing else of this answer is looked at: all settings of the person are in it.
+/// What counts at this moment. All settings of the person are in this answer, and beside this only one of them is looked at (`by_itself.rs`).
 fn applied(answers: &HashMap<String, Value>) -> &Value {
     answers.get(NOW).map_or(&Value::Null, |answer| &answer["applied"])
 }

@@ -14,7 +14,7 @@ import { AnswerActs, saidGroup } from "@/messages/acts";
 import { useNamed } from "@/papers/named";
 import { NamedPapers } from "@/papers/paper-name";
 import { nameOfRole } from "@/macs/everywhere";
-import { useWorks } from "@/mind/subject";
+import { WorkedWith } from "@/mind/worked-with";
 import { useData } from "@/state/data";
 import { seenOf } from "@/thread/action";
 import { Actions, whatOf } from "@/thread/actions";
@@ -53,7 +53,6 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
   const status = laneStatus(member(memberId), lane, round, thread);
   const last = events.at(-1);
   const role = useData((data) => nameOfRole(data, member(memberId)?.role));
-  const works = useWorks(status === "busy" ? member(memberId) : undefined, events);
   const items = laneItems(events, answers, member(memberId)?.state === "waiting");
   // It counts when the answer is over, and until then the words stand where they were written.
   const check = round.question?.body.kind === "relay" && round.question.body.what === "check" ? round.question.body : undefined;
@@ -84,8 +83,7 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
             {role}
           </span>
         ) : null}
-        {/* Where all of it has no room this alone gives way, by so much more that nothing else is even a hair too narrow for its words */}
-        {works ? <span className={cn("min-w-0 shrink-99999 truncate text-small text-muted-foreground", judged.verdict && "@max-md:hidden")}>{works}</span> : null}
+        <WorkedWith member={status === "busy" ? member(memberId) : undefined} events={events} className={cn(judged.verdict && "@max-md:hidden")} />
         {judged.verdict ? (
           <Pill tone={judged.verdict === "good" ? "success" : "warning"} className="ms-auto shrink-0">
             {text.check[judged.verdict]}

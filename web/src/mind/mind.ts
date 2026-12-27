@@ -126,12 +126,15 @@ export function keptIn({ models, usual }: Program, keeps: Mind | undefined): str
 export const asUsual = (own: Mind, usual: Mind, kept?: string): Mind =>
   clean({ model: named(own.model) ?? usual.model ?? kept, effort: own.effort ?? usual.effort });
 
+/** Whether this is another choice than the usual one. The same said once more is none. */
+export const differs = (own: Mind, usual: Mind = NOTHING): boolean => hasOwn(choose(own, usual, NOTHING));
+
 const chatsWith = (chats: Chat[], isMeant: (member: Member) => boolean): number =>
   chats.filter(({ deletedAt, members }) => deletedAt === undefined && members.some(isMeant)).length;
 
-/** In how many chats somebody of these programs has something of their own. `here` are those who are not counted. */
-export const chatsWithOwn = (chats: Chat[], providers: Provider[], here: string[] = []): number =>
-  chatsWith(chats, (member) => providers.includes(member.provider) && hasOwn(member) && !here.includes(member.id));
+/** In how many chats somebody of these programs has something else than usual. `here` are those who are not counted. */
+export const chatsWithOther = (chats: Chat[], providers: Provider[], minds: Minds, here: string[] = []): number =>
+  chatsWith(chats, (member) => providers.includes(member.provider) && differs(member, minds[member.provider]) && !here.includes(member.id));
 
 /** In how many chats those are who had it. */
 export const chatsOf = (chats: Chat[], had: HadMind[]): number => chatsWith(chats, ({ id }) => had.some((one) => one.id === id));

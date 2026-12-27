@@ -1,5 +1,5 @@
 import type { HadMind, Level, Member, Mind, Model, Provider, Works } from "../../src/api/types.ts";
-import { hasOwn, type Minds, NOTHING, thinks, worksWith } from "../../src/mind/mind.ts";
+import { differs, hasOwn, type Minds, NOTHING, thinks, worksWith } from "../../src/mind/mind.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 
@@ -75,7 +75,8 @@ export class PretendedMinds {
 
   everywhere(provider: Provider): HadMind[] {
     const theirs = this.core.state.chats.flatMap(({ members }) => members).filter((member) => member.provider === provider && hasOwn(member));
-    const had = theirs.map(({ id, model, effort }) => ({ id, ...(model && { model }), ...(effort && { effort }) }));
+    const usual = (this.core.state.settings.minds as Minds | undefined)?.[provider];
+    const had = theirs.filter((member) => differs(member, usual)).map(({ id, model, effort }) => ({ id, ...(model && { model }), ...(effort && { effort }) }));
     for (const { id } of theirs) this.core.setMember(id, { model: undefined, effort: undefined });
     return had;
   }

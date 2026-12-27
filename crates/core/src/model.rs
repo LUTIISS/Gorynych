@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::before::Wish;
+use crate::by_itself::ByItself;
 use crate::mind::{Level, Mind, Works};
 use crate::provider::Provider;
 use crate::risk::Act;
@@ -70,6 +71,9 @@ pub struct Account {
     /// The model that the program takes by itself, as it is set up on this Mac.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usual: Option<String>,
+    /// What it asks about when nobody has chosen a mode for it here. Missing when it does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_itself: Option<ByItself>,
     pub rev: u64,
 }
 

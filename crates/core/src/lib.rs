@@ -14,6 +14,7 @@ pub mod boards;
 pub mod bounds;
 pub mod brief;
 pub mod bring;
+pub mod by_itself;
 pub mod changes;
 mod checks;
 pub mod chronicle;

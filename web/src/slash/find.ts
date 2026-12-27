@@ -27,7 +27,6 @@ export const origins = ["project", "yours", "program"] as const satisfies Skill[
 
 /** What can be called at a field: the skills, and what the field does by itself. */
 export type Callable = Omit<Skill, "from"> & { from: Skill["from"] | "here" };
-export const shelves = ["here", ...origins] as const;
 
 /** From here on a word says enough to look for it in a description. */
 const ENOUGH = 3;
@@ -41,9 +40,12 @@ export interface Own {
   run(rest: string): void;
 }
 
-/** The names that begin like that, then those that have it inside, then what is described by it. Equals keep their order. */
+/**
+ * The names that begin like that, then those that have it inside, then what is described by it. Equals keep their order. Without letters only the skills:
+ * what the field does by itself has buttons beside it, and is here for whoever types it as in a terminal.
+ */
 export function findSkills<T extends Pick<Callable, "name" | "description" | "from">>(skills: T[], letters: string): T[] {
-  if (!letters) return shelves.flatMap((from) => skills.filter((skill) => skill.from === from));
+  if (!letters) return origins.flatMap((from) => skills.filter((skill) => skill.from === from));
   const wanted = plain(letters);
   const rank = ({ name, description }: T) => {
     const where = plain(name);

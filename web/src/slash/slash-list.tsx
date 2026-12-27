@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { useChoice } from "@/lib/use-choice";
 import { marksOf } from "@/lib/words";
-import { type Callable, shelves } from "@/slash/find";
+import { type Callable, origins } from "@/slash/find";
 import { text } from "@/text";
 
 interface SlashListProps {
@@ -60,7 +60,7 @@ export function SlashList({ skills, letters, choice, onTake, isLoading, problem,
       >
         {letters
           ? skills.map(row)
-          : shelves.map((from) => (
+          : origins.map((from) => (
               <Shelf key={from} label={words.from[from]}>
                 {skills.filter((skill) => skill.from === from).map(row)}
               </Shelf>

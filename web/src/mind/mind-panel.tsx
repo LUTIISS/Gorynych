@@ -9,10 +9,10 @@ import { language } from "@/lib/language";
 import { useData } from "@/state/data";
 import { setUsualMinds, takeUsualEverywhere } from "@/state/minds";
 import { programNames, text } from "@/text";
-import { asUsual, chatsWithOwn, type Choices, choose, firstOf, hasOwn, keptIn, thinks, wordsOf } from "./mind";
+import { asUsual, chatsWithOther, type Choices, choose, differs, firstOf, hasOwn, keptIn, thinks, wordsOf } from "./mind";
 import { toTheScale } from "./mind-button";
 import { Scale } from "./scale";
-import type { Subject } from "./subject";
+import { type Subject, useMinds } from "./subject";
 
 export interface MindPanelProps {
   subjects: Subject[];
@@ -50,7 +50,8 @@ export function MindPanel({ subjects, onChoose, isForAll }: MindPanelProps) {
         </div>
       ))}
       {canThink ? <p className="px-2.5 pt-1 pb-2 text-pretty text-muted-foreground">{text.mind.costs}</p> : null}
-      <Foot subjects={subjects} onChoose={onChoose} isForAll={isForAll} />
+      {/* While nobody knows what there is, there is nothing to say about it either */}
+      {subjects.some(({ program }) => program.models.length > 0) ? <Foot subjects={subjects} onChoose={onChoose} isForAll={isForAll} /> : null}
     </div>
   );
 }
@@ -204,24 +205,26 @@ function ModelRow({ group, model, isChosen, onChoose }: { group: string; model: 
 /** Where that comes from, and what else it may hold for. */
 function Foot({ subjects, onChoose, isForAll }: MindPanelProps) {
   const chats = useData((data) => data.chats);
+  const minds = useMinds();
   /** The person has just said that it is usual, and then the other chats are the next question. */
   const [isMade, setMade] = useState(false);
+  // The settings are kept first, and by then the form may have been drawn once more.
+  const latest = useRef(onChoose);
+  useLayoutEffect(() => {
+    latest.current = onChoose;
+  });
   const words = text.mind;
   const [only, ...rest] = subjects;
   if (!only) return null;
   const isAlone = rest.length === 0;
-  const owners = subjects.filter(({ own }) => hasOwn(own));
+  const owners = subjects.filter(({ own, usual }) => differs(own, usual));
   const providers = [...new Set(subjects.map(({ program }) => program.provider))];
   const hasUsual = subjects.some(({ usual }) => hasOwn(usual));
   const isKept = isAlone && keptIn(only.program, only.keeps) !== undefined;
   const asSetUp = isKept ? words.asBefore : isAlone ? words.asProgram(programNames[only.program.provider]) : words.asPrograms;
 
-  const others = isMade ? chatsWithOwn(chats, providers, subjects.map(({ id }) => id)) : 0;
+  const others = isMade ? chatsWithOther(chats, providers, minds, subjects.map(({ id }) => id)) : 0;
 
-  const latest = useRef(onChoose);
-  useLayoutEffect(() => {
-    latest.current = onChoose;
-  });
   const goBack = () => latest.current(Object.fromEntries(owners.map(({ id }) => [id, {}])));
   const makeUsual = async () => {
     const minds = Object.fromEntries(owners.map(({ own, usual, program, keeps }) => [program.provider, asUsual(own, usual, keptIn(program, keeps))]));

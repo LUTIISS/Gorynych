@@ -49,7 +49,7 @@ export async function choose(page: Page, name: string, option: string) {
 export async function chooseModel(page: Page, name: string, model: string) {
   await page.getByRole("button", { name: new RegExp(`^${word("Модель и сколько думать", "Model and effort")}: ${name}:`) }).click();
   const panel = page.getByRole("dialog", { name: word("Модель и сколько думать", "Model and effort") });
-  await panel.getByRole("radio", { name: new RegExp(`^${model.replaceAll(".", "\\.")}`) }).check();
+  await panel.getByRole("radio", { name: new RegExp(`^${model.replaceAll(".", "\\.")}`) }).click();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
 }

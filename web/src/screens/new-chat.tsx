@@ -383,9 +383,9 @@ function Form() {
           <span id={hint} hidden>
             {backTab && goRound ? text.mode.howToLeave : null} {first.isShown ? text.bubbles.howToReach : null}
           </span>
-          <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0 @max-md:gap-0.5">
+          <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0 @max-md:gap-0.5 @max-sm:gap-0">
             <ClipButton onFiles={files.take} />
-            {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} bounds={bounds} /> : null}
+            {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded bounds={bounds} /> : null}
             <MindAtField
               subjects={subjects}
               onChoose={setMinds}

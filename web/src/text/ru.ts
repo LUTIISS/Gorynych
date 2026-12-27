@@ -2,6 +2,7 @@ import type { ListName } from "@/api/calls";
 import type {
   AccountStatus,
   Act,
+  ByItself,
   Closes,
   Door,
   Ending,
@@ -412,6 +413,20 @@ const text = {
     differText: "У тех, кто ответит, режимы разные. Выбор ниже поставит один всем.",
     each: "Настроить каждого",
     hint: (keys: string) => `Клавиши ${keys} меняют режим по кругу.`,
+    /** What a program does when nobody has chosen a mode for it here. Goes behind its name. */
+    byItself: {
+      asks_about_all: "спрашивает о правках и командах",
+      asks_about_commands: "правит без вопросов, о командах спрашивает",
+      decides: "сам решает, о чём спросить",
+      asks_nothing: "ни о чём не спрашивает",
+      only_plans: "только составляет план",
+      leaves_out: "не спрашивает, а пропускает то, что не разрешено заранее",
+      works_inside: "работает в папке проекта без вопросов, а о сети и остальном спрашивает",
+      stays_inside: "работает только в папке проекта и ни о чём не спрашивает",
+      only_reads: "только читает",
+    } satisfies Record<ByItself, string>,
+    /** `who`: each program with what it does. */
+    setUpThere: (who: string[], files: string[]) => `Сейчас ${who.join("; ")}. Так настроено в самих программах: ${files.join(", ")}. Горыныч ничего не добавляет.`,
     howToLeave: "Shift+Tab меняет режим. Чтобы уйти из поля назад, нажми Escape, потом Shift+Tab.",
     later: (names: string[]) => `${list.format(names)}: новые настройки со следующего ответа`,
     laterOne: "Начнёт действовать со следующего ответа.",
@@ -474,12 +489,18 @@ const text = {
 
     /** Once, in the first chat after the update that has brought it. */
     thinksNow: (name: string, level: string) => `${name} сейчас думает на ${level}`,
-    /** Of several, each as `thinksAt`. */
-    allThinkNow: (who: string[]) => `Сейчас ${list.format(who)}`,
+    /** Of several who think alike. */
+    allThinkNow: (names: string[], level: string) => `Сейчас ${list.format(names)} ${names.length > 1 ? "думают" : "думает"} на ${level}`,
+    /** Of several who do not: "Claude думает на Medium", and each of the others as `at`. */
+    eachThinksNow: (who: string[]) => `Сейчас ${who.join(", ")}`,
     thinksAt: (name: string, level: string) => `${name} думает на ${level}`,
-    isNew: (program: string) => `Так настроен ${program}. Теперь это выбираешь ты.`,
-    areNew: "Так настроены сами программы. Теперь это выбираешь ты.",
-    takeMost: (level: string, many: number) => (many > 1 ? `Пусть все думают на ${level}` : `Пусть думает на ${level}`),
+    at: (name: string, level: string) => `${name} на ${level}`,
+    isNew: (program: string) => `Так настроен ${program}. Теперь выбираешь ты.`,
+    areNew: "Так настроены сами программы. Теперь выбираешь ты.",
+    takeMost: (level: string) => `Пусть думает на ${level}`,
+    allTakeMost: (level: string) => `Пусть все думают на ${level}`,
+    /** Only some of those who answer. */
+    someTakeMost: (names: string[], level: string) => `Пусть ${list.format(names)} ${names.length > 1 ? "думают" : "думает"} на ${level}`,
     look: "Выбрать самому",
     isTaken: (names: string[], level: string) =>
       `Теперь ${list.format(names)} ${names.length > 1 ? "думают" : "думает"} на ${level} во всех чатах. Сменить можно кнопкой у поля.`,

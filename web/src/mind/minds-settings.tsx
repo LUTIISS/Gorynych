@@ -5,7 +5,7 @@ import { Card, Line } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { setUsualMinds, takeUsualEverywhere } from "@/state/minds";
 import { programNames, providerNames, text } from "@/text";
-import { chatsWithOwn, hasOwn, NOTHING } from "./mind";
+import { chatsWithOther, hasOwn, NOTHING } from "./mind";
 import { MindSelect } from "./mind-button";
 import { subjectOf, useMinds } from "./subject";
 
@@ -30,13 +30,14 @@ export function MindsSettings() {
 function UsualMind({ provider }: { provider: Provider }) {
   const accounts = useData((data) => data.accounts);
   const chats = useData((data) => data.chats);
-  const own = useMinds()[provider] ?? NOTHING;
+  const minds = useMinds();
+  const own = minds[provider] ?? NOTHING;
   const name = providerNames[provider];
   // The main one, as it is set up on this Mac. The others go by the same settings.
   const theirs = accounts.filter((account) => account.provider === provider);
   const account = theirs.find((one) => one.own && one.models.length > 0) ?? theirs.find(({ models }) => models.length > 0) ?? theirs[0];
   const subject = subjectOf({ id: provider, name, provider, account, own }, {});
-  const others = chatsWithOwn(chats, [provider]);
+  const others = chatsWithOther(chats, [provider], minds);
   const isSet = hasOwn(own);
   const from = [isSet ? undefined : text.mind.asProgram(programNames[provider]), others > 0 ? text.mind.own(others) : undefined];
   return (

@@ -39,6 +39,7 @@ export const claudeOwn = () =>
     signInEnds: later(24 * DAY),
     models: modelsOfClaude(),
     usual: "claude-opus-5-6",
+    byItself: "asks_about_all",
   });
 
 export const claudeWork = () =>
@@ -50,6 +51,7 @@ export const claudeWork = () =>
     signInEnds: later(5 * DAY + 3 * HOUR),
     models: modelsOfClaude().slice(0, 6),
     usual: "claude-opus-5-6",
+    byItself: "asks_about_all",
   });
 
 export const codexOwn = () =>
@@ -60,6 +62,7 @@ export const codexOwn = () =>
     limitsCheckedAt: earlier(2 * MINUTE),
     models: modelsOfCodex(),
     usual: "gpt-6",
+    byItself: "works_inside",
   });
 
 export const antigravityOwn = () =>

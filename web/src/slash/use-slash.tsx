@@ -62,7 +62,7 @@ export function useSlash({ id, projectId, providers, value, write, own = NOTHING
   const found = useMemo(() => {
     const its = names.split(",").flatMap((name) => own.filter((one) => one.name === name && !usable.some((skill) => skill.name === name)));
     const listed = its.map(({ name, hint, description }): Callable => ({ name, hint, description, from: "here", only: [] }));
-    return findSkills([...listed, ...usable], letters ?? "");
+    return findSkills([...usable, ...listed], letters ?? "");
   }, [usable, letters, names]);
   const ownIn = (name: string | undefined) => own.find((one) => one.name === name && !usable.some((skill) => skill.name === name));
   const isOpen = letters !== undefined && !isClosed && projectId !== undefined;

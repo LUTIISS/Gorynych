@@ -25,6 +25,10 @@ test("the mode is changed from under the message, for those who are chosen to an
     /^Без вопросов.+\.$/,
   ]);
   await expect(page.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("Как настроено в программе");
+  // What that is, nobody has to look up in the programs.
+  await expect(page.getByRole("menuitemradio", { checked: true })).toContainText(
+    "Сейчас Claude Code спрашивает о правках и командах; Codex работает в папке проекта без вопросов, а о сети и остальном спрашивает. Так настроено в самих программах: ~/.claude/settings.json, ~/.codex/config.toml.",
+  );
 
   // Shown at once, before the Mac has answered.
   const letGo = core.hold("PATCH /api/members");

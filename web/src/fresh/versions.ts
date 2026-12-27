@@ -116,6 +116,7 @@ export const versions: Version[] = [
     ],
     also: [
       ["Когда диктуешь, слова появляются прямо в поле, примерно через секунду.", "When you dictate, the words appear right in the field, about a second later."],
+      ["Режим «Как в программе» теперь говорит, что каждая из них делает сама: о чём спрашивает и где это настроено.", "The mode “As set up in the program” now says what each of them does on its own: what it asks about, and where that is set up."],
       ["Музыка в наушниках больше не обрывается: включается только тот микрофон, который ты выбрал.", "The music in your headphones no longer breaks off: only the microphone you have chosen is switched on."],
       ["В профиле видно, сколько сделано на GitHub сегодня и за год: те самые зелёные квадратики.", "The profile shows what you have done on GitHub today and in the year: the green squares."],
       ["Спутник больше не прячется за Dock: когда Dock выезжает, он поднимается вместе с ним.", "The companion no longer disappears behind the Dock: when the Dock comes out, he rides up on it."],

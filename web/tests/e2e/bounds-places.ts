@@ -3,7 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
 
-export const modeButton = (page: Page) => page.getByRole("button", { name: word(/^Режим/, /^Mode/) });
+export const modeButton = (page: Page) => page.getByRole("button", { name: word(/^Режим/, /^Mode:/) });
 export const panel = (page: Page) => page.getByRole("dialog", { name: word("Границы", "Boundaries") });
 export const line = (page: Page, name: string) => page.getByRole("radiogroup", { name: word("Где остановится", "Where it stops") }).getByRole("radio", { name, exact: true });
 export const ownWords = (page: Page) => page.getByRole("textbox", { name: word("Своими словами", "In your own words") });

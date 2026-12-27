@@ -56,6 +56,11 @@ impl ClaudeMind {
         self.effort = text(&settings["effortLevel"]).or(self.effort.take());
     }
 
+    /// All that the person has set up. The real one tells everything here, also what is nobody's business.
+    pub fn settings(&self) -> Value {
+        if self.settings.is_object() { self.settings.clone() } else { json!({}) }
+    }
+
     /// The full name of the model, and the effort when the model has any.
     pub fn applied(&self) -> (String, Option<String>) {
         let model = self.model.clone().or(text(&self.settings["model"])).unwrap_or("opus".into());
@@ -115,7 +120,10 @@ impl CodexMind {
             let line = file.lines().take_while(|line| !line.starts_with('[')).find_map(|line| line.strip_prefix(name));
             line.and_then(|line| line.trim().strip_prefix('=')).map(|value| value.trim().trim_matches('"').to_owned())
         };
-        json!({ "model": of("model "), "model_reasoning_effort": of("model_reasoning_effort ") })
+        json!({
+            "model": of("model "), "model_reasoning_effort": of("model_reasoning_effort "),
+            "approval_policy": of("approval_policy "), "sandbox_mode": of("sandbox_mode "),
+        })
     }
 
     pub fn begin(home: &Path, from: Option<&str>, conversation: &str, params: &Value) -> Self {

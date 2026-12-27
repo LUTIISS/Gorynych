@@ -17,10 +17,12 @@ import type { Mode } from "@/api/types";
 import type { BoundsHere } from "@/bounds/use-bounds-here";
 import { Button } from "@/components/ui/button";
 import { menuItem, menuLine, menuPanel } from "@/components/ui/menu";
+import { whatTheyDo } from "@/lib/by-itself";
 import { cn } from "@/lib/cn";
 import { showCombo } from "@/lib/keys";
 import { allModes } from "@/lib/modes";
 import { keepOff } from "@/lib/windows";
+import { useData } from "@/state/data";
 import { readMode } from "@/state/new-chat";
 import { useSetting } from "@/state/settings";
 import { useKeysOf } from "@/state/shortcuts";
@@ -55,6 +57,8 @@ interface ModeButtonProps {
   /** Leads to the settings of each. */
   onEach?: () => void;
   disabled?: boolean;
+  /** There are more things in the row than the choice of the model: on a phone only the icon stays. */
+  crowded?: boolean;
   /** Where the work of those who will answer ends. */
   bounds: BoundsHere;
 }
@@ -63,7 +67,7 @@ interface ModeButtonProps {
 const ALONE: readonly Mode[] = ["auto", "full"];
 
 /** What those who will answer may do without asking. Always at hand, because it changes from one task to the next. On a phone only its icon. */
-export function ModeButton({ mode, onChoose, onEach, disabled, bounds }: ModeButtonProps) {
+export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }: ModeButtonProps) {
   const Icon = mode ? modeIcons[mode] : Split;
   const upTo = mode && ALONE.includes(mode) ? bounds.upTo : undefined;
   const name = [mode ? modeShortNames[mode] : text.mode.differ, upTo].filter(Boolean).join(", ");
@@ -79,10 +83,12 @@ export function ModeButton({ mode, onChoose, onEach, disabled, bounds }: ModeBut
           disabled={disabled}
           aria-label={label}
           title={label}
-          className={cn("min-w-0 shrink gap-1.5 px-2.5 @max-md:min-w-10", mode ? modeTones[mode === "full" && isUsual ? "auto" : mode] : "text-soft-foreground")}
+          className={cn("min-w-0 shrink-99999 gap-1.5 px-2.5", mode ? modeTones[mode === "full" && isUsual ? "auto" : mode] : "text-soft-foreground")}
         >
           <Icon />
           <span className="truncate @max-lg:hidden">{name}</span>
+          {/* On a phone the icon says the mode. How far it goes has room only where one alone answers, and it gives way before the model does */}
+          {upTo && !crowded ? <span className="truncate first-letter:uppercase @max-[22rem]:hidden @lg:hidden">{upTo}</span> : null}
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -136,15 +142,17 @@ export function ModeButton({ mode, onChoose, onEach, disabled, bounds }: ModeBut
 }
 
 /** The picture and the name of a mode, and one line about what it means. `hint` when that depends on more than the mode. */
-export function ModeWords({ mode, hintId, hint = modeHints[mode] }: { mode: Mode; hintId: string; hint?: string }) {
+export function ModeWords({ mode, hintId, hint }: { mode: Mode; hintId: string; hint?: string }) {
   const Icon = modeIcons[mode];
+  const accounts = useData((data) => data.accounts);
+  const setUp = mode === "program" ? whatTheyDo(accounts) : undefined;
   return (
     <>
       <Icon className={cn("mt-0.5 size-4 shrink-0", modeTones[mode])} />
       <span className="min-w-0 flex-1">
         <span className={cn("block font-medium", mode === "full" && "text-danger")}>{modeNames[mode]}</span>
         <span id={hintId} className="mt-0.5 block text-muted-foreground">
-          {hint}
+          {hint ?? setUp ?? modeHints[mode]}
         </span>
       </span>
     </>

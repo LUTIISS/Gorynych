@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use common::{Desk, PATIENCE, member};
 use gorynych_core::Core;
+use gorynych_core::by_itself::ByItself;
 use gorynych_core::mind::{Had, Mind, MindChange, Works};
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
@@ -177,6 +178,16 @@ async fn the_usual_one_holds_for_every_chat_that_has_nothing_of_its_own() {
     assert_eq!(thinks(&mut desk, &codex).await, "gpt-5.5 xhigh", "its service refuses what the model does not have");
 }
 
+#[test(flavor = "multi_thread")]
+async fn a_program_says_what_it_asks_about_by_itself() {
+    let mut desk = Desk::new().await;
+    let id = claude(&mut desk, json!({ "permissions": { "defaultMode": "acceptEdits" } })).await;
+    assert_eq!(known(&mut desk, &id).await.by_itself, Some(ByItself::AsksAboutCommands));
+    assert_eq!(known(&mut desk, "claude/own").await.by_itself, Some(ByItself::AsksAboutAll), "nothing is set up there");
+    assert_eq!(known(&mut desk, "codex/own").await.by_itself, Some(ByItself::WorksInside));
+    assert_eq!(known(&mut desk, "antigravity/own").await.by_itself, None, "that one does not say");
+}
+
 /// This is how the person found out that everything ran at `xhigh`: it stood in the settings of Claude Code, which keep no `max` at all.
 #[test(flavor = "multi_thread")]
 async fn until_somebody_chooses_it_is_as_the_program_is_set_up_and_everybody_can_see_what_that_is() {
@@ -290,6 +301,10 @@ async fn when_another_model_answers_the_chat_says_so_once() {
 #[test(flavor = "multi_thread")]
 async fn all_chats_take_the_usual_one_at_once_and_get_back_what_they_had() {
     let mut desk = Desk::new().await;
+    // The same as usual, said once more in a chat, is no other choice. It goes along from now on, and nobody has to hear of it.
+    usually(&desk, json!({ "claude": { "effort": "max" } }));
+    let same = desk.chat(&["claude/own"]);
+    choose(&desk, &same.members[0].id, None, Some("max"));
     let [one, other, codex] = [&["claude/own"], &["claude/own"], &["codex/own"]].map(|account| desk.chat(account));
     let ids = [&one, &other, &codex].map(|chat| chat.members[0].id.clone());
     choose(&desk, &ids[0], Some("opus"), Some("low"));
@@ -305,6 +320,7 @@ async fn all_chats_take_the_usual_one_at_once_and_get_back_what_they_had() {
     let was = |id: &str, mind: Mind| Had { id: id.into(), mind };
     assert_eq!(had, [was(&ids[0], mind("opus", "low")), was(&ids[1], mind("haiku", ""))]);
     assert_eq!(now(&desk), [mind("", ""), mind("", ""), mind("gpt-x", "low")], "Codex is somebody else");
+    assert_eq!(desk.core.chat(&same.id).unwrap().members[0].effort, None);
     desk.until("the news of the second chat", |push| match push {
         Push::Chat { chat } if chat.id == other.id && chat.members[0].model.is_none() => Some(()),
         _ => None,
@@ -340,6 +356,9 @@ async fn after_the_update_the_model_that_was_taken_last_is_the_usual_one_and_tha
     forget(&desk.data);
     desk.restart();
     assert_eq!(desk.core.setting("minds"), Some(json!({ "claude": { "model": "claude-opus-4-6" } })));
+    // Nobody had chosen it in that chat, so it goes along when the usual one changes. Another one stays.
+    let model = |chat: &Chat| desk.core.chat(&chat.id).unwrap().members.remove(0).model;
+    assert_eq!((model(&older), model(&last)), (some("haiku"), None));
     assert_eq!(desk.core.setting("mindsAreNew"), Some(json!(true)));
     desk.core
         .set(&[("minds".to_owned(), Value::Null), ("mindsAreNew".to_owned(), Value::Null)].into_iter().collect())

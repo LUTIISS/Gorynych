@@ -1,8 +1,8 @@
-import type { Account, ChatEvent, Member, Mind, Provider } from "@/api/types";
+import type { Account, Member, Mind, Provider } from "@/api/types";
 import { useData } from "@/state/data";
 import { readMinds, useMindOf } from "@/state/minds";
 import { useSetting } from "@/state/settings";
-import { type Minds, NOTHING, type Program, thinks, type Thinks, wordsOf, worksWith } from "./mind";
+import { type Minds, NOTHING, type Program, thinks, type Thinks } from "./mind";
 
 /** Somebody for whom a model is chosen: a member of a chat, a subscription in a form, or everybody of a program. */
 export interface Subject {
@@ -47,15 +47,4 @@ export function useSubjects(members: Member[], name: (id: string) => string): Su
     const account = accounts.find(({ id }) => id === member.accountId);
     return subjectOf({ id: member.id, name: name(member.id), provider: member.provider, account, own: mindOf(member), keeps: member.keeps }, minds);
   });
-}
-
-/**
- * What stands at an answer: what its program works with while it writes (`member` is whoever is at it), and then what was noted when it was over.
- * An answer from before 0.17 has nothing of that.
- */
-export function useWorks(member: Member | undefined, events: ChatEvent[]): string {
-  const account = useData((data) => data.accounts.find(({ id }) => id === member?.accountId));
-  if (member) return member.works && account ? wordsOf(worksWith(account, member.works)) : "";
-  const body = events.findLast((event) => event.body.kind === "turn")?.body;
-  return body?.kind === "turn" && body.works ? wordsOf({ name: body.works.model, level: body.works.effort ? { name: body.works.effort } : undefined }) : "";
 }

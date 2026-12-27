@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Level, Mind, Model, Provider } from "@/api/types";
-import { asUsual, choose, firstOf, hasOwn, keptIn, mostOf, pressOf, type Program, thinks, wordsOf, worksWith } from "./mind";
+import type { Chat, Level, Member, Mind, Model, Provider } from "@/api/types";
+import { asUsual, chatsWithOther, choose, firstOf, hasOwn, keptIn, mostOf, pressOf, type Program, thinks, wordsOf, worksWith } from "./mind";
 
 const NAMES: Record<string, string> = { xhigh: "Extra high" };
 const level = (id: string): Level => ({ id, name: NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice(1) });
@@ -113,4 +113,19 @@ it("offers the most to whoever thinks less, and nothing to whoever does so alrea
   const ultra: Program = { provider: "codex", usual: "gpt", models: [model("gpt", "GPT", [...ALL, "ultra"], "medium")] };
   expect(mostOf(thinks(ultra, {}))?.name).toBe("Max");
   expect(mostOf(thinks(ultra, { effort: "ultra" }))).toBeUndefined();
+});
+
+it("counts the chats that have another choice, and not those where the usual one was only said once more", () => {
+  const chat = (id: string, ...members: Partial<Member>[]) => ({ id, members: members.map((one, place) => ({ id: `${id}${place}`, provider: "claude", ...one })) }) as Chat;
+  const minds = { claude: { model: "opus", effort: "max" } };
+  const chats = [
+    chat("same", { model: "opus" }),
+    chat("nothing", {}),
+    chat("lower", { model: "opus", effort: "low" }, { effort: "low" }),
+    chat("model", { model: "haiku" }),
+    chat("codex", { provider: "codex", effort: "low" }),
+    { ...chat("thrown", { effort: "low" }), deletedAt: "2026-12-27" },
+  ];
+  expect(chatsWithOther(chats, ["claude"], minds)).toBe(2);
+  expect(chatsWithOther(chats, ["claude", "codex"], minds, ["model0"])).toBe(2);
 });

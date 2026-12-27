@@ -197,7 +197,7 @@ const scenes: Scene[] = [
     name: "modes",
     path: "/chat/safari",
     act: async (page) => {
-      await page.getByRole("button", { name: word(/^Режим/, /^Mode/) }).click();
+      await page.getByRole("button", { name: word(/^Режим/, /^Mode:/) }).click();
       await expect(page.getByRole("menu")).toBeVisible();
     },
   },

@@ -277,6 +277,12 @@ pub(crate) fn lightly(account: &Account, model: Option<&str>) -> Mind {
     Mind { model: Some(found.id.clone()), effort: level.map(str::to_owned) }
 }
 
+/// Whether this is another choice than the usual one. The same said once more is none.
+fn differs(own: &Mind, usual: &Mind) -> bool {
+    let is_another = |own: &Option<String>, usual: &Option<String>| own.is_some() && own != usual;
+    is_another(&own.model, &usual.model) || is_another(&own.effort, &usual.effort)
+}
+
 impl Mind {
     fn is_empty(&self) -> bool {
         *self == Self::default()
@@ -436,18 +442,16 @@ impl Core {
     /// All chats of a program take the usual one, now and whenever it changes. What they had is given back, so that this can be undone.
     pub fn all_as_usual(self: &Arc<Self>, provider: Provider) -> Result<Vec<Had>> {
         let inner = self.lock();
-        let has_own = |member: &MemberRow| member.model.is_some() || member.beside.effort.is_some();
+        let usual = inner.usual_mind(provider);
+        let own = |member: &MemberRow| Mind { model: member.model.clone(), effort: member.beside.effort.clone() };
         let theirs: Vec<MemberRow> = inner
             .store
             .everyone()?
             .into_iter()
-            .filter(|one| one.account.provider == provider && has_own(one))
+            .filter(|one| one.account.provider == provider && !own(one).is_empty())
             .collect();
-        let had = theirs.iter().map(|member| Had {
-            id: member.id.clone(),
-            mind: Mind { model: member.model.clone(), effort: member.beside.effort.clone() },
-        });
-        let had = had.collect();
+        let had = theirs.iter().map(|member| Had { id: member.id.clone(), mind: own(member) });
+        let had = had.filter(|had| differs(&had.mind, &usual)).collect();
         inner.give_minds(theirs.iter().map(|member| (member, Mind::default())))?;
         Ok(had)
     }
@@ -525,10 +529,21 @@ impl Core {
             }
         }
         let has_chats = !chats.is_empty();
+        // It was written into every chat, and nobody had chosen it there. Now they go along when the usual one changes.
+        let is_the_same = |member: &MemberRow| {
+            let usual = usual.get(&member.account.provider).and_then(Option::as_deref);
+            member.model.as_deref().is_some_and(|model| model == PROGRAMS_OWN || Some(model) == usual)
+        };
+        let along: Vec<MemberRow> = inner.store.everyone()?.into_iter().filter(is_the_same).collect();
         let usual = of_models(usual.into_iter().filter_map(|(provider, model)| Some((provider, model?))));
         inner.store.write(|to| {
-            if let Some(usual) = usual.filter(|_| !to.settings().is_ok_and(|kept| kept.contains_key(USUAL))) {
-                to.set(USUAL, Some(&usual))?;
+            if !to.settings()?.contains_key(USUAL) {
+                if let Some(usual) = &usual {
+                    to.set(USUAL, Some(usual))?;
+                }
+                for member in &along {
+                    to.set_mind(member, &Mind { model: None, effort: member.beside.effort.clone() })?;
+                }
             }
             if has_chats {
                 to.set(IS_NEW, Some(&true.into()))?;

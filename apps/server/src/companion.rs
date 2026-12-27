@@ -656,6 +656,7 @@ mod tests {
             limits_checked_at: None,
             models: Vec::new(),
             usual: None,
+            by_itself: None,
             rev: 0,
         };
         let mood = |used, resets_at: &str, chats: Vec<Chat>, hour| {

@@ -1229,7 +1229,7 @@ impl Wire for Claude {
                     }
                     Some("get_settings") => {
                         let (model, effort) = self.mind.applied();
-                        json!({"effective":{},"sources":[],"applied":{"model":model,"effort":effort,"ultracode":false}})
+                        json!({"effective":self.mind.settings(),"sources":[],"applied":{"model":model,"effort":effort,"ultracode":false}})
                     }
                     Some("initialize") => {
                         json!({
