@@ -82,7 +82,7 @@ export const StepRow = memo(function StepRow({ row, frame, signs, own, chat, day
                 </span>
               </Tip>
             ) : null}
-            <time dateTime={step.at} className="shrink-0 text-label tabular-nums @2xl:w-12 @2xl:text-end">
+            <time dateTime={step.at} className="shrink-0 text-label whitespace-nowrap tabular-nums @2xl:w-15 @2xl:text-end">
               {isSameDay(step.at, Date.parse(day)) ? clock(step.at) : shortAgo(step.at, now)}
             </time>
           </span>

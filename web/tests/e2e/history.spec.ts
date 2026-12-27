@@ -157,3 +157,27 @@ test("the last commits stand on the page of the project and beside a chat, and l
   await block.getByRole("link", { name: "Вся история" }).click();
   await expect(page).toHaveURL(/\/project\/gorynych\/history$/);
 });
+
+test.describe("in English", () => {
+  test.use({ language: "en" });
+
+  test("a time of the day with its AM or PM stands on one line, and the row stays as high as the others", async ({ page, core }) => {
+    fromAbove(core);
+    await page.goto(`${core.url}/project/gorynych/history`);
+    await expect(commit(page, "Version 0.2.0")).toBeVisible();
+    const times = await page.locator("main time").evaluateAll((all) =>
+      all.map((one) => {
+        const range = document.createRange();
+        range.selectNodeContents(one);
+        const box = one.getBoundingClientRect();
+        return { said: one.textContent!, lines: range.getClientRects().length, isInside: one.scrollWidth <= Math.ceil(box.width) };
+      }),
+    );
+    // The widest there is.
+    await page.locator("main time").first().evaluate((one) => (one.textContent = "12:59\u202fPM"));
+    const widest = await page.locator("main time").first().evaluate((one) => ({ high: one.getBoundingClientRect().height, line: Number.parseFloat(getComputedStyle(one).lineHeight), over: one.scrollWidth - one.clientWidth }));
+    expect(times.filter(({ lines, isInside }) => lines > 1 || !isInside)).toEqual([]);
+    expect(widest.high).toBeLessThan(widest.line * 1.5);
+    expect(widest.over).toBeLessThanOrEqual(0);
+  });
+});
