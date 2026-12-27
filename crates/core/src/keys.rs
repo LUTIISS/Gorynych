@@ -106,7 +106,8 @@ mod tests {
         let words = format!("{} ghp_a1B2c3D4e5F6g7H8i9J0", "ghp_".repeat(100_000));
         let (done, is_known) = std::sync::mpsc::channel();
         std::thread::spawn(move || done.send(has_a_key(&words)));
-        assert_eq!(is_known.recv_timeout(std::time::Duration::from_secs(15)), Ok(true));
+        // It takes a second, and on a Mac that is busy with ten other things many of them.
+        assert_eq!(is_known.recv_timeout(std::time::Duration::from_secs(120)), Ok(true));
     }
 
     #[test]

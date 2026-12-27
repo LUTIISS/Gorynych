@@ -381,10 +381,12 @@ async fn a_chat_is_found_thrown_away_brought_back_and_erased() {
     assert_eq!(desk.get(&cookie, &format!("{find}&chat=another")).await.body["hits"], json!([]));
     assert_eq!(send("DELETE", &path, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY, "not from the list");
     assert!(send("PATCH", &path, json!({ "deleted": true })).await.body["deletedAt"].is_string());
-    assert_eq!(desk.get(&cookie, find).await.body["hits"], json!([]));
+    let in_the_trash = desk.get(&cookie, find).await.body["hits"].clone();
+    assert_eq!(in_the_trash[0]["chatId"], json!(chat), "whoever looks for it may have thrown it away: {in_the_trash}");
     assert!(send("PATCH", &path, json!({ "deleted": false })).await.body["deletedAt"].is_null());
     send("PATCH", &path, json!({ "deleted": true })).await;
     assert_eq!(send("DELETE", &path, json!({})).await.status, StatusCode::OK);
+    assert_eq!(desk.get(&cookie, find).await.body["hits"], json!([]), "erased for good");
     assert_eq!(send("DELETE", "/api/trash", json!({})).await.status, StatusCode::OK);
     assert_eq!(desk.get(&cookie, "/api/state").await.body["chats"], json!([]));
 }
