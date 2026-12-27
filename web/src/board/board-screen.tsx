@@ -15,8 +15,7 @@ import { SPACIOUS, useMedia, useNow, WIDE } from "@/lib/hooks";
 import { projectAddress } from "@/lib/windows";
 import { ownChats } from "@/macs/everywhere";
 import { useLinesOf } from "@/overview/brief";
-import { useBeginChat } from "@/project/begin-chat";
-import { takeWords } from "@/project/task-line";
+import { useBeginTask } from "@/project/begin-chat";
 import { ScreenHeader } from "@/shell/screen";
 import { titleOf } from "@/state/chat-actions";
 import { data, useData } from "@/state/data";
@@ -177,7 +176,7 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
   const cards = useMemo(() => cardsOf(chats, tasks.cards, filters), [chats, tasks.cards, filters]);
   useLinesOf(columns.flatMap((column) => cards.chats[column]));
   const now = useNow();
-  const begin = useBeginChat();
+  const begin = useBeginTask();
   const view = useRef<HTMLDivElement>(null);
   const nameOf = (id: string) => projects.find((project) => project.id === id)?.name ?? text.chats.noProject;
 
@@ -196,7 +195,7 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
     if (over === undefined || over === from) return;
     const task = cards.tasks.find((one) => taskId(one) === id);
     if (task) {
-      if (over === "work") begin({ projectId: task.projectId, words: takeWords(task), folder: task.trees[0] });
+      if (over === "work") begin(task);
       return;
     }
     const chat = cards.chats[from].find((one) => one.id === id);

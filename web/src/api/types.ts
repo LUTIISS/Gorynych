@@ -272,6 +272,8 @@ export type Choice =
       projectId?: string;
       chosenIn?: string;
       folder?: string;
+      newCopy?: string;
+      placedFor?: string;
       members?: Record<string, { model?: string; mode: Mode; role?: string; before?: Mode; byHand?: boolean }>;
       check?: Check | null;
       bounds?: Bounds;

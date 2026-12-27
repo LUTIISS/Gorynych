@@ -11,9 +11,9 @@ import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
 import { useStands } from "@/overview/brief";
-import { useBeginChat } from "@/project/begin-chat";
+import { useBeginTask } from "@/project/begin-chat";
 import { StandSigns, WhoseSign } from "@/project/stands";
-import { PullSign, takeWords, TaskIcon } from "@/project/task-line";
+import { PullSign, TaskIcon } from "@/project/task-line";
 import { peopleOf, useChatMenu } from "@/shell/chat-row";
 import { useOpenTask, useStaysSeen } from "@/task/open";
 import { titleOf } from "@/state/chat-actions";
@@ -157,7 +157,7 @@ export const taskId = ({ url }: Task) => `task ${url}`;
 /** Pale: a task that no chat has taken yet. */
 export const TaskCard = memo(function TaskCard(props: TaskCardProps) {
   const { task, project, isAmongAll, me, isStop, isOpen, isHeld, onPress } = props;
-  const begin = useBeginChat();
+  const begin = useBeginTask();
   const openTask = useOpenTask();
   const place = useStaysSeen<HTMLLIElement>(isOpen);
   const name = useId();
@@ -201,7 +201,7 @@ export const TaskCard = memo(function TaskCard(props: TaskCardProps) {
           tabIndex={isStop ? 0 : -1}
           title={words.begin}
           aria-label={`${words.begin}: ${task.title}`}
-          onClick={() => begin({ projectId: task.projectId, words: takeWords(task), folder: task.trees[0] })}
+          onClick={() => begin(task)}
           className="relative -m-1.5 size-7 pointer-coarse:-m-2.5 pointer-coarse:size-control [&_svg]:size-4"
         >
           <MessageSquarePlus />

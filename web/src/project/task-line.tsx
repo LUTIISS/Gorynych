@@ -18,7 +18,7 @@ import { chatAddress, isAlone, openChatWindow } from "@/lib/windows";
 import { usePlace } from "@/overview/context";
 import { SayButton } from "@/overview/items";
 import { cover, Row } from "@/overview/row";
-import { useBeginChat } from "@/project/begin-chat";
+import { takeWords, useBeginChat } from "@/project/begin-chat";
 import { StandSigns } from "@/project/stands";
 import { stateOf, type TaskState } from "@/project/tasks";
 import { titleOf } from "@/state/chat-actions";
@@ -49,8 +49,6 @@ export function PullSign({ task }: { task: Task }) {
   const state = stateOf(task);
   return <span className={taskColors[state]}>{text.tasks.states[state]}</span>;
 }
-
-export const takeWords = ({ number, title, url }: Task) => text.tasks.take(number, title, url);
 
 /** Its chats, and a new one about it. */
 export function useTaskMenu(task: Task): MenuGroups {

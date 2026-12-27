@@ -315,6 +315,7 @@ const text = {
     tasksLead: "Задачи и пул-реквесты приходят из программы gh на этом Mac.",
     tasksOnBoardHint: "Рядом с чатами видно, что ещё никто не начал.",
     whose: { usual: "Мои, если есть", mine: "Мои", all: "Все" } satisfies Record<Whose | "usual", string>,
+    copiesHint: "Когда чат начинается с задачи, агент работает в отдельной папке со своей веткой. Если у задачи копия уже есть, берётся она.",
     movesHint: "Перенос меняет статус на GitHub, и это видит вся команда.",
     keysSwapThere: "Поменять их местами",
     enterHint: (line: string, now: string) => `Сейчас ${line} ставит сообщение в очередь, а ${now} говорит посреди ответа.`,
@@ -1804,6 +1805,13 @@ const text = {
   /** A task of GitHub that is read here. */
   task: {
     one: "Задача",
+    /** In the form of a new chat. */
+    choose: "Выбрать из GitHub",
+    none: "Без задачи",
+    find: "Найти задачу",
+    nothing: "Такой задачи нет",
+    onMe: "На мне",
+    moreIn: (project: string) => `Ещё в проекте ${project}`,
     name: (n: number) => `Задача #${n}`,
     width: "Ширина задачи",
     /** What scrolls, for those who listen. */
@@ -1857,6 +1865,9 @@ const text = {
     actions: (branch: string) => `Действия с копией ${branch}`,
     worksHere: "Чаты в этой копии",
     add: "Новая копия",
+    addHint: "Отдельная папка со своей веткой",
+    /** At a task, in the form of a new chat. */
+    always: "Для каждой задачи новая копия",
     branch: "Название ветки",
     branchHint: (folder: string) => `Ляжет рядом с проектом, в ${folder}. Если такая ветка уже есть, откроется она.`,
     create: "Создать",
@@ -3125,6 +3136,7 @@ const text = {
     start: "Начать чат",
     starting: "Создаю чат",
     needProject: "Осталось выбрать проект",
+    needBranch: "Осталось назвать ветку новой копии",
     needMember: "Осталось отметить, кто участвует",
     limit: (label: string, used: string) => `${label} ${used}`,
   },

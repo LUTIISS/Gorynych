@@ -16,6 +16,10 @@ export interface NewChatDraft {
   chosenIn?: string;
   /** A working copy of that project, instead of its folder. */
   folder?: string;
+  /** Instead of both: a copy with this branch, which is made when the chat begins. */
+  newCopy?: string;
+  /** The task whose project was found already, by its address. Another project that was chosen since stays. */
+  placedFor?: string;
   /** By account. */
   members?: Record<string, Settings>;
   /** `by` is an account here: there are no members yet. `null` is the person's own "nobody". */

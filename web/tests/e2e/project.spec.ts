@@ -198,8 +198,8 @@ test("a new chat chooses among the copies of its project, and only when there ar
   const choice = page.getByRole("combobox", { name: "Рабочая копия" });
   await expect(choice).toHaveText("main");
   await choice.click();
-  // The one whose folder is gone is no place to work in.
-  await expect(page.getByRole("option")).toHaveCount(3);
+  // The one whose folder is gone is no place to work in, and the last one is not there yet.
+  await expect(page.getByRole("option")).toHaveText([/^main/, /^limits-tabs/, /^ipad-turn/, /^Новая копия/]);
   await page.getByRole("option", { name: /^limits-tabs/ }).click();
   await words(page).fill("Посмотри, что осталось");
 

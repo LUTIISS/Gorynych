@@ -23,6 +23,9 @@ export const isReadHere = (href: string | undefined, repository: string): href i
 /** The first task that somebody's own words lead to. A pull request is work already, and is only looked at. */
 export const firstTaskIn = (words: string) => /https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/issues\/\d{1,9}(?![\w-])/.exec(words)?.[0];
 
+/** The same, also for a pull request. */
+export const taskAddressIn = (words: string) => /https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d{1,9}(?![\w-])/.exec(words)?.[0];
+
 /** In the address of this page it stands without what all of them begin with. */
 export const subjectOf = (url: string) => url.replace(/^https:\/\//, "");
 export const urlOf = (subject: string) => `https://${subject}`;

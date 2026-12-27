@@ -166,6 +166,9 @@ in the column where it is by itself, with its task and how far its pull request 
 are on you, from all repositories, with the status they have on the board of your team. The page of a project has the issues
 and pull requests of its repository, the working copies and the notes, brought together by numbers and names.
 
+A new chat can begin with a task: the list has yours on top and finds all others of the project. What is chosen brings its project, its
+working copy and the first words along. A new copy with a branch of its own is made together with the chat, for every task if you like.
+
 The other side of the board is the one of your team, as it is on GitHub: its views, its columns, its names and colours, its order. A
 chat stands on the card of its task, and a card that you put into another column moves for the whole team, after you have said yes
 once. A press on a card opens the task beside the board, on a phone over it: what it is about, what was said, pictures as well, and the

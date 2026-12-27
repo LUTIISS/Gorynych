@@ -4,10 +4,10 @@ import type { TeamCard as Card } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
-import { useBeginChat } from "@/project/begin-chat";
+import { useBeginChat, useBeginTask } from "@/project/begin-chat";
 import { ChatChip } from "@/project/chat-chip";
 import { WhoseSign } from "@/project/stands";
-import { PullSign, takeWords, TaskIcon } from "@/project/task-line";
+import { PullSign, TaskIcon } from "@/project/task-line";
 import { useData } from "@/state/data";
 import { text } from "@/text";
 import { useOpenTask, useStaysSeen } from "@/task/open";
@@ -37,6 +37,7 @@ export const TeamCard = memo(function TeamCard(props: TeamCardProps) {
   const { task } = card;
   const title = titleOfCard(card);
   const begin = useBeginChat();
+  const beginTask = useBeginTask();
   const openTask = useOpenTask();
   const place = useStaysSeen<HTMLLIElement>(isOpen);
   const name = useId();
@@ -44,7 +45,7 @@ export const TeamCard = memo(function TeamCard(props: TeamCardProps) {
   const chats = all.filter(({ id, deletedAt }) => task?.chats.includes(id) && !deletedAt);
   const words = text.tasks;
   const href = task?.url ?? board;
-  const beginChat = () => begin({ projectId: task?.projectId, words: task ? takeWords(task) : title, folder: task?.trees[0] });
+  const beginChat = () => (task ? beginTask(task) : begin({ words: title }));
   const groups: MenuGroups = [
     [
       { label: words.begin, icon: MessageSquarePlus, run: beginChat },

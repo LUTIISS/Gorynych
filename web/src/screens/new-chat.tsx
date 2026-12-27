@@ -1,25 +1,23 @@
-import { FolderPlus, SquareTerminal } from "lucide-react";
+import { SquareTerminal } from "lucide-react";
 import { type FormEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "wouter";
-import { createChat, type NewChat } from "@/api/calls";
+import { addTree, createChat, type NewChat } from "@/api/calls";
 import { isRefusal, problemText } from "@/api/request";
-import type { Account, Check, Mode, Project, Tree } from "@/api/types";
+import type { Account, Check, Mode, Project } from "@/api/types";
 import { OtherDraft } from "@/begun/other-draft";
 import { chainOfNewChat, isSet } from "@/bounds/bounds";
 import { useBoundsHere } from "@/bounds/use-bounds-here";
 import { useFirstWords } from "@/bubbles/use-next-words";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
-import { ProjectPicker } from "@/components/project-picker";
-import { Message, SkeletonRows } from "@/components/states";
+import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { ContextLine } from "@/context/context-line";
 import { FolderOffer, useFolderOffers } from "@/context/folder-offer";
 import { ChosenFiles } from "@/files/chosen-files";
 import { ClipButton } from "@/files/clip-button";
 import { DropPlace } from "@/files/drop-place";
 import { allThere, way } from "@/files/files";
 import { useFiles } from "@/files/use-files";
-import { lately, type Settings, suggest } from "@/lib/chats";
+import { type Settings, suggest } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { newKey } from "@/lib/key";
 import { BACK_TAB } from "@/lib/keys";
@@ -28,11 +26,13 @@ import { accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
 import { useIsFirst } from "@/meeting/state";
-import { CopyChoice, useCopies } from "@/project/copy-choice";
+import { useCopies } from "@/project/copy-choice";
+import { trees } from "@/project/shelf";
 import { useOffer } from "@/pasted/act";
 import { PastedCard } from "@/pasted/pasted-card";
 import { readUsual } from "@/profile/brought";
 import { MemberChoice } from "@/screens/new-chat-members";
+import { newBranchOf, PlaceOfChat, useTaskIn } from "@/screens/new-chat-place";
 import { SectionLabel } from "@/shell/chat-list";
 import { RoomLine } from "@/shell/room-line";
 import { ScreenHeader } from "@/shell/screen";
@@ -47,6 +47,7 @@ import { useSetting } from "@/state/settings";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 import { useFollow } from "@/task/follow";
+import { taskAddressIn } from "@/task/place";
 import { knows } from "@/slash/find";
 import { ROOM_FOR_SLASH, SlashButton } from "@/slash/slash-button";
 import { useSlash } from "@/slash/use-slash";
@@ -101,6 +102,14 @@ export function NewChatScreen({ home }: { home?: boolean }) {
   );
 }
 
+/** It stays chosen: should the chat not come to be after that, the next try finds the copy there. */
+async function makeCopy(project: Project, branch: string): Promise<string> {
+  const tree = await addTree(project.id, branch);
+  trees.change(project.id, (all) => [...all.filter(({ path }) => path !== tree.path), tree]);
+  editNewChat({ ...inProject(project.id, tree.path), newCopy: undefined });
+  return tree.path;
+}
+
 function Form() {
   const projects = useData((state) => state.projects);
   const accounts = useData((state) => state.accounts);
@@ -108,7 +117,7 @@ function Form() {
   const draft = useStore(newChatDraft, (value) => value);
   const [params] = useSearchParams();
   const [, navigate] = useLocation();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"copy" | "chat">();
   const [problem, setProblem] = useState<string>();
   const lastTry = useRef<{ key: string; content: string }>(undefined);
   const hint = useId();
@@ -117,8 +126,9 @@ function Form() {
   const wanted = params.get("project") ?? undefined;
   const chooseProject = (projectId: string) => {
     // Two projects may be of one repository, and then the working copy that was chosen is one of both. Where it is none, it goes as soon as
-    // the list has come.
-    editNewChat(inProject(projectId, newChatDraft.get().folder));
+    // the list has come. A task that is in the words already stays with the project that was chosen now.
+    const { folder, words } = newChatDraft.get();
+    editNewChat({ ...inProject(projectId, folder), placedFor: taskAddressIn(words) });
   };
   // A task that was begun stays where it was begun. An empty form begins where the person has come from.
   const at = useStore(here, (project) => project);
@@ -143,6 +153,8 @@ function Form() {
   // One that has been removed meanwhile is no place to work in. Until the list has come, the person is believed.
   const isGone = isKnown && !copies.some(({ path }) => path === draft.folder);
   const folder = isGone || project?.id !== draft.projectId ? undefined : draft.folder;
+  const task = useTaskIn(draft.words);
+  const branch = newBranchOf(draft, task, copies);
   useEffect(() => {
     // Chosen in passing, and somewhere else since: with the first words it must not come back.
     if (!isMeant && draft.projectId) editNewChat({ projectId: undefined, folder: undefined, chosenIn: undefined });
@@ -219,15 +231,33 @@ function Form() {
   const isForAll =
     !check && !isOffered && filesThere !== undefined && members.every(({ provider }) => knows(slash.skill, provider));
 
-  const lacking = !project ? text.newChat.needProject : members.length === 0 ? text.newChat.needMember : undefined;
+  const lacking = !project
+    ? text.newChat.needProject
+    : branch?.trim() === ""
+      ? text.newChat.needBranch
+      : members.length === 0
+        ? text.newChat.needMember
+        : undefined;
 
   const start = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (!project || members.length === 0 || busy) return;
+    if (!project || lacking || busy) return;
+    setProblem(undefined);
+    let place = folder;
+    if (branch !== undefined) {
+      setBusy("copy");
+      try {
+        place = await makeCopy(project, branch.trim());
+      } catch (error) {
+        setProblem(problemText(error));
+        setBusy(undefined);
+        return;
+      }
+    }
     const words = draft.words.trim();
     const chat: Omit<NewChat, "key"> = {
       projectId: project.id,
-      folder,
+      folder: place,
       members: members.map(({ id }) => {
         const { model, mode, role } = chosen[id]!;
         // The part may have been thrown away on another device since it was chosen here.
@@ -244,8 +274,7 @@ function Form() {
     lastTry.current = { key, content };
     // Otherwise it is over with its first message, which takes the files along.
     const begun = isForAll ? keeper.offer(NEW) : undefined;
-    setBusy(true);
-    setProblem(undefined);
+    setBusy("chat");
     try {
       const created = await createChat({ key, ...chat, begun });
       putChat(created);
@@ -258,7 +287,7 @@ function Form() {
     } catch (error) {
       if (begun !== undefined) keeper.withdraw(begun, isRefusal(error));
       setProblem(problemText(error));
-      setBusy(false);
+      setBusy(undefined);
     }
   };
 
@@ -267,7 +296,7 @@ function Form() {
       <div className={cn("scroller quiet-scrollbar min-h-0 flex-1", GUTTER)}>
         <div className="mx-auto flex max-w-read flex-col gap-4 pt-3 pb-8 md:pt-5">
           <Welcome />
-          <ProjectChoice projects={projects} chosen={project} copies={copies} folder={folder} onChoose={chooseProject} />
+          <PlaceOfChat {...{ draft, task, projects, copies, folder }} chosen={project} onChoose={chooseProject} />
           <section aria-labelledby="who">
             <SectionLabel>
               <span id="who">{text.newChat.members}</span>
@@ -346,63 +375,12 @@ function Form() {
             <ModeAnnouncer mode={members.length > 0 ? mode : undefined} />
             <p className="min-w-0 flex-1 text-small text-muted-foreground not-first:ps-1 first:ps-1.5 md:first:ps-2">{lacking}</p>
             <VoiceButton voice={voice} />
-            <Button type="submit" variant="primary" disabled={busy || lacking !== undefined}>
-              {busy ? text.newChat.starting : text.newChat.start}
+            <Button type="submit" variant="primary" disabled={busy !== undefined || lacking !== undefined}>
+              {busy === "copy" ? text.trees.creating : busy ? text.newChat.starting : text.newChat.start}
             </Button>
           </VoiceBar>
         </div>
       </Dock>
     </form>
-  );
-}
-
-interface ProjectChoiceProps {
-  projects: Project[];
-  chosen: Project | undefined;
-  copies: Tree[];
-  /** The working copy that is chosen, if it is not the folder of the project. */
-  folder: string | undefined;
-  onChoose(id: string): void;
-}
-
-function ProjectChoice({ projects, chosen, copies, folder, onChoose }: ProjectChoiceProps) {
-  const overlay = useOverlay();
-  const add = () => overlay.open("folders");
-  // Read, not followed: the order must not change while somebody looks for a name in it.
-  const ordered = useMemo(() => lately(projects, data.get().chats), [projects]);
-  if (projects.length === 0) {
-    return (
-      <section>
-        <SectionLabel>{text.newChat.project}</SectionLabel>
-        <Message
-          title={text.newChat.noProjects}
-          action={
-            <Button variant="primary" onClick={add}>
-              <FolderPlus />
-              {text.newChat.addProject}
-            </Button>
-          }
-          className="rounded-xl border bg-card p-3.5 md:p-4"
-        >
-          {text.newChat.noProjectsText}
-        </Message>
-      </section>
-    );
-  }
-  return (
-    // Side by side, so that a list of copies that comes a moment later moves nothing below.
-    <div className="flex gap-3 max-sm:flex-col max-sm:gap-1">
-      <section className="min-w-0 flex-1">
-        <SectionLabel>{text.newChat.project}</SectionLabel>
-        <ProjectPicker projects={ordered} chosen={chosen} onChoose={onChoose} onAdd={add} />
-        {chosen ? <ContextLine project={chosen} /> : null}
-      </section>
-      {copies.length > 1 ? (
-        <section className="min-w-0 flex-1">
-          <SectionLabel>{text.trees.one}</SectionLabel>
-          <CopyChoice copies={copies} chosen={folder} onChoose={(next) => editNewChat(chosen ? inProject(chosen.id, next) : { folder: next })} />
-        </section>
-      ) : null}
-    </div>
   );
 }

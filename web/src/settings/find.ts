@@ -93,6 +93,7 @@ export const places: readonly Place[] = [
   page("tasks"),
   { section: "tasks", line: "board", name: ({ setup }) => setup.lines.tasksOnBoard },
   { section: "tasks", line: "whose", name: ({ tasks }) => tasks.whose },
+  { section: "tasks", line: "copies", name: ({ trees }) => trees.always, says: ({ setup }) => setup.copiesHint },
   { section: "tasks", line: "moves", name: ({ setup }) => setup.lines.movesCards },
   page("accounts"),
   page("devices"),

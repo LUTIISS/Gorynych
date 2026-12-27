@@ -11,11 +11,11 @@ import { ago, moment } from "@/lib/time";
 import { useSlow } from "@/lib/use-slow";
 import { isAlone } from "@/lib/windows";
 import { tall } from "@/overview/row";
-import { useBeginChat } from "@/project/begin-chat";
+import { useBeginTask } from "@/project/begin-chat";
 import { ChatChip } from "@/project/chat-chip";
 import { useKnownTask, useTaskText } from "@/project/shelf";
 import { WhoseSign } from "@/project/stands";
-import { PullSign, takeWords, TaskIcon } from "@/project/task-line";
+import { PullSign, TaskIcon } from "@/project/task-line";
 import { useData } from "@/state/data";
 import { text } from "@/text";
 import { useOpenTask } from "./open";
@@ -225,13 +225,13 @@ function Others({ task, repository }: { task: Task; repository: string }) {
 }
 
 function Foot({ task }: { task: Task }) {
-  const begin = useBeginChat();
+  const begin = useBeginTask();
   const hasChat = useData((data) => data.chats.some(({ id, deletedAt }) => task.chats.includes(id) && !deletedAt));
   return (
     <footer className="shrink-0 border-t px-4 pt-3 above-home-bar">
       <Button
         variant={hasChat ? "secondary" : "primary"}
-        onClick={() => begin({ projectId: task.projectId, words: takeWords(task), folder: task.trees[0] })}
+        onClick={() => begin(task)}
         className="w-full md:w-auto"
       >
         <MessageSquarePlus />

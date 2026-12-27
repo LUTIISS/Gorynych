@@ -23,9 +23,9 @@ function useShelf<T>(shelves: Shelves<T>, projectId: string, wanted = true) {
   return { ...shelves.useOne(projectId, wanted), again: () => void shelves.load(projectId, true) };
 }
 
-export function useTasks(projectId: string) {
-  useWhileSeen(() => void tasks.load(projectId), MINUTE, projectId);
-  return useShelf(tasks, projectId);
+export function useTasks(projectId: string, wanted = true) {
+  useWhileSeen(() => wanted && void tasks.load(projectId), MINUTE, `${projectId} ${wanted}`);
+  return useShelf(tasks, projectId, wanted);
 }
 
 /** By the board and by whose cards are wanted. */
