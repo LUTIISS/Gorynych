@@ -35,4 +35,5 @@ opt-level = 1
 
 [profile.release]
 lto = "thin"
-strip = true
+# The names of functions stay: without them nobody can read a report of a fall.
+strip = "debuginfo"

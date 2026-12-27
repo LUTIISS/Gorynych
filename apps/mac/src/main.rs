@@ -5,6 +5,8 @@ mod alert;
 #[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
+mod beside;
+#[cfg(target_os = "macos")]
 mod companion;
 #[cfg(target_os = "macos")]
 mod dock;

@@ -169,6 +169,16 @@ impl Sheet {
         self.window.set_focus();
     }
 
+    /// In its place, and behind the program that the person is in.
+    pub fn show_behind(&self) {
+        self.native().orderFront(None);
+    }
+
+    /// Not closed. One that lies in the Dock counts as shown: that is where it is looked for.
+    pub fn is_shown(&self) -> bool {
+        self.native().isVisible() || self.native().isMiniaturized()
+    }
+
     /// The page stays as it is. A window that fills the screen has a desk of its own there: only taken off it, it would leave that one behind, black and
     /// empty. When it closes, macOS clears the desk away and goes back to the one before, and next time the window opens in its usual size.
     pub fn hide(&self) {

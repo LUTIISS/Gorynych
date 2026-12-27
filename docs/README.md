@@ -26,6 +26,7 @@ For whoever opens this repository for the first time. The rules stand in [AGENTS
 | `apps/mac` | The app: the service in its own process, windows, Dock, menu bar, notices, updates | Rust, tao and wry |
 | `web` | The page. The window of the app, a browser and a phone show the same one | TypeScript, React 19 |
 | `crates/draw` | `gorynych-draw` and `gorynych-lay`: read and draw foreign files, shut in by macOS | Rust |
+| `crates/stay` | `gorynych-stay`: opens the app again when it has crashed | Rust |
 | `helpers/tunnel` | `gorynych-tunnel`: keeps the public address for a phone | Go |
 | `helpers/ear` | `gorynych-ear`: turns speech into text | C++, whisper.cpp |
 | `crates/stand-in` | One program that plays `claude`, `codex`, `agy`, `gh` and our helpers in tests | Rust |
@@ -90,7 +91,7 @@ and `web/src/text`.
 | the chronicle, and what comes with a deed to wear | `chronicle.rs` | `web/src/chronicle`, `web/src/wardrobe` | `--test chronicle`, `chronicle.spec.ts`, `wardrobe.spec.ts`, `rewards.test.ts` |
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |
 | what every version has brought | | `web/src/fresh`, and `scripts/changelog.ts` | `fresh.spec.ts`, `since.test.ts` |
-| what is known of a fall of the app itself | `falls.rs`, `fallen.rs` | `web/src/falls` | `--test falls`, `falls.spec.ts` |
+| what is known of a fall of the app itself, and how it comes back | `falls.rs`, `fallen.rs`, `crates/stay`, `apps/mac/src/beside.rs` | `web/src/falls` | `--test falls`, `cargo test -p gorynych-stay`, `falls.spec.ts` |
 | how Gorynych itself is, and the page for when the page does not open | `health.rs`, `processes.rs`, `room.rs`, `apps/server/src/plain.rs` | `web/src/health` | `--test health`, the tests in `plain.rs`, `health.spec.ts` |
 | the kill switch: the pause of all agents, and the VPN that presses it | `cut.rs`, `tunnel.rs`, `apps/mac/src/menus.rs` | `web/src/net` | `--test cut`, the tests in `tunnel.rs`, `net.spec.ts` |
 | the lock: past the VPN nobody on this Mac gets to Anthropic and OpenAI, or anywhere | `lock.rs`, `lock.sh` | `web/src/net` | `--test cut`, and `scripts/lock/try.sh` on a Mac of GitHub |

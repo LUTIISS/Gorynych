@@ -40,7 +40,7 @@ use crate::sheet::{
     show_in_finder, without_place,
 };
 use crate::update::{self, Ready, Refused, Updates};
-use crate::{alert, dock, login, owner, panel};
+use crate::{alert, beside, dock, login, owner, panel};
 
 const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
 const CHAT_SIZE: (f64, f64) = (560.0, 780.0);
@@ -124,6 +124,10 @@ pub fn run(check: bool) -> ! {
         Err(problem) => fail(check, &problem),
     };
     let mut events = EventLoopBuilder::<Wish>::with_user_event().build();
+    if beside::came_back() {
+        log::event("app", "opened again after a fall");
+        events.set_activate_ignoring_other_apps(false);
+    }
     if check {
         events.set_activation_policy(ActivationPolicy::Prohibited);
         events.set_activate_ignoring_other_apps(false);
@@ -259,7 +263,8 @@ impl Desk {
                         let _ = calls.send_event(Wish::Touch(Touch::Call));
                     }));
                     self.open_again(target, core);
-                    self.main.show();
+                    self.show_at_first();
+                    beside::stay(core.data());
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
                     self.watch(&runtime, &service.server);
                     self.watch_for_the_companion(&runtime, &service.server);
@@ -983,7 +988,17 @@ impl Desk {
         self.keep_windows();
     }
 
+    /// Whoever opens the app wants to see it. After a fall nobody has opened it: then its window is as it was, and takes the keyboard from nobody.
+    fn show_at_first(&self) {
+        match (beside::came_back(), self.keep.was_shown()) {
+            (false, _) => self.main.show(),
+            (true, true) => self.main.show_behind(),
+            (true, false) => {}
+        }
+    }
+
     fn keep_windows(&mut self) {
+        self.keep.save_whether_shown(self.main.is_shown());
         let mut windows: Vec<Kept> =
             self.chats.values().map(|sheet| Kept { path: sheet.path.clone(), frame: sheet.frame() }).collect();
         windows.sort_by(|a, b| a.path.cmp(&b.path));

@@ -27,6 +27,7 @@ For whoever uses it, and for whoever wants to know where to look when something 
 | `gorynych-tunnel` | Keeps the address for a phone | While access from anywhere is on |
 | `gorynych-ear` | Turns speech into text | While somebody dictates, and up to five minutes longer |
 | `gorynych-draw` | Draws pages of files, without a way to anything else on the disk | For a part of a second |
+| `gorynych-stay` | Waits for the end of the app and opens it again when that was a crash. It does nothing else and goes with the app | As long as the app |
 | The companion on the desktop | Shows how things are in all chats, and speaks when something has changed | Only when somebody has let him out. The card for a task is a page of its own as long as it is open, and three minutes longer |
 
 All of them end with the app. A server or a build that an agent has started may go on: it stands above the composer of its chat, with its address
@@ -101,7 +102,7 @@ days. The chat goes on all the same: the agent is told what stands in it.
 | Somebody quits the app | All there, a half-written answer to its last word | It asks first when somebody is at work. The answer breaks off, with a button to go on. What waits in the line goes on after it |
 | It is updated | All there | Pause for a moment and go on by themselves |
 | The Mac restarts or loses its power | All there, but for the words of the last two seconds | Go on by themselves when the app is opened within an hour of the sign-in |
-| The app crashes | The same. It does not come back by itself. Opened again, it says why in plain words and has a report to copy | A program that is still writing for nobody is ended before its conversation goes on. A command at which it has crashed is asked about from then on |
+| The app crashes | The same. It opens again by itself, behind whatever you are doing, says why in plain words and has a report to copy. After three times within ten minutes it stays closed | A program that is still writing for nobody is ended before its conversation goes on. A command at which it has crashed is asked about from then on |
 | The Mac sleeps | All there | While one writes, the Mac does not fall asleep by itself. A closed lid wins |
 | There is no net | Can be read as always | Fail with a reason, and a button to try again |
 | A virus scanner or a program of an employer opens the line to another Mac | They stay in the list, and what was read last can be read | Nothing goes over that line until the address is excluded there. Two Macs notice it when both have 0.15.2 or newer. A page in a browser cannot: there the one who looks after that computer can read along |

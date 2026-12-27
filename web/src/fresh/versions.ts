@@ -81,8 +81,8 @@ export const versions: Version[] = [
         icon: "bug",
         title: ["Если Горыныч упал, он скажет почему", "When Gorynych crashes, it says why"],
         text: [
-          "Простыми словами, с объяснением по кнопке и отчётом, который копируется одним нажатием. А на одной и той же команде он дважды не падает.",
-          "In plain words, with an explanation at a press and a report that is copied with another one. And the same command does not bring it down twice.",
+          "Откроется снова сам, объяснит простыми словами, что случилось, и даст отчёт, который копируется одним нажатием. На одной и той же команде дважды не упадёт.",
+          "It opens again by itself, tells in plain words what happened, and has a report that is copied with one press. The same command does not bring it down twice.",
         ],
         to: "/settings/state",
       },

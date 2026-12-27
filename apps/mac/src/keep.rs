@@ -18,6 +18,8 @@ pub struct Kept {
 pub struct Keep {
     file: PathBuf,
     last: Vec<Kept>,
+    /// There while the main window is closed and only the icon in the menu bar is left.
+    closed: PathBuf,
 }
 
 impl Keep {
@@ -27,11 +29,26 @@ impl Keep {
         let read = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Vec<Kept>>(&bytes).ok());
         let mut last = read.unwrap_or_default();
         last.retain(|window| is_small_window(&window.path));
-        Self { file, last }
+        Self { file, last, closed: data.join("window-closed") }
     }
 
     pub fn last(&self) -> Vec<Kept> {
         self.last.clone()
+    }
+
+    /// Whether the main window was open at the end of the last run.
+    pub fn was_shown(&self) -> bool {
+        !self.closed.exists()
+    }
+
+    pub fn save_whether_shown(&self, is_shown: bool) {
+        if is_shown == self.was_shown() {
+            return;
+        }
+        let done = if is_shown { std::fs::remove_file(&self.closed) } else { std::fs::write(&self.closed, "") };
+        if let Err(problem) = done {
+            note!("whether the window is open was not kept: {problem}");
+        }
     }
 
     pub fn save(&mut self, windows: Vec<Kept>) {
@@ -55,6 +72,17 @@ mod tests {
 
     fn window(path: &str) -> Kept {
         Kept { path: path.into(), frame: "10 20 560 780 0 0 1440 900 ".into() }
+    }
+
+    #[test]
+    fn a_window_that_was_closed_stays_so_when_the_app_comes_back_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let keep = Keep::open(dir.path());
+        assert!(keep.was_shown(), "at the very first start");
+        for is_shown in [false, false, true, true, false] {
+            keep.save_whether_shown(is_shown);
+            assert_eq!(Keep::open(dir.path()).was_shown(), is_shown);
+        }
     }
 
     #[test]

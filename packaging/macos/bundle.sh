@@ -18,7 +18,7 @@ app="dist/Gorynych.app"
 (cd web && pnpm install --frozen-lockfile && pnpm build)
 # A program remembers the paths of what it was built from, for its last words. Whoever builds it is no part of them.
 paths=("--remap-path-prefix=$HOME=~" "--remap-path-prefix=$HOME/.cargo/registry/src=crates" "--remap-path-prefix=$PWD=.")
-CARGO_ENCODED_RUSTFLAGS="${(pj:\x1f:)paths}" cargo build --release -p gorynych-mac -p gorynych-draw
+CARGO_ENCODED_RUSTFLAGS="${(pj:\x1f:)paths}" cargo build --release -p gorynych-mac -p gorynych-draw -p gorynych-stay
 ear=$(packaging/macos/ear.sh)
 tunnel=$(packaging/macos/tunnel.sh)
 
@@ -31,7 +31,7 @@ if [ -n "${GORYNYCH_REPLACES:-}" ]; then
     plutil -insert ReplacesBundleIdentifier -string "$GORYNYCH_REPLACES" "$app/Contents/Info.plist"
 fi
 cp packaging/macos/icon.icns LICENSE THIRD-PARTY.md web/src/news/sounds/*.wav "$app/Contents/Resources/"
-cp "$CARGO_TARGET_DIR/release/gorynych-draw" "$CARGO_TARGET_DIR/release/gorynych-lay" "$app/Contents/Helpers/"
+cp "$CARGO_TARGET_DIR/release/gorynych-draw" "$CARGO_TARGET_DIR/release/gorynych-lay" "$CARGO_TARGET_DIR/release/gorynych-stay" "$app/Contents/Helpers/"
 cp "$ear/gorynych-ear" "$app/Contents/Helpers/"
 cp "$ear"/ggml-silero-*.bin "$app/Contents/Resources/"
 cp "$tunnel/gorynych-tunnel" "$app/Contents/Helpers/"
@@ -65,6 +65,7 @@ else
 fi
 "${sign[@]}" --identifier dev.gorynych.app.draw "$app/Contents/Helpers/gorynych-draw"
 "${sign[@]}" --identifier dev.gorynych.app.lay "$app/Contents/Helpers/gorynych-lay"
+"${sign[@]}" --identifier dev.gorynych.app.stay "$app/Contents/Helpers/gorynych-stay"
 "${sign[@]}" --identifier dev.gorynych.app.ear "$app/Contents/Helpers/gorynych-ear"
 "${sign[@]}" --identifier dev.gorynych.app.tunnel "$app/Contents/Helpers/gorynych-tunnel"
 "${sign[@]}" --entitlements packaging/macos/gorynych.entitlements --identifier dev.gorynych.app "$app"

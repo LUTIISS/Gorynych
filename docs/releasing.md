@@ -48,7 +48,7 @@ packaging/macos/bundle.sh        # dist/Gorynych.app and dist/Gorynych-macOS.zip
 
 It needs an Apple silicon Mac with the command line tools of Xcode, Rust, Node 24 with pnpm, Go and cmake. The app runs from macOS 14 on.
 
-1. The page is built, then the app with the page and the service in it, and `gorynych-draw` and `gorynych-lay`.
+1. The page is built, then the app with the page and the service in it, and `gorynych-draw`, `gorynych-lay` and `gorynych-stay`.
 2. `packaging/macos/ear.sh` builds `gorynych-ear` with one pinned commit of whisper.cpp, and `packaging/macos/tunnel.sh` builds
    `gorynych-tunnel` without the parts of Tailscale that nobody needs here. Both are kept until something in them changes.
 3. `packaging/licenses.ts` collects the licences of everything that is built in.

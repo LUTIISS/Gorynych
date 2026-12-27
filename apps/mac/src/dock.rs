@@ -34,7 +34,7 @@ pub fn wear(icon: Option<&str>, data: &Path) -> Result<()> {
 }
 
 /// Not there in a build for work on it, which is no bundle.
-fn this_app() -> Option<std::path::PathBuf> {
+pub fn this_app() -> Option<std::path::PathBuf> {
     let program = std::env::current_exe().ok()?.canonicalize().ok()?;
     Some(program.ancestors().find(|folder| folder.extension().is_some_and(|end| end == "app"))?.to_owned())
 }

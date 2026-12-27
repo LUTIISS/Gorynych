@@ -29,6 +29,8 @@ flowchart LR
   `taskpolicy -c utility`, a class below the rest of the Mac (`program::worker`), and with a clean environment (`program::command`).
 - **The helpers** end when their input closes, so none outlives the app. `gorynych-draw` lives for one drawing and `gorynych-ear` until
   nobody has spoken for five minutes.
+- **`gorynych-stay`** (`crates/stay`, started by `apps/mac/src/beside.rs`) is the one that does outlive the app, for a second: it waits for its end and
+  opens it again after a crash. A signal from outside, like a forced end, is somebody's wish and no crash.
 - **What agents leave running** is known by `GORYNYCH_MEMBER` in its environment (`left.rs`, `processes.rs`), also after a restart.
 - **Servers of a project** (`servers.rs`) are those, and whatever listens at a port with its folder inside of the project. One that is started from
   the page goes on when the app ends, and writes into `servers` of the data folder. Containers are asked of the program `docker` (`containers.rs`).
