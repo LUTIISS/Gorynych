@@ -175,10 +175,12 @@ pub fn folder_of(_: i32) -> Option<PathBuf> {
     None
 }
 
-/// The program that a process runs, as macOS has opened it, and what stood around it when it began. Nothing around a program of macOS itself:
-/// of those the kernel does not tell it.
+/// The program that a process runs, as macOS has opened it, every one of its words, and what stood around it when it began. Nothing around a
+/// program of macOS itself: of those the kernel does not tell it.
+pub type Beginning = (PathBuf, Vec<String>, Vec<(String, String)>);
+
 #[cfg(target_os = "macos")]
-pub fn beginning_of(pid: i32) -> Option<(PathBuf, Vec<(String, String)>)> {
+pub fn beginning_of(pid: i32) -> Option<Beginning> {
     let mut kept = vec![0u8; 1 << 20];
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size = kept.len();
@@ -189,22 +191,25 @@ pub fn beginning_of(pid: i32) -> Option<(PathBuf, Vec<(String, String)>)> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn beginning_of(_: i32) -> Option<(PathBuf, Vec<(String, String)>)> {
+pub fn beginning_of(_: i32) -> Option<Beginning> {
     None
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn read_beginning(kept: &[u8]) -> Option<(PathBuf, Vec<(String, String)>)> {
+fn read_beginning(kept: &[u8]) -> Option<Beginning> {
     let (count, rest) = kept.split_first_chunk::<4>()?;
     let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;
     let path = rest.iter().position(|byte| *byte == 0)?;
     let first = path + rest[path..].iter().position(|byte| *byte != 0)?;
-    let around = rest[first..].split(|byte| *byte == 0).skip(count).take_while(|part| !part.is_empty());
+    let mut parts = rest[first..].split(|byte| *byte == 0);
+    let words = parts.by_ref().take(count).map(|word| Some(std::str::from_utf8(word).ok()?.to_owned()));
+    let words = words.collect::<Option<Vec<String>>>()?;
+    let around = parts.take_while(|part| !part.is_empty());
     let around = around.filter_map(|part| {
         let (name, value) = std::str::from_utf8(part).ok()?.split_once('=')?;
         Some((name.to_owned(), value.to_owned()))
     });
-    Some((PathBuf::from(std::str::from_utf8(&rest[..path]).ok()?), around.collect()))
+    Some((PathBuf::from(std::str::from_utf8(&rest[..path]).ok()?), words, around.collect()))
 }
 
 /// How much memory a process has at this moment, in bytes.
@@ -254,8 +259,8 @@ mod tests {
     fn how_a_program_was_begun_is_read_out_of_the_same_with_what_stood_around_it() {
         let mut kept = 2i32.to_ne_bytes().to_vec();
         kept.extend(b"/opt/bin/node\0\0\0node\0vite.js\0PORT=5173\0EMPTY=\0no sign\0\0stack_guard=1\0");
-        let (program, around) = read_beginning(&kept).unwrap();
-        assert_eq!(program, std::path::Path::new("/opt/bin/node"));
+        let (program, words, around) = read_beginning(&kept).unwrap();
+        assert_eq!((program.to_str(), words), (Some("/opt/bin/node"), vec!["node".to_owned(), "vite.js".to_owned()]));
         assert_eq!(around, [("PORT".to_owned(), "5173".to_owned()), ("EMPTY".to_owned(), String::new())]);
         assert_eq!(read_beginning(b""), None);
     }
@@ -266,7 +271,7 @@ mod tests {
         let me = std::process::id() as i32;
         let here = std::env::current_dir().unwrap().canonicalize().unwrap();
         assert_eq!(folder_of(me).unwrap().canonicalize().unwrap(), here);
-        let (program, around) = beginning_of(me).unwrap();
+        let (program, _, around) = beginning_of(me).unwrap();
         assert_eq!(program.canonicalize().unwrap(), std::env::current_exe().unwrap().canonicalize().unwrap());
         assert!(around.iter().any(|(name, _)| name == "PATH"), "{around:?}");
         assert_eq!((folder_of(-1), beginning_of(-1)), (None, None));

@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::Path;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -131,29 +133,57 @@ pub(crate) fn all_ports() -> HashMap<i32, Vec<u16>> {
     read_ports(&listeners(&["-u", &unsafe { libc::getuid() }.to_string()]))
 }
 
-/// Where one of these is reached at a port. Somebody else on this Mac may have the same port at another address.
+/// Where one of these is reached at a port. Somebody else on this Mac may have the same port at another address, and there he is reached and not
+/// whoever listens for everybody.
 pub(crate) fn places_of(of: &[i32], port: u16) -> Vec<SocketAddr> {
-    read_places(&listeners(&["-p", &numbers(of)]), port)
+    // SAFETY: a plain number.
+    read_places(&listeners(&["-u", &unsafe { libc::getuid() }.to_string()]), of, port)
 }
 
 fn listeners(whose: &[&str]) -> String {
     let mut ask = std::process::Command::new("/usr/sbin/lsof");
-    ask.args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn", "-a"]).args(whose);
-    let said = ask.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output();
+    ask.args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpnt", "-a"]).args(whose);
+    let said = ask.stdin(Stdio::null()).stderr(Stdio::null()).output();
     said.map(|said| String::from_utf8_lossy(&said.stdout).into_owned()).unwrap_or_default()
+}
+
+/// Whether some program of this person has a file open. When nobody can say, somebody may have.
+pub(crate) fn is_open(file: &Path) -> bool {
+    let ask =
+        std::process::Command::new("/usr/sbin/lsof").args(["-w", "-t", "--"]).arg(file).stdin(Stdio::null()).output();
+    !ask.is_ok_and(|said| said.status.code() == Some(1) && said.stdout.is_empty())
 }
 
 /// The two addresses that `localhost` means.
 pub(crate) const HERE: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)];
 
-fn read_places(said: &str, port: u16) -> Vec<SocketAddr> {
+fn read_places(said: &str, of: &[i32], port: u16) -> Vec<SocketAddr> {
     let end = format!(":{port}");
-    let mut found: Vec<IpAddr> = Vec::new();
-    for at in said.lines().filter_map(|line| line.strip_prefix('n')?.strip_suffix(end.as_str())) {
-        // One that takes everybody may do so on one of the two only, and it is not said which.
-        if at == "*" { found.extend(HERE) } else { found.extend(at.trim_matches(['[', ']']).parse::<IpAddr>()) }
+    let (mut found, mut of_others): (Vec<IpAddr>, Vec<IpAddr>) = Default::default();
+    let (mut pid, mut is_six) = (0, false);
+    for line in said.lines() {
+        match line.split_at_checked(1) {
+            Some(("p", number)) => pid = number.parse().unwrap_or_default(),
+            Some(("t", kind)) => is_six = kind == "IPv6",
+            Some(("n", place)) => {
+                let Some(at) = place.strip_suffix(end.as_str()) else { continue };
+                let is_ours = of.contains(&pid);
+                let one = at.trim_matches(['[', ']']).parse::<IpAddr>().ok();
+                match (one, is_ours) {
+                    (Some(one), true) => found.push(one),
+                    (Some(one), false) => of_others.push(one),
+                    // One that takes everybody by IPv6 may take those of IPv4 as well, and it is not said.
+                    (None, true) if is_six => found.extend(HERE),
+                    (None, true) => found.push(HERE[0]),
+                    (None, false) => {}
+                }
+            }
+            _ => {}
+        }
     }
-    found.sort_unstable();
+    found.retain(|at| !of_others.contains(at));
+    // The one of IPv6 first: whoever listens there for everybody is surely met there.
+    found.sort_unstable_by(|one, other| other.cmp(one));
     found.dedup();
     found.into_iter().map(|at| SocketAddr::new(at, port)).collect()
 }
@@ -398,8 +428,13 @@ mod tests {
     fn a_port_is_told_once_whichever_addresses_it_has() {
         let said = "p81\nf12\nn*:5173\nf13\nn[::1]:5173\nn127.0.0.1:24678\np90\nf3\nn127.0.0.1:8000\n";
         assert_eq!(read_ports(said), HashMap::from([(81, vec![5173, 24678]), (90, vec![8000])]));
-        let places = |port| read_places(said, port).iter().map(ToString::to_string).collect::<Vec<_>>();
-        assert_eq!(places(5173), ["127.0.0.1:5173", "[::1]:5173"]);
-        assert_eq!((places(8000), places(800).len()), (vec!["127.0.0.1:8000".to_owned()], 0));
+        let said = "p81\nf12\ntIPv6\nn*:5173\nf13\nn127.0.0.1:24678\np90\nf3\ntIPv4\nn127.0.0.1:8000\nf4\nn127.0.0.1:5173\nf5\nn*:9000\n";
+        let places = |of, port| read_places(said, &[of], port).iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(places(81, 5173), ["[::1]:5173"], "at the other address somebody else is met");
+        assert_eq!(
+            (places(90, 8000), places(90, 9000)),
+            (vec!["127.0.0.1:8000".into()], vec!["127.0.0.1:9000".into()])
+        );
+        assert_eq!((places(90, 800).len(), places(81, 8000).len()), (0, 0));
     }
 }

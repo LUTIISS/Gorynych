@@ -20,18 +20,18 @@ pub fn docker(words: &[&str]) -> i32 {
             for one in &world {
                 let mut line = format.to_owned();
                 for (sign, name) in [
-                    ("{{.ID}}", "id"),
-                    ("{{.Names}}", "name"),
-                    ("{{.Image}}", "image"),
-                    ("{{.State}}", "state"),
-                    ("{{.Status}}", "status"),
-                    ("{{.Ports}}", "ports"),
-                    ("{{.Mounts}}", "mounts"),
-                    ("{{.Label \"com.docker.compose.project\"}}", "group"),
-                    ("{{.Label \"com.docker.compose.service\"}}", "service"),
-                    ("{{.Label \"com.docker.compose.project.working_dir\"}}", "folder"),
+                    (".ID", "id"),
+                    (".Names", "name"),
+                    (".Image", "image"),
+                    (".State", "state"),
+                    (".Status", "status"),
+                    (".Ports", "ports"),
+                    (".Mounts", "mounts"),
+                    ("(.Label \"com.docker.compose.project\")", "group"),
+                    ("(.Label \"com.docker.compose.service\")", "service"),
+                    ("(.Label \"com.docker.compose.project.working_dir\")", "folder"),
                 ] {
-                    line = line.replace(sign, &text(one, name));
+                    line = line.replace(&format!("{{{{json {sign}}}}}"), &json!(text(one, name)).to_string());
                 }
                 println!("{line}");
             }

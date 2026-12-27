@@ -204,6 +204,8 @@ pub struct Core {
     pub(crate) looked: Mutex<Looked>,
     /// The same for the servers, by project: each page looks when it wants to.
     pub(crate) servers_looked: Mutex<HashMap<String, Looked>>,
+    /// One server is started at a time.
+    pub(crate) starts_a_server: tokio::sync::Mutex<()>,
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
     hearing: Mutex<Option<Ear>>,
@@ -469,6 +471,7 @@ impl Core {
             leaving: Mutex::default(),
             looked: Mutex::default(),
             servers_looked: Mutex::default(),
+            starts_a_server: Default::default(),
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
             hearing: Mutex::default(),
@@ -1299,6 +1302,7 @@ impl Core {
         self.sweep_line(&inner)?;
         self.forget_files(&inner);
         drop(inner);
+        self.forget_logs()?;
         self.give_room_back();
         Ok(())
     }

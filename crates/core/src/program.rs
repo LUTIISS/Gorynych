@@ -399,6 +399,19 @@ pub fn allow_more_files() {
     }
 }
 
+/// What a program has said at its end, for the person who has pressed. Somebody else has written these words, so they do not go into the log of the
+/// app, which may be given to a stranger (`apps/server/src/api.rs`).
+#[derive(Debug)]
+pub struct LastWords(pub String);
+
+impl std::fmt::Display for LastWords {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LastWords {}
+
 /// Runs a program to its end and gives what it said, or `None` when it took too long.
 pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::Output> {
     run.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);

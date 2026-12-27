@@ -35,6 +35,7 @@ use gorynych_core::model::{
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
+use gorynych_core::program::LastWords;
 use gorynych_core::provider::Provider;
 use gorynych_core::reading::TaskText;
 use gorynych_core::replies::{Learning, Reply};
@@ -91,7 +92,9 @@ impl<E: Into<anyhow::Error>> From<E> for Refused {
 
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        let reason = Reason { words: format!("{:#}", self.0), is_mistake: log::is_mistake(&self.0) };
+        let is_foreign = self.0.is::<LastWords>();
+        let words = if is_foreign { "a program has told why".to_owned() } else { format!("{:#}", self.0) };
+        let reason = Reason { words, is_mistake: log::is_mistake(&self.0) };
         let mut response = self.answer();
         response.extensions_mut().insert(reason);
         response
@@ -1879,5 +1882,13 @@ mod tests {
         let full = Refused::from(std::io::Error::from_raw_os_error(NO_SPACE_LEFT)).into_response();
         let other = Refused::from(std::io::Error::other("something else")).into_response();
         assert_eq!((full.status().as_u16(), other.status().as_u16()), (507, 422));
+    }
+
+    #[tokio::test]
+    async fn what_a_program_has_said_is_told_to_the_person_and_not_to_the_log() {
+        let said = Refused::from(LastWords("It ended at once: the password is hunter2".into())).into_response();
+        assert_eq!(said.extensions().get::<Reason>().unwrap().words, "a program has told why");
+        let body = axum::body::to_bytes(said.into_body(), 1 << 10).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("hunter2"));
     }
 }

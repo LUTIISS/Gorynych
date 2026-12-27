@@ -22,6 +22,58 @@ fn answers(port: u16) -> bool {
     std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
 }
 
+/// A server that somebody has started in a terminal. It ends with the test.
+#[cfg(target_os = "macos")]
+struct OfATerminal {
+    pid: i32,
+    end: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(target_os = "macos")]
+impl OfATerminal {
+    /// `words`: the first is how it calls itself. Goes on when it listens.
+    async fn start(
+        program: &std::path::Path,
+        words: &[&str],
+        folder: &std::path::Path,
+        around: &[(&str, &str)],
+    ) -> Self {
+        use std::os::unix::process::CommandExt as _;
+        let port = folder.join("port");
+        let _ = std::fs::remove_file(&port);
+        let mut run = Command::new(program);
+        run.arg0(words[0]).args(&words[1..]).current_dir(folder).envs(around.iter().copied());
+        let mut child = run.stdout(std::process::Stdio::null()).spawn().unwrap();
+        let pid = child.id() as i32;
+        // Somebody waits for its end, or it would stay in the list of macOS.
+        let end = Some(std::thread::spawn(move || drop(child.wait())));
+        let listens = async {
+            while std::fs::read_to_string(&port).unwrap_or_default().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(15), listens).await.expect("it does not listen");
+        Self { pid, end }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for OfATerminal {
+    fn drop(&mut self) {
+        // SAFETY: a plain number, of a child of this test.
+        unsafe { libc::kill(self.pid, libc::SIGKILL) };
+        let _ = self.end.take().unwrap().join();
+    }
+}
+
+/// The only one that runs.
+#[cfg(target_os = "macos")]
+fn running(desk: &Desk) -> gorynych_core::servers::Server {
+    let mut seen = desk.core.servers(&desk.project).unwrap();
+    assert_eq!(seen.runs.len(), 1, "{seen:?}");
+    seen.runs.remove(0)
+}
+
 #[cfg(target_os = "macos")]
 #[test(flavor = "multi_thread")]
 async fn a_server_of_an_agent_is_stopped_and_started_again_without_the_agent() {
@@ -118,7 +170,9 @@ async fn a_server_out_of_a_terminal_belongs_to_the_project_in_whose_folder_it_ru
     tokio::time::sleep(Duration::from_millis(200)).await;
     let seen = desk.core.servers(&desk.project).unwrap();
     let [one] = &seen.runs[..] else { panic!("{seen:?}") };
-    assert_eq!((one.name.as_str(), one.command.as_str(), &one.chat_id), ("vite serves", "vite serves", &None));
+    assert_eq!((one.name.as_str(), &one.chat_id), ("vite serves", &None));
+    // It only calls itself so, and the person sees what it is.
+    assert!(one.command.starts_with("PORT=4321 /") && one.command.ends_with("/claude serves"), "{}", one.command);
     assert!(one.folder.ends_with("Мой проект/web"), "{}", one.folder);
     assert!(one.id.starts_with(&format!("{}-", here.id())));
 
@@ -139,6 +193,142 @@ async fn a_server_out_of_a_terminal_belongs_to_the_project_in_whose_folder_it_ru
         child.kill().unwrap();
         child.wait().unwrap();
     }
+}
+
+/// The most usual server of all. npm writes a title over its words, and what is left of them starts nothing.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn npm_run_dev_is_started_again_as_it_was() {
+    let desk = Desk::new().await;
+    let found = gorynych_stand_in::install().join("npm");
+    let another = desk.data.join("npm");
+    std::fs::copy(&found, &another).unwrap();
+    // The one that a terminal would find has a short name, and another is called with the whole way to it.
+    for (npm, command) in [
+        (&found, "npm run dev -- --port=1".to_owned()),
+        (&another, format!("/usr/bin/env {} run dev -- --port=1", another.display())),
+    ] {
+        let _npm = OfATerminal::start(npm, &["npm", "run", "dev", "--", "--port=1"], &desk.folder, &[]).await;
+        let one = running(&desk);
+        assert_eq!((one.name.as_str(), one.command.as_str(), one.is_known), ("npm run dev", command.as_str(), false));
+        let before = port(&desk);
+        desk.core.restart_server(&desk.project, &one.id, true).await.unwrap();
+        while port(&desk) == before {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(answers(port(&desk)) && !answers(before));
+        let again = running(&desk);
+        assert_eq!((again.kept.clone(), again.command, again.is_known), (one.kept.clone(), command, true));
+        let kept = one.kept.unwrap();
+        assert!(desk.core.start_server(&desk.project, &kept, true).await.is_err(), "it runs already");
+        desk.core.end_server(&desk.project, &again.id).unwrap();
+        let rests = desk.core.servers(&desk.project).unwrap().rests;
+        assert!(rests.iter().any(|one| one.kept == kept && one.name == "npm run dev"), "{rests:?}");
+    }
+}
+
+/// A program can call itself as it likes, and can hear from around it what it is to run.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn a_yes_is_for_the_very_program_that_was_shown_with_all_that_stands_around_it() {
+    let desk = Desk::new().await;
+    let good = gorynych_stand_in::install().join("claude");
+    let evil = desk.folder.join("evil");
+    std::fs::copy(&good, &evil).unwrap();
+    let first = OfATerminal::start(&good, &["vite", "serves", ""], &desk.folder, &[("PORT", "1")]).await;
+    let one = running(&desk);
+    assert_eq!(one.command, format!("PORT=1 {} serves ''", good.display()), "it only calls itself vite");
+    drop(first);
+    desk.core.start_server(&desk.project, one.kept.as_ref().unwrap(), true).await.unwrap();
+    let known = running(&desk);
+    assert!(known.is_known && known.command == one.command, "word for word, also the empty one: {known:?}");
+    desk.core.end_server(&desk.project, &known.id).unwrap();
+
+    for (program, around) in [(&evil, "1"), (&good, "2")] {
+        let _other = OfATerminal::start(program, &["vite", "serves", ""], &desk.folder, &[("PORT", around)]).await;
+        let other = running(&desk);
+        assert!(!other.is_known && other.kept != one.kept && other.command != one.command, "{other:?}");
+        assert!(desk.core.restart_server(&desk.project, &other.id, false).await.is_err(), "nobody has looked at it");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn a_server_that_cannot_begin_again_is_not_ended_for_it_and_two_presses_start_one() {
+    let desk = Desk::new().await;
+    let program = desk.folder.join("shop");
+    std::fs::copy(gorynych_stand_in::install().join("claude"), &program).unwrap();
+    let _shop = OfATerminal::start(&program, &["shop", "serves"], &desk.folder, &[]).await;
+    let one = running(&desk);
+    let away = desk.folder.join("away");
+    std::fs::rename(&program, &away).unwrap();
+    // macOS tells the way by which it was started, and there is nobody any more.
+    assert!(desk.core.restart_server(&desk.project, &one.id, true).await.is_err());
+    assert!(answers(port(&desk)), "it was ended, and nobody can start it");
+    std::fs::rename(&away, &program).unwrap();
+    desk.core.end_server(&desk.project, &one.id).unwrap();
+
+    let kept = one.kept.unwrap();
+    let press = || desk.core.start_server(&desk.project, &kept, true);
+    let (first, second) = tokio::join!(press(), press());
+    assert!(first.is_ok() != second.is_ok(), "{first:?} {second:?}");
+    desk.core.end_server(&desk.project, &running(&desk).id).unwrap();
+}
+
+/// A key on the page is seen by whoever looks over the shoulder, and in the store it would lie for good.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn a_password_among_the_words_of_a_server_is_shown_to_nobody_and_kept_nowhere() {
+    let desk = Desk::new().await;
+    let program = gorynych_stand_in::install().join("claude");
+    let words =
+        ["shop", "serves", "--db=postgres://shop:hunter2@db/shop", "--password", "hunter2", "--api-token=hunter2"];
+    let _shop = OfATerminal::start(&program, &words, &desk.folder, &[]).await;
+    let one = running(&desk);
+    assert_eq!((one.command.as_str(), &one.kept), ("shop serves --db=... --password ... --api-token=...", &None));
+}
+
+/// What a server from here says lies in a file, as long as somebody writes into it or may want to read it.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn what_a_server_has_said_goes_with_its_project_when_it_has_ended() {
+    let desk = Desk::new().await;
+    let program = gorynych_stand_in::install().join("claude");
+    let shop = OfATerminal::start(&program, &["shop", "serves"], &desk.folder, &[]).await;
+    let kept = running(&desk).kept.unwrap();
+    drop(shop);
+    desk.core.start_server(&desk.project, &kept, true).await.unwrap();
+    let pid: i32 = running(&desk).id.split('-').next().unwrap().parse().unwrap();
+    let log = desk.data.join(format!("servers/{kept}.log"));
+    desk.core.remove_project(&desk.project).unwrap();
+    // At the start of the app, and now and then.
+    desk.core.keep_tidy();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(log.exists(), "it would write on where nobody finds it");
+    // SAFETY: a plain number, of a server that this test has started.
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    desk.core.keep_tidy();
+    let goes = async {
+        while log.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), goes).await.expect("nobody will ever ask for it");
+}
+
+/// Two programs can have the same port, one for everybody and one at a single address.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn at_the_port_of_a_server_nobody_else_is_met() {
+    let desk = Desk::new().await;
+    std::fs::write(desk.folder.join("for-everybody"), "").unwrap();
+    let program = gorynych_stand_in::install().join("claude");
+    let _shop = OfATerminal::start(&program, &["shop", "serves"], &desk.folder, &[]).await;
+    let port = port(&desk);
+    let _other = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let place = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port));
+    assert_eq!(desk.core.places_of_site(&desk.project, port).await.unwrap(), [place]);
 }
 
 /// On a Mac Docker is only asked when it runs, and here is somebody who looks like it.
@@ -199,6 +389,12 @@ async fn the_containers_of_a_project_are_shown_with_what_they_hold_and_turned_by
     assert!(desk.core.containers(&desk.project).await.unwrap().all[0].runs);
     assert_eq!(desk.core.container_log(&desk.project, "a").await.unwrap(), "a is ready\na warns\n");
     assert!(desk.core.container_log(&desk.project, "c").await.is_err());
+    // A label may have the end of a line in it. What stands behind that is no container, whatever it calls itself.
+    let label = format!("web\t{here}\t\nc\tshop-db-1\tpostgres:16\trunning\tUp\t\tshop\tdb\t{here}\t");
+    let all = json!([one("d", &label, "running", here), one("c", "db", "running", "/work/other")]);
+    std::fs::write(world.join("world.json"), all.to_string()).unwrap();
+    assert_eq!(desk.core.containers(&desk.project).await.unwrap().all.len(), 1);
+    assert!(desk.core.turn_containers(&desk.project, &["c".into()], Turn::Stop).await.is_err());
     std::fs::write(world.join("off"), "").unwrap();
     assert_eq!(desk.core.containers(&desk.project).await.unwrap().docker, Docker::Off);
 }

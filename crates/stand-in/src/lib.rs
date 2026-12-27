@@ -31,7 +31,7 @@ pub fn install() -> &'static PathBuf {
         sweep(&std::env::temp_dir());
         let dir = std::env::temp_dir().join(format!("{FOLDER}{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let played = ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh", "docker"]
+        let played = ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh", "docker", "npm"]
             .map(|name| (name, "stand-in"));
         let real = ["gorynych-draw", "gorynych-lay"].map(|name| (name, name));
         for (name, from) in played.into_iter().chain(real) {

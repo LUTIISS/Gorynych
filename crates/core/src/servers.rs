@@ -7,6 +7,7 @@
 //! `left.rs`.
 
 use std::collections::{HashMap, HashSet};
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -19,11 +20,13 @@ use sha2::{Digest as _, Sha256};
 
 use crate::core::Core;
 use crate::health::family;
-use crate::left::{HERE, all_ports, end_all, families, is_an_agent, is_shared, places_of, spoken};
+use crate::left::{HERE, all_ports, end_all, families, is_an_agent, is_open, is_shared, places_of, spoken};
 use crate::processes::{self, MARK, Process};
+use crate::program::{self, LastWords};
 use crate::provider::Provider;
 use crate::store::Writing;
-use crate::{keys, program, word};
+use crate::tools::seen;
+use crate::{keys, word};
 
 /// Everything about one project.
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
@@ -110,7 +113,7 @@ struct Kept {
 /// Under names that begin like this the store has them, and then come the project and a sum of the command. A copy of the chats does not take
 /// them along.
 const KEPT: &str = "server/";
-/// More of them nobody finds again. Those that the person has started stay longer than the others.
+/// More that rest nobody finds again. Those that the person has started stay longer than the others.
 const MOST: usize = 12;
 /// It is written down only so often that it is still there.
 const SEEN_LATELY: Duration = Duration::from_secs(60 * 60);
@@ -217,16 +220,147 @@ fn typed(words: &[String]) -> String {
             format!("'{}'", word.replace('\'', r"'\''"))
         }
     };
-    words.iter().map(quoted).collect::<Vec<_>>().join(" ")
+    seen(&words.iter().map(quoted).collect::<Vec<_>>().join(" "))
 }
 
-fn sum_of(words: &[String], folder: &Path) -> String {
-    let mut sum = Sha256::new();
-    for part in words.iter().map(String::as_bytes).chain([folder.as_os_str().as_encoded_bytes()]) {
-        sum.update(part);
-        sum.update([0]);
+/// What of the words of a program may be shown. A key and a password are nobody's business there, and whoever has one among its words is not
+/// remembered at all.
+fn without_keys(words: &[String]) -> Vec<String> {
+    const COVERED: &str = "...";
+    /// The last part of a name says what it is: `--db-password`, but not `--max-tokens` and `--keyboard`.
+    const CALLED: [&str; 7] = ["password", "passwd", "pass", "secret", "token", "key", "apikey"];
+    let is_called_so = |name: &str| {
+        let name = name.to_lowercase();
+        name.rsplit(['-', '_']).next().is_some_and(|last| CALLED.contains(&last))
+    };
+    // `--key ./server.key` names a file, and what is in it stays there.
+    let is_a_file = |value: &str| value.contains('/') || value.ends_with(".pem") || value.ends_with(".key");
+    // `postgres://shop:PASSWORD@localhost/shop`
+    let has_a_password = |value: &str| {
+        let host = value.split_once("://").and_then(|(_, rest)| rest.split('/').next());
+        host.and_then(|host| host.rsplit_once('@')).is_some_and(|(who, _)| who.contains(':'))
+    };
+    let mut is_awaited = false;
+    let cover = |word: &String| {
+        let was_awaited = std::mem::replace(&mut is_awaited, false) && !word.starts_with('-') && !is_a_file(word);
+        let (name, value) = word.split_once('=').unwrap_or(("", word));
+        is_awaited = name.is_empty() && word.starts_with('-') && is_called_so(word);
+        if was_awaited {
+            COVERED.to_owned()
+        } else if has_a_password(value) || keys::has_a_key(value) || is_called_so(name) && !is_a_file(value) {
+            if name.is_empty() { COVERED.to_owned() } else { format!("{name}={COVERED}") }
+        } else {
+            word.clone()
+        }
+    };
+    words.iter().map(cover).collect()
+}
+
+/// Every process of a family that is told something by whoever has started it, the nearest to the first one before the others.
+fn told<'a>(one: &'a Found) -> impl Iterator<Item = HashMap<String, String>> + 'a {
+    let mut row = vec![one.first.pid];
+    let rows = std::iter::from_fn(move || {
+        let next: Vec<i32> = one.all.iter().filter(|kid| row.contains(&kid.parent)).map(|kid| kid.pid).collect();
+        row = next.into_iter().filter(|pid| *pid != one.first.pid).collect();
+        (!row.is_empty()).then(|| row.clone())
+    });
+    // Two that call each other the parent are no reason to look for ever.
+    rows.take(one.all.len()).flatten().filter_map(|pid| Some(processes::beginning_of(pid)?.2.into_iter().collect()))
+}
+
+/// npm writes a title over its words, `npm run dev`, also when it was called as `npx`. The title has all of them but those that begin with a dash
+/// and are for npm itself. Which npm it was, and for which package, it tells whatever it starts. A shell of macOS shows none of that, and what
+/// that shell has started does. As npm 11.19 does it, 27.12.2026.
+fn of_npm(title: &str, folder: &Path, told: &HashMap<String, String>) -> Option<(PathBuf, Vec<String>, PathBuf)> {
+    let mut words: Vec<String> = title.split(' ').filter(|word| !word.is_empty()).map(str::to_owned).collect();
+    // It covers what it takes for a key.
+    if words.first().is_none_or(|word| word != "npm") || words.len() < 2 || title.contains("***") {
+        return None;
     }
-    sum.finalize().iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    let npm = PathBuf::from(told.get("npm_execpath")?);
+    // Whatever begins with a dash there has stood behind two of them, and without those npm would keep it for itself.
+    if let Some(at) = words.iter().position(|word| word.starts_with('-')) {
+        words.insert(at, "--".into());
+    }
+    // `npm run dev -w web` and `npm --prefix web run dev` are the same as `npm run dev` in that folder.
+    let package = Path::new(told.get("npm_package_json")?).parent()?;
+    let folder = if folder.starts_with(package) { folder } else { package };
+    let program = match program::find("npm").filter(|found| is_same_file(found, &npm)) {
+        Some(found) => found,
+        None => {
+            words.splice(..1, ["node".to_owned(), npm.to_str()?.to_owned()]);
+            PathBuf::from(told.get("npm_node_execpath")?)
+        }
+    };
+    Some((program, words, folder.to_owned()))
+}
+
+/// Each by its `sum`.
+type Known = Vec<(String, Kept)>;
+
+impl Kept {
+    /// Of everything that decides what will run. A yes is for all of it: another program can call itself by the same words.
+    fn sum(&self) -> String {
+        let all = serde_json::to_vec(&(&self.program, &self.words, &self.folder, &self.around)).unwrap_or_default();
+        Sha256::digest(all).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    /// As one would type it to get exactly this: with what stands around it, and with the way to the program where its first word is only a name.
+    fn whole(&self) -> String {
+        let is_that = |word: &str| program::find(word).is_some_and(|found| is_same_file(&found, &self.program));
+        let first = self.words.first().filter(|word| is_that(word) || is_same_file(Path::new(word), &self.program));
+        let first = first.cloned().unwrap_or_else(|| self.program.display().to_string());
+        let around = self.around.iter().map(|(name, value)| format!("{name}={value}"));
+        typed(&around.chain([first]).chain(self.words.iter().skip(1).cloned()).collect::<Vec<_>>())
+    }
+
+    /// How one that runs was started. Nothing when nobody can say that any more, and nothing with a key among its words.
+    fn of(project: &str, one: &Found) -> Option<Self> {
+        if one.ports.is_empty() {
+            return None;
+        }
+        let (mut program, mut words, around) = processes::beginning_of(one.first.pid)?;
+        let mut folder = one.folder.clone();
+        // Several programs write a title over their words, and then only the first is left of them.
+        if words.len() > 1 && words[1..].iter().all(String::is_empty) {
+            (program, words, folder) = told(one).find_map(|told| of_npm(&words[0], &folder, &told))?;
+        }
+        if words.is_empty() || without_keys(&words) != words {
+            return None;
+        }
+        let around = around.into_iter().filter(|(name, value)| AROUND.contains(&name.as_str()) && !value.is_empty());
+        Some(Self {
+            program,
+            words,
+            folder,
+            around: around.collect(),
+            member: one.member.filter(|member| *member != of_a_person(project)).map(str::to_owned),
+            at: jiff::Timestamp::now().to_string(),
+            is_known: false,
+        })
+    }
+
+    fn was_seen_lately(&self) -> bool {
+        let seen = self.at.parse::<jiff::Timestamp>().unwrap_or_default();
+        jiff::Timestamp::now().duration_since(seen).unsigned_abs() < SEEN_LATELY
+    }
+}
+
+/// Takes out those that are too many, and says which. Whatever runs does not count.
+fn forget_the_oldest(known: &mut Known, runs: &HashSet<String>) -> Vec<String> {
+    let mut rest: Vec<(bool, String, String)> = known
+        .iter()
+        .filter(|(sum, _)| !runs.contains(sum))
+        .map(|(sum, kept)| (kept.is_known, kept.at.clone(), sum.clone()))
+        .collect();
+    rest.sort_by(|one, other| other.cmp(one));
+    let gone: Vec<String> = rest.into_iter().skip(MOST).map(|(_, _, sum)| sum).collect();
+    known.retain(|(sum, _)| !gone.contains(sum));
+    gone
+}
+
+fn is_same_file(one: &Path, other: &Path) -> bool {
+    one.is_absolute() && one.canonicalize().is_ok_and(|one| other.canonicalize().is_ok_and(|other| one == other))
 }
 
 /// A server of Python remembers its folder by its own name, and a temporary one is gone tomorrow.
@@ -234,6 +368,26 @@ fn can_begin_again(kept: &Kept) -> bool {
     let is_there = |word: &&String| word.starts_with('/') && word.contains('.');
     let script = kept.words.get(1).filter(is_there);
     kept.folder.is_dir() && kept.program.is_file() && script.is_none_or(|script| Path::new(script).exists())
+}
+
+fn tail(path: &Path, most: usize) -> std::io::Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    let from = file.metadata()?.len().saturating_sub(most as u64);
+    file.seek(SeekFrom::Start(from))?;
+    let mut end = Vec::new();
+    file.take(most as u64).read_to_end(&mut end)?;
+    Ok(end)
+}
+
+/// Of what is too long only the end stays. Whoever writes there does so at the end of the file, wherever that is by then.
+fn shorten(log: &Path) -> std::io::Result<()> {
+    if std::fs::metadata(log)?.len() > LONGEST_LOG {
+        let end = tail(log, SHOWN_OF_IT)?;
+        let mut file = std::fs::OpenOptions::new().append(true).open(log)?;
+        file.set_len(0)?;
+        file.write_all(&end)?;
+    }
+    Ok(())
 }
 
 /// The end of what somebody has said, as it is shown.
@@ -260,6 +414,13 @@ fn plain(said: &str) -> String {
     plain
 }
 
+/// One that somebody still writes into stays: without its name it would grow where nobody finds it.
+fn drop_log(log: &Path) {
+    if log.exists() && !is_open(log) {
+        let _ = std::fs::remove_file(log);
+    }
+}
+
 impl Core {
     fn servers_folder(&self) -> PathBuf {
         self.data().join("servers")
@@ -269,7 +430,7 @@ impl Core {
         self.servers_folder().join(format!("{sum}.log"))
     }
 
-    fn kept_servers(&self, project: &str) -> Result<Vec<(String, Kept)>> {
+    fn kept_servers(&self, project: &str) -> Result<Known> {
         let beginning = format!("{KEPT}{project}/");
         let all = self.lock().store.owns(&beginning)?;
         let read = |(name, kept): (String, Vec<u8>)| {
@@ -335,47 +496,43 @@ impl Core {
         Ok(found)
     }
 
-    /// What it needs to begin once more is known only as long as it runs.
-    fn remember_server(&self, project: &str, one: &Found, known: &mut Vec<(String, Kept)>) -> Option<String> {
-        let words = &one.first.words;
-        if one.ports.is_empty() || words.is_empty() || keys::has_a_key(&words.join(" ")) {
-            return None;
+    /// What each needs to begin once more is known only as long as it runs. Gives all that are known, and the name of each of these.
+    fn remember_servers(&self, project: &str, found: &[&Found]) -> Result<(Known, Vec<Option<String>>)> {
+        let mut known = self.kept_servers(project)?;
+        let mut news = Vec::new();
+        let mut sums = Vec::new();
+        for one in found {
+            let Some(mut now) = Kept::of(project, one) else {
+                sums.push(None);
+                continue;
+            };
+            let sum = now.sum();
+            let before = known.iter().position(|(name, _)| *name == sum);
+            if !before.is_some_and(|at| known[at].1.was_seen_lately()) {
+                if let Some((_, before)) = before.map(|at| known.swap_remove(at)) {
+                    (now.member, now.is_known) = (now.member.or(before.member), before.is_known);
+                }
+                known.push((sum.clone(), now));
+                news.push(sum.clone());
+            }
+            sums.push(Some(sum));
         }
-        let sum = sum_of(words, &one.folder);
-        let before = known.iter().find(|(name, _)| *name == sum).map(|(_, kept)| kept.clone());
-        let is_fresh = before.as_ref().is_some_and(|kept| {
-            let seen = kept.at.parse::<jiff::Timestamp>().unwrap_or_default();
-            jiff::Timestamp::now().duration_since(seen).unsigned_abs() < SEEN_LATELY
-        });
-        if is_fresh {
-            return Some(sum);
-        }
-        let (program, around) = processes::beginning_of(one.first.pid)?;
-        let around = around.into_iter().filter(|(name, value)| AROUND.contains(&name.as_str()) && !value.is_empty());
-        let member = one.member.filter(|member| *member != of_a_person(project)).map(str::to_owned);
-        let kept = Kept {
-            program,
-            words: words.clone(),
-            folder: one.folder.clone(),
-            around: around.collect(),
-            member: member.or(before.as_ref().and_then(|kept| kept.member.clone())),
-            at: jiff::Timestamp::now().to_string(),
-            is_known: before.is_some_and(|kept| kept.is_known),
-        };
-        self.keep_server(project, &sum, kept, known).ok()?;
-        Some(sum)
+        self.keep_servers(project, &mut known, &news, &sums.iter().flatten().cloned().collect())?;
+        Ok((known, sums))
     }
 
-    fn keep_server(&self, project: &str, sum: &str, kept: Kept, known: &mut Vec<(String, Kept)>) -> Result<()> {
-        known.retain(|(name, _)| name != sum);
-        known.push((sum.to_owned(), kept.clone()));
-        known.sort_by(|(_, one), (_, other)| (other.is_known, &other.at).cmp(&(one.is_known, &one.at)));
-        let gone: Vec<String> = known.split_off(known.len().min(MOST)).into_iter().map(|(name, _)| name).collect();
+    fn keep_servers(&self, project: &str, known: &mut Known, news: &[String], runs: &HashSet<String>) -> Result<()> {
+        let gone = forget_the_oldest(known, runs);
+        if news.is_empty() && gone.is_empty() {
+            return Ok(());
+        }
         self.lock().store.write(|to| {
-            to.keep_own(&format!("{KEPT}{project}/{sum}"), &serde_json::to_vec(&kept)?)?;
-            gone.iter().try_for_each(|name| to.forget_own(&format!("{KEPT}{project}/{name}")))
+            for (sum, kept) in known.iter().filter(|(sum, _)| news.contains(sum)) {
+                to.keep_own(&format!("{KEPT}{project}/{sum}"), &serde_json::to_vec(kept)?)?;
+            }
+            gone.iter().try_for_each(|sum| to.forget_own(&format!("{KEPT}{project}/{sum}")))
         })?;
-        gone.iter().for_each(|name| drop(std::fs::remove_file(self.log_of(name))));
+        gone.iter().for_each(|sum| drop_log(&self.log_of(sum)));
         Ok(())
     }
 
@@ -384,29 +541,32 @@ impl Core {
         let folders = self.folders_of_project(project)?;
         let everybody = processes::all();
         let found = self.find_servers(project, &everybody, &folders)?;
-        let mut known = self.kept_servers(project)?;
+        let all: Vec<&Found> = found.iter().map(|(one, _)| one).collect();
+        // On a full disk nothing can be written down, and what runs is told all the same.
+        let (known, sums) = self
+            .remember_servers(project, &all)
+            .or_else(|_| anyhow::Ok((self.kept_servers(project)?, vec![None; all.len()])))?;
         let now = Instant::now();
         let mut looked = self.servers_looked.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let looked = looked.entry(project.to_owned()).or_default();
         let mut servers = Servers::default();
-        for (one, chat_id) in &found {
-            let kept = self.remember_server(project, one, &mut known);
+        for ((one, chat_id), sum) in found.iter().zip(sums) {
             let since = jiff::Timestamp::from_microsecond(one.first.born).unwrap_or_default().to_string();
+            let kept = sum.as_ref().and_then(|sum| known.iter().find(|(name, _)| name == sum)).map(|(_, kept)| kept);
+            let shown = kept.map_or_else(|| without_keys(&one.first.words), |kept| kept.words.clone());
             servers.runs.push(Server {
                 id: format!("{}-{}", one.first.pid, one.first.born),
-                name: spoken(&one.first.words),
-                command: typed(&one.first.words),
-                folder: one.folder.display().to_string(),
+                name: seen(&spoken(&shown)),
+                command: kept.map_or_else(|| typed(&shown), Kept::whole),
+                folder: kept.map_or(&one.folder, |kept| &kept.folder).display().to_string(),
                 ports: one.ports.clone(),
                 since,
                 memory: one.all.iter().map(|one| processes::memory(one.pid)).sum(),
                 processor: looked.share(&one.all, now),
                 chat_id: chat_id.clone(),
-                is_known: kept
-                    .as_ref()
-                    .is_some_and(|sum| known.iter().any(|(name, kept)| name == sum && kept.is_known)),
-                has_log: kept.as_ref().is_some_and(|sum| self.tidy_log(sum)),
-                kept,
+                is_known: kept.is_some_and(|kept| kept.is_known),
+                has_log: sum.as_ref().is_some_and(|sum| self.log_of(sum).exists()),
+                kept: sum,
             });
         }
         let at_work: HashSet<i32> = found.iter().flat_map(|(one, _)| one.all.iter().map(|one| one.pid)).collect();
@@ -423,13 +583,13 @@ impl Core {
         for (sum, kept) in known.iter().filter(|(sum, kept)| !runs.contains(sum) && can_begin_again(kept)) {
             servers.rests.push(Resting {
                 kept: sum.clone(),
-                name: spoken(&kept.words),
-                command: typed(&kept.words),
+                name: seen(&spoken(&kept.words)),
+                command: kept.whole(),
                 folder: kept.folder.display().to_string(),
                 chat_id: kept.member.as_deref().map(|member| self.chat_in(project, member)).transpose()?.flatten(),
                 at: kept.at.clone(),
                 is_known: kept.is_known,
-                has_log: self.tidy_log(sum),
+                has_log: self.log_of(sum).exists(),
             });
         }
         servers.rests.sort_by(|one, other| other.at.cmp(&one.at));
@@ -451,9 +611,12 @@ impl Core {
         if !places.is_empty() {
             return Ok(places);
         }
-        let containers = self.containers(project).await?;
+        let asked = self.ask_docker(project).await?;
+        if asked.is_silent {
+            bail!(Silent);
+        }
         ensure!(
-            containers.all.iter().any(|one| one.runs && one.ports.contains(&port)),
+            asked.found.all.iter().any(|one| one.runs && one.ports.contains(&port)),
             word!(
                 "На этом порту у проекта сейчас ничего не работает",
                 "Nothing of this project is running at this port right now"
@@ -468,22 +631,30 @@ impl Core {
         Ok(inner.store.chat(&chat)?.filter(|chat| chat.project == project).map(|_| chat))
     }
 
-    /// Whether there is one. A server may talk for days, so what is too long begins anew: it always writes at the end of the file.
-    fn tidy_log(&self, sum: &str) -> bool {
-        let path = self.log_of(sum);
-        let Ok(about) = std::fs::metadata(&path) else { return false };
-        if about.len() > LONGEST_LOG
-            && let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path)
-        {
-            let _ = file.set_len(0);
+    /// By the clock, whether anybody looks or not: a server may talk for days.
+    pub(crate) fn shorten_logs(&self) {
+        for log in std::fs::read_dir(self.servers_folder()).into_iter().flatten().flatten() {
+            let _ = shorten(&log.path());
         }
-        true
+    }
+
+    /// Those of servers that nobody knows any more, and with them those of projects that were removed.
+    pub(crate) fn forget_logs(&self) -> Result<()> {
+        let known = self.lock().store.owns(KEPT)?;
+        let is_known = |log: &Path| {
+            let sum = log.file_stem().unwrap_or_default().to_string_lossy();
+            known.iter().any(|(name, _)| name.rsplit('/').next() == Some(&*sum))
+        };
+        let logs = std::fs::read_dir(self.servers_folder()).into_iter().flatten().flatten().map(|log| log.path());
+        logs.filter(|log| !is_known(log)).for_each(|log| drop_log(&log));
+        Ok(())
     }
 
     /// The end of what a server has said since it was started from here.
     pub fn server_log(&self, project: &str, sum: &str) -> Result<String> {
         ensure!(self.kept_servers(project)?.iter().any(|(name, _)| name == sum), gone());
-        Ok(end_of(&std::fs::read(self.log_of(sum)).unwrap_or_default()))
+        // One letter more than is shown says that something stands before it.
+        Ok(end_of(&tail(&self.log_of(sum), SHOWN_OF_IT + 1).unwrap_or_default()))
     }
 
     /// Ends one with everything it has started. The person has asked for it.
@@ -493,8 +664,8 @@ impl Core {
         let found = self.find_servers(project, &everybody, &folders)?;
         let one = found.iter().find(|(one, _)| format!("{}-{}", one.first.pid, one.first.born) == id);
         let (one, _) = one.context(word!("Эта программа уже закончилась", "This program has ended already"))?;
-        let mut known = self.kept_servers(project)?;
-        self.remember_server(project, one, &mut known);
+        // All that run, so that none of them is taken for one that rests.
+        let _ = self.remember_servers(project, &found.iter().map(|(one, _)| one).collect::<Vec<_>>());
         end_all(&one.all);
         self.look_for_left();
         Ok(())
@@ -502,6 +673,8 @@ impl Core {
 
     /// Starts one that has run here before. `agreed`: the person has seen the whole command and has said yes to it.
     pub async fn start_server(self: &Arc<Self>, project: &str, sum: &str, agreed: bool) -> Result<()> {
+        // Two presses, from the phone and from the Mac, are one server.
+        let _alone = self.starts_a_server.lock().await;
         let mut known = self.kept_servers(project)?;
         let (_, kept) = known.iter().find(|(name, _)| name == sum).cloned().with_context(gone)?;
         if !kept.is_known && !agreed {
@@ -512,14 +685,15 @@ impl Core {
             word!("Папки или программы уже нет на месте", "The folder or the program is not there any more")
         );
         let core = self.clone();
-        let (own, words, folder) = (project.to_owned(), kept.words.clone(), kept.folder.clone());
-        let is_there = tokio::task::spawn_blocking(move || -> Result<bool> {
+        let own = project.to_owned();
+        let runs = tokio::task::spawn_blocking(move || -> Result<HashSet<String>> {
             let folders = core.folders_of_project(&own)?;
             let everybody = processes::all();
             let found = core.find_servers(&own, &everybody, &folders)?;
-            Ok(found.iter().any(|(one, _)| one.first.words == words && one.folder == folder))
+            Ok(found.iter().filter_map(|(one, _)| Some(Kept::of(&own, one)?.sum())).collect())
         });
-        ensure!(!is_there.await??, word!("Он уже работает", "It is running already"));
+        let mut runs = runs.await??;
+        ensure!(!runs.contains(sum), word!("Он уже работает", "It is running already"));
 
         std::fs::create_dir_all(self.servers_folder())?;
         let path = self.log_of(sum);
@@ -537,12 +711,14 @@ impl Core {
             let last: Vec<&str> = said.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
             let last = last[last.len().saturating_sub(3)..].join("\n");
             let why = if last.is_empty() { end.map(|end| end.to_string()).unwrap_or_default() } else { last };
-            bail!(crate::say!("Сразу закончился: {why}", "It ended at once: {why}"));
+            bail!(LastWords(crate::say!("Сразу закончился: {why}", "It ended at once: {why}")));
         }
         // Somebody has to wait for its end, or a dead one stays in the list of macOS. It goes on without this app.
         tokio::spawn(async move { child.wait().await });
-        let kept = Kept { is_known: true, at: jiff::Timestamp::now().to_string(), ..kept };
-        self.keep_server(project, sum, kept, &mut known)?;
+        known.retain(|(name, _)| name != sum);
+        known.push((sum.to_owned(), Kept { is_known: true, at: jiff::Timestamp::now().to_string(), ..kept }));
+        runs.insert(sum.to_owned());
+        self.keep_servers(project, &mut known, &[sum.to_owned()], &runs)?;
         self.may_have_left();
         Ok(())
     }
@@ -565,6 +741,12 @@ impl Core {
                 one.is_known || agreed,
                 word!("Сначала посмотри, что запустится", "Look first at what will be started")
             );
+            // Asked before it is ended, or it would be gone for good.
+            let known = core.kept_servers(&own)?;
+            ensure!(
+                known.iter().any(|(name, kept)| *name == sum && can_begin_again(kept)),
+                word!("Папки или программы уже нет на месте", "The folder or the program is not there any more")
+            );
             core.end_server(&own, &wanted)?;
             Ok(sum)
         });
@@ -575,12 +757,24 @@ impl Core {
     pub fn forget_server(&self, project: &str, sum: &str) -> Result<()> {
         ensure!(self.kept_servers(project)?.iter().any(|(name, _)| name == sum), gone());
         self.lock().store.write(|to| to.forget_own(&format!("{KEPT}{project}/{sum}")))?;
-        let _ = std::fs::remove_file(self.log_of(sum));
+        drop_log(&self.log_of(sum));
         Ok(())
     }
 }
 
-/// The project is removed. The files with what they have said go at the next start (`tidy_files`).
+/// Docker runs and has not answered, so nobody can say what stands at a port.
+#[derive(Debug)]
+pub struct Silent;
+
+impl std::fmt::Display for Silent {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(word!("Docker сейчас не отвечает", "Docker does not answer right now"))
+    }
+}
+
+impl std::error::Error for Silent {}
+
+/// The project is removed. The files with what they have said go at the next start, or some hours later (`forget_logs`).
 pub(crate) fn forget_servers(to: &Writing, project: &str) -> Result<()> {
     for (name, _) in to.owns(&format!("{KEPT}{project}/"))? {
         to.forget_own(&name)?;
@@ -617,6 +811,90 @@ mod tests {
         let words = |all: &[&str]| all.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>();
         assert_eq!(typed(&words(&["npm", "run", "dev", "--", "--port=5173"])), "npm run dev -- --port=5173");
         assert_eq!(typed(&words(&["node", "мой сервер.js", "", "it's"])), r"node 'мой сервер.js' '' 'it'\''s'");
+    }
+
+    fn all(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_letter_that_nobody_sees_is_written_out() {
+        assert_eq!(typed(&all(&["node", "\u{202e}sj.exe"])), r"node '\u{202e}sj.exe'");
+    }
+
+    #[test]
+    fn a_key_is_covered_and_what_only_sounds_like_one_is_not() {
+        let covered = |words: &[&str]| without_keys(&all(words)).join(" ");
+        let key = format!("sk-ant-{}", "a1B2c3D4e5F6g7H8i9J0");
+        assert_eq!(covered(&["shop", &key, &format!("--x={key}")]), "shop ... --x=...");
+        assert_eq!(covered(&["shop", "--password", "x", "--db", "redis://:x@host/1"]), "shop --password ... --db ...");
+        let harmless = [
+            "shop",
+            "--max-tokens=5",
+            "--key",
+            "./server.key",
+            "--key=cert.pem",
+            "--token",
+            "--open",
+            "postgres://shop@db/x",
+        ];
+        assert_eq!(covered(&harmless), harmless.join(" "));
+    }
+
+    #[test]
+    fn npm_is_started_in_the_folder_of_its_package_and_with_what_was_not_for_itself() {
+        let told = |package: &str| {
+            let told =
+                [("npm_execpath", "/n/npm-cli.js"), ("npm_node_execpath", "/n/node"), ("npm_package_json", package)];
+            told.map(|(name, value)| (name.to_owned(), value.to_owned())).into()
+        };
+        let of = |title: &str, package: &str| {
+            let (program, words, folder) = of_npm(title, Path::new("/shop/src"), &told(package))?;
+            Some(format!("{} {} in {}", program.display(), words[1..].join(" "), folder.display()))
+        };
+        // It looks for its package upwards by itself. `-w web` stands in no title.
+        let here = |words: &str, folder: &str| Some(format!("/n/node /n/npm-cli.js {words} in {folder}"));
+        assert_eq!(of("npm run dev", "/shop/package.json"), here("run dev", "/shop/src"));
+        assert_eq!(of("npm run dev", "/shop/web/package.json"), here("run dev", "/shop/web"));
+        assert_eq!(of("npm exec vite --port 1", "/shop/package.json"), here("exec vite -- --port 1", "/shop/src"));
+        for title in ["puma 6.4.2 (tcp://localhost:3000) [shop]", "npm", "npm run dev ***"] {
+            assert_eq!(of(title, "/shop/package.json"), None, "{title}");
+        }
+        assert!(of_npm("npm run dev", Path::new("/shop"), &HashMap::new()).is_none());
+    }
+
+    #[test]
+    fn whatever_runs_is_remembered_and_only_the_oldest_of_the_others_go() {
+        let kept = |number: usize, is_known| Kept {
+            program: "/shop".into(),
+            words: all(&["shop"]),
+            folder: "/".into(),
+            around: Vec::new(),
+            member: None,
+            at: format!("2026-12-27T10:00:{number:02}Z"),
+            is_known,
+        };
+        let runs: HashSet<String> = (0..15).map(|number| format!("runs{number}")).collect();
+        let mut known: Vec<_> = runs.iter().map(|sum| (sum.clone(), kept(0, false))).collect();
+        known.extend((0..MOST + 3).map(|number| (format!("rests{number}"), kept(number, number == 0))));
+        let mut gone = forget_the_oldest(&mut known, &runs);
+        gone.sort();
+        assert_eq!(gone, ["rests1", "rests2", "rests3"], "the person has started the very first one from here");
+        assert_eq!(known.len(), 15 + MOST);
+        assert!(forget_the_oldest(&mut known, &runs).is_empty(), "and nothing goes at the next look");
+    }
+
+    #[test]
+    fn of_a_long_log_the_last_words_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("a.log");
+        std::fs::write(&log, "talk\n".repeat(LONGEST_LOG as usize / 5 + 1) + "the database is gone\n").unwrap();
+        shorten(&log).unwrap();
+        let left = std::fs::read(&log).unwrap();
+        assert!(left.len() <= SHOWN_OF_IT && end_of(&left).ends_with("talk\nthe database is gone\n"));
+        shorten(&log).unwrap();
+        assert_eq!(std::fs::read(&log).unwrap(), left, "what is short stays as it is");
+        assert_eq!(tail(&log, 6).unwrap(), b" gone\n");
     }
 
     #[test]

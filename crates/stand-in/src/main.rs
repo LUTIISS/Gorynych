@@ -74,13 +74,17 @@ fn main() {
         let starts = std::fs::OpenOptions::new().append(true).open(home("CODEX_HOME").join("starts"));
         writeln!(starts.unwrap(), "x").unwrap();
     }
+    // Under any name, and whatever stands behind it.
+    if words.first() == Some(&"serves") {
+        return serve_for_ever();
+    }
     match name.as_str() {
+        "npm" => npm(&words),
         "claude" => match words[..] {
             ["--help"] => println!("  --prompt-suggestions [value]  Turn on prompt suggestions."),
             ["auth", "logout"] => sign_out(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "status", ..] => claude_status(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "login"] => sign_in(&home("CLAUDE_CONFIG_DIR"), "https://claude.example/oauth/authorize?x=1"),
-            ["serves"] => serve_for_ever(),
             _ => talk(&mut Claude::start(home("CLAUDE_CONFIG_DIR"), &words)),
         },
         "codex" if words == ["logout"] => sign_out(&home("CODEX_HOME")),
@@ -941,9 +945,10 @@ fn long_command() -> std::process::Child {
     command
 }
 
-/// Its port is written into the file `port`.
+/// Its port is written into the file `port`. With a file `for-everybody` in its folder it does not listen to this Mac alone.
 fn serve_for_ever() {
-    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = if Path::new("for-everybody").exists() { "[::]:0" } else { "127.0.0.1:0" };
+    let door = std::net::TcpListener::bind(at).unwrap();
     // As servers say it: in colours, and with the port that they were given.
     let port = door.local_addr().unwrap().port();
     println!("\u{1b}[32mready\u{1b}[0m at {port}, wanted {}", std::env::var("PORT").unwrap_or_default());
@@ -953,6 +958,28 @@ fn serve_for_ever() {
         std::process::exit(1);
     }
     gorynych_stand_in::site::serve(door);
+}
+
+/// `npm run dev`, as npm 11.19 is seen by macOS (27.12.2026): it writes a title over its words, which leaves empty ones behind it, and starts the
+/// script in a shell, with the way to itself and to the package around it. The script is a server.
+fn npm(words: &[&str]) {
+    use std::os::unix::process::CommandExt as _;
+    let me = std::env::current_exe().unwrap();
+    if words.iter().any(|word| !word.is_empty()) {
+        let title: Vec<&str> =
+            std::iter::once("npm").chain(words.iter().copied().filter(|word| *word != "--")).collect();
+        let again = std::process::Command::new(me)
+            .arg0(title.join(" "))
+            .args(words.iter().map(|_| ""))
+            .env("STAND_IN_AS", "npm")
+            .exec();
+        panic!("{again}");
+    }
+    let package = std::env::current_dir().unwrap().join("package.json");
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell.args(["-c", "\"$0\" serves; true"]).arg(&me).env_remove("STAND_IN_AS").env("npm_execpath", &me);
+    // Whoever runs the program that it is told, as node does it with a script.
+    let _ = shell.env("npm_node_execpath", "/usr/bin/env").env("npm_package_json", package).status();
 }
 
 // Claude Code: `claude -p` with JSON lines both ways.

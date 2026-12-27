@@ -114,6 +114,8 @@ impl Core {
                     core.give_a_sign();
                 }
                 core.look_for_left_if_need_be().await;
+                let tidies = core.clone();
+                let _ = tokio::task::spawn_blocking(move || tidies.shorten_logs()).await;
                 drop(core);
                 tokio::time::sleep(LOOK_EVERY).await;
             }
