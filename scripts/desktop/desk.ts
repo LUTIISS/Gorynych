@@ -38,7 +38,7 @@ export interface Rect {
 }
 export type Seen = Partial<Rect> & { none?: boolean; lines?: string[]; windows?: (Rect & { of: string; layer: number; name: string })[] } & Record<string, unknown>;
 
-const hand: ChildProcess = spawn(HAND, [], { stdio: ["pipe", "pipe", "inherit"] });
+export const hand: ChildProcess = spawn(HAND, [], { stdio: ["pipe", "pipe", "inherit"] });
 const waiting: ((seen: Seen) => void)[] = [];
 createInterface({ input: hand.stdout! }).on("line", (line) => waiting.shift()?.(JSON.parse(line)));
 /** One order after another, each when the one before is done. */

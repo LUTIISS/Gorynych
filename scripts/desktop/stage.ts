@@ -7,7 +7,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { ask, connect, him, his, middle, NECK, order, out, picture, type Rect, say, seconds, wait, within } from "./desk.ts";
+import { ask, connect, hand, him, his, middle, NECK, order, out, picture, type Rect, say, seconds, wait, within } from "./desk.ts";
 
 const { SHOP, CAMERA, DISPLAY_PID } = process.env as Record<"SHOP" | "CAMERA" | "DISPLAY_PID", string>;
 const isRu = process.env.FILM_LANGUAGE === "ru";
