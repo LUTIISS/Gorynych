@@ -220,7 +220,8 @@ fn lock_in_time() -> Option<MutexGuard<'static, Option<Log>>> {
 }
 
 fn write_down(place: &str, what: &str, trace: &str, mistake: bool) {
-    trail::step(place, &format!("{}: {what}", if mistake { "MISTAKE" } else { "event" }));
+    // The words are here in the log, and it is read beside the steps.
+    trail::step(place, if mistake { "MISTAKE, in the log" } else { what });
     let Some(mut log) = lock_in_time() else { return };
     if let Some(log) = log.as_mut() {
         log.add(&now(), place, what, trace, mistake);

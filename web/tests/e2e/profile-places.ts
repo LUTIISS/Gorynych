@@ -28,7 +28,7 @@ export async function withProfile(page: Page, core: MockCore) {
   mirror.asks.push({ words: longWord(), provider: "antigravity", times: 5, of: 5 });
   mirror.skills.push({ name: longWord().toLowerCase(), times: 3 });
   await page.reload();
-  await expect(page.getByRole("region", { name: word("Профиль", "Profile"), exact: true }).locator("dl")).toBeVisible();
+  await expect(page.getByRole("region", { name: word("Профиль", "Profile"), exact: true }).locator("dl").first()).toBeVisible();
 }
 
 export const chooseFile = async (page: Page) => {

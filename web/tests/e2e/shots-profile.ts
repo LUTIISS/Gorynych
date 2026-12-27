@@ -17,7 +17,7 @@ const section = (page: Page) => page.getByRole("region", { name: word("Проф�
 
 /** What makes the app one's own, and how it moves to another Mac. For the camera. */
 export const profileScenes: Scene[] = [
-  { name: "profile", path: "/settings/profile", before: fill, act: (page) => expect(section(page).locator("dl")).toBeVisible() },
+  { name: "profile", path: "/settings/profile", before: fill, act: (page) => expect(section(page).locator("dl").first()).toBeVisible() },
   { name: "profile-new", path: "/settings/profile" },
   { name: "profile-save", path: "/settings/profile?open=profile-save", before: fill, act: (page) => expect(page.getByRole("dialog").getByRole("checkbox")).toHaveCount(11) },
   { name: "profile-choose", path: "/settings/profile?open=profile", before: fill },
