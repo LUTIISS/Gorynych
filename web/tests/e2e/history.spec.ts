@@ -5,6 +5,8 @@ import { expect, isWide, test } from "./setup.ts";
 
 const row = (page: Page, subject: string) => page.locator("main li").filter({ has: page.getByRole("button", { name: subject, exact: true }) });
 const commit = (page: Page, subject: string) => page.locator("main").getByRole("button", { name: subject, exact: true });
+/** On its first words: what stands in the middle of a row on a phone leads elsewhere. */
+const press = (page: Page, subject: string) => commit(page, subject).click({ position: { x: 16, y: 14 } });
 
 test("the history of a project shows its branches, its working copies and the chats that have made it", async ({ page, core }) => {
   fromAbove(core);
@@ -43,7 +45,7 @@ test("a press on a commit opens what it has changed, and the address keeps it", 
   fromAbove(core);
   await page.goto(`${core.url}/project/gorynych/history`);
   const title = commit(page, "Подложку держит сама вкладка");
-  await title.click();
+  await press(page, "Подложку держит сама вкладка");
   await expect(title).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(new RegExp(`at=${numberOf("carries")}`));
   const details = page.getByRole("region", { name: "Что изменилось", exact: true });
@@ -63,7 +65,7 @@ test("a press on a commit opens what it has changed, and the address keeps it", 
   await expect(page.getByRole("textbox").first()).toHaveValue(/Объясни простыми словами, что изменил коммит [0-9a-f]{7} «Подложку держит сама вкладка» и зачем\./);
 
   await page.goBack();
-  await title.click();
+  await press(page, "Подложку держит сама вкладка");
   await expect(details).toBeHidden();
   await expect(page).toHaveURL(/\/history$/);
 });
@@ -74,7 +76,7 @@ test("a commit that is only here does not lead to GitHub, and a picture has no l
   const details = page.getByRole("region", { name: "Что изменилось", exact: true });
   await expect(details.getByRole("listitem")).toHaveCount(2);
   await expect(details.getByRole("link", { name: "На GitHub" })).toBeHidden();
-  await commit(page, "Значок в строке меню показывает, кто работает").click();
+  await press(page, "Значок в строке меню показывает, кто работает");
   await details.getByRole("button", { name: /menu\.png/ }).click();
   await expect(details).toContainText("В этом файле нет строк, которые можно показать.");
 });

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Link } from "wouter";
 import type { Chat } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
@@ -9,6 +10,7 @@ import { useSlow } from "@/lib/use-slow";
 import { historyAddress } from "@/lib/windows";
 import { Coming } from "@/overview/at-hand";
 import { usePlace } from "@/overview/context";
+import { cover } from "@/overview/row";
 import { Part } from "@/project/part";
 import { text } from "@/text";
 import { type Row, widthOf } from "./graph";
@@ -98,6 +100,7 @@ interface NewStepProps {
 /** One line that leads to the same commit in the whole history. */
 function NewStep({ row, frame, own, now, signs, chat }: NewStepProps) {
   const { project } = usePlace();
+  const title = useId();
   const { step } = row;
   const isInWork = isLoose(step);
   const isMerge = !isInWork && step.parents.length > 1;
@@ -106,12 +109,10 @@ function NewStep({ row, frame, own, now, signs, chat }: NewStepProps) {
     // Its first line stands under the icons of the lists above it.
     <li style={{ minHeight: frame.height }} className="relative flex min-w-0 items-center gap-1 rounded-md ps-1.75 pe-2 text-small transition-colors duration-150 hover:bg-hover">
       <Lanes row={row} frame={frame} isLoose={isInWork} isMerge={isMerge} isHere={own !== undefined && signs.some(({ tree }) => tree?.path === own)} />
-      <Link
-        href={historyAddress(project.id, isInWork ? {} : { at: step.hash })}
-        className={cn("min-w-0 flex-1 truncate before:absolute before:inset-0 before:rounded-md", (isMerge || isInWork) && "text-muted-foreground")}
-      >
+      <Link href={historyAddress(project.id, isInWork ? {} : { at: step.hash })} aria-labelledby={title} className={cover} />
+      <span id={title} className={cn("min-w-0 flex-1 truncate", (isMerge || isInWork) && "text-muted-foreground")}>
         {isInWork ? text.history.loose(step.tree.changed) : step.subject}
-      </Link>
+      </span>
       <span className="flex min-w-0 shrink-0 items-center gap-1.5">
         <Signs signs={signs} own={own} color={colorOf(row.color)} most={1} isShort />
         {member ? <ProviderMark provider={member.provider} className="size-3.5" /> : null}

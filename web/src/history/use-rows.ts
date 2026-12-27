@@ -10,11 +10,12 @@ import { useHistory } from "./shelf";
 const NONE: never[] = [];
 
 /** The commits of a project as rows with everything that is said beside them. */
-export function useRows(everybody = false) {
+export function useRows({ everybody = false, asksForPulls = false } = {}) {
   const { project } = usePlace();
   const history = useHistory(project.id, everybody);
   const trees = useTrees(project.id).value ?? NONE;
-  const tasks = useTasks(project.id).value?.tasks;
+  // Where there is no room for them GitHub is not asked, and only what is known already is seen.
+  const tasks = useTasks(project.id, asksForPulls).value?.tasks;
   const chats = useData((data) => data.chats);
   const own = ownOf(trees, project);
   const { value } = history;

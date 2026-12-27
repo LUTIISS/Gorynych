@@ -18,6 +18,7 @@ test("the overview says at the first look what was done, how far the plan is, wh
     "Не забыть",
     "Задачи",
     "Рабочие копии",
+    "История",
     "Созвоны и заметки",
   ]);
   await expect(overview(page).getByText("12 мин назад")).toBeVisible();
@@ -393,7 +394,7 @@ test("blocks fold, change places and go away, and stay like that", async ({ page
   await menu.getByRole("checkbox", { name: "Рабочие копии" }).uncheck();
   await page.keyboard.press("Escape");
   const names = overview(page).getByRole("heading", { level: 3 });
-  const arranged = ["Что дальше", "За последнее время", /^План/, "Не забыть", "Задачи", "Созвоны и заметки"];
+  const arranged = ["Что дальше", "За последнее время", /^План/, "Не забыть", "Задачи", "История", "Созвоны и заметки"];
   await expect(names).toHaveText(arranged);
   await expect.poll(() => core.state.settings.overview).toMatchObject({ folded: ["plan"], hidden: ["trees"] });
 
@@ -402,7 +403,7 @@ test("blocks fold, change places and go away, and stay like that", async ({ page
   await expect(names).toHaveText(arranged);
   await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
   await menu.getByRole("button", { name: "Вернуть как было" }).click();
-  await expect(names).toHaveCount(7);
+  await expect(names).toHaveCount(8);
   await expect(names.first()).toHaveText("За последнее время");
 });
 

@@ -86,13 +86,11 @@ function PullLink({ pull }: { pull: NonNullable<Sign["pull"]> }): ReactNode {
       <a
         {...open(pull.url)}
         aria-label={text.history.pull(pull.number, pull.title)}
-        className={cn(
-          chip,
-          "relative shrink-0 tabular-nums hover:border-input hover:underline pointer-coarse:before:absolute pointer-coarse:before:-inset-3",
-          taskColors[stateOf(pull)] ?? "text-muted-foreground",
-        )}
+        className="group/pull relative flex shrink-0 items-center justify-center pointer-coarse:-my-3.25 pointer-coarse:h-control pointer-coarse:min-w-control"
       >
-        #{pull.number}
+        <span className={cn(chip, "tabular-nums group-hover/pull:border-input group-hover/pull:underline", taskColors[stateOf(pull)] ?? "text-muted-foreground")}>
+          #{pull.number}
+        </span>
       </a>
     </Tip>
   );

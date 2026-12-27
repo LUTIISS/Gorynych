@@ -106,7 +106,7 @@ interface GraphProps {
 }
 
 function Graph({ open, everybody, onOpen }: GraphProps) {
-  const { value, isLoading, older, isWhole, rows, signsOf, chatOf, own } = useRows(everybody);
+  const { value, isLoading, older, isWhole, rows, signsOf, chatOf, own } = useRows({ everybody, asksForPulls: true });
   const now = useNow();
   const height = useHeight();
   const most = useMedia(NARROW) ? FEW : MANY;

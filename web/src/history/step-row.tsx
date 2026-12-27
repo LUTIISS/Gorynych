@@ -8,6 +8,7 @@ import { working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { clock, isSameDay, shortAgo } from "@/lib/time";
 
+import { cover } from "@/overview/row";
 import { ChatChip } from "@/project/chat-chip";
 import { useChatsIn } from "@/project/tree-line";
 import { titleOf } from "@/state/chat-actions";
@@ -44,26 +45,28 @@ interface StepRowProps {
 /** One commit: what it is about, what leads to it, whose work it was and when it came. A press opens what it has changed. */
 export const StepRow = memo(function StepRow({ row, frame, signs, own, chat, day, now, isOpen, onToggle }: StepRowProps) {
   const { step } = row;
-  const body = useId();
+  const [title, body] = [useId(), useId()];
   const isMerge = step.parents.length > 1;
   return (
     <li data-step={step.hash} className="flex min-w-0 gap-1">
       <Lanes row={row} frame={frame} isMerge={isMerge} isHere={own !== undefined && signs.some(({ tree }) => tree?.path === own)} />
       <div className="min-w-0 flex-1">
         <div className={cn(words, isOpen && "bg-hover")}>
+          <button
+            type="button"
+            aria-labelledby={title}
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? body : undefined}
+            onClick={() => onToggle(step.hash)}
+            className={cover}
+          />
           <span className={first}>
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              aria-controls={isOpen ? body : undefined}
-              onClick={() => onToggle(step.hash)}
-              className={cn(
-                "min-w-0 text-start max-@2xl:line-clamp-2 max-@2xl:basis-full @2xl:truncate before:absolute before:inset-0 before:rounded-lg",
-                isMerge ? "text-muted-foreground" : "font-medium",
-              )}
+            <span
+              id={title}
+              className={cn("min-w-0 max-@2xl:line-clamp-2 max-@2xl:basis-full @2xl:truncate", isMerge ? "text-muted-foreground" : "font-medium")}
             >
               {step.subject}
-            </button>
+            </span>
             <Signs signs={signs} own={own} color={colorOf(row.color)} most={SIGNS} />
           </span>
           {/* On a wide page these stand one under another, whatever there is of them */}
@@ -123,16 +126,16 @@ export function LooseRow({ row, frame, own, isNamed }: LooseRowProps) {
   const show = useShowFiles();
   const busy = useChatsIn(tree).filter((chat) => working(chat).length > 0);
   const isOwn = tree.path === own;
+  const said = text.history.loose(tree.changed);
   const sign: Sign = { kind: tree.branch ? "branch" : "copy", name: nameOf(tree), tree };
   return (
     <li className="flex min-w-0 gap-1">
       <Lanes row={row} frame={frame} isLoose />
       <div className={cn(words, "flex-1")}>
+        <button type="button" aria-label={`${said}, ${sign.name}`} title={text.worktrees.showFiles} onClick={() => show(isOwn ? undefined : tree.path)} className={cover} />
         <span className={first}>
-          <button type="button" title={text.worktrees.showFiles} onClick={() => show(isOwn ? undefined : tree.path)} className="min-w-0 text-start text-soft-foreground before:absolute before:inset-0 before:rounded-lg @2xl:truncate">
-            {text.history.loose(tree.changed)}
-          </button>
-          {isNamed ? <Signs signs={[sign]} own={own} color={colorOf(row.color)} /> : <span className="sr-only">{sign.name}</span>}
+          <span className="min-w-0 text-soft-foreground @2xl:truncate">{said}</span>
+          {isNamed ? <Signs signs={[sign]} own={own} color={colorOf(row.color)} /> : null}
         </span>
         {busy.length > 0 ? (
           <ul aria-label={text.trees.worksHere} className="relative -my-0.5 flex min-w-0 flex-wrap gap-1.5">
