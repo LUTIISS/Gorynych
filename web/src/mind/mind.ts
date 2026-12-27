@@ -24,7 +24,7 @@ export interface Thinks {
 
 export const NOTHING: Mind = {};
 
-/** How Claude Code calls its own choice in its list. A choice from before 0.16 may still have this name. */
+/** How Claude Code calls its own choice in its list. A choice from before 0.17 may still have this name. */
 const PROGRAMS_OWN = "default";
 
 /** From the least on, as all three programs call them. */
@@ -46,7 +46,7 @@ function fitting(levels: Level[], wanted: string): Level | undefined {
 
 interface Known {
   model: Model;
-  /** Up to 0.15 every level of Antigravity was a model of its own, and somebody may have chosen one. */
+  /** Up to 0.16 every level of Antigravity was a model of its own, and somebody may have chosen one. */
   level?: string;
 }
 
@@ -116,8 +116,15 @@ export const withMinds = <T extends Mind>(form: Record<string, T>, minds: Choice
     }),
   );
 
-/** What is chosen here becomes the usual one. What nobody has chosen the program goes on deciding by itself. */
-export const asUsual = (own: Mind, usual: Mind): Mind => clean({ model: named(own.model) ?? usual.model, effort: own.effort ?? usual.effort });
+/** The model of a conversation that goes on with another one than its program would take now, because nobody has ever said which. */
+export function keptIn({ models, usual }: Program, keeps: Mind | undefined): string | undefined {
+  const [kept, own] = [keeps?.model, usual].map((id) => (id === undefined ? undefined : modelOf(models, id)?.model.id));
+  return kept !== own ? kept : undefined;
+}
+
+/** What is seen here becomes the usual one. What nobody has chosen the program goes on deciding by itself. `kept`: see `keptIn`. */
+export const asUsual = (own: Mind, usual: Mind, kept?: string): Mind =>
+  clean({ model: named(own.model) ?? usual.model ?? kept, effort: own.effort ?? usual.effort });
 
 const chatsWith = (chats: Chat[], isMeant: (member: Member) => boolean): number =>
   chats.filter(({ deletedAt, members }) => deletedAt === undefined && members.some(isMeant)).length;

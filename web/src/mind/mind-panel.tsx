@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Mind, Model } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,8 @@ import { language } from "@/lib/language";
 import { useData } from "@/state/data";
 import { setUsualMinds, takeUsualEverywhere } from "@/state/minds";
 import { programNames, text } from "@/text";
-import { asUsual, chatsWithOwn, type Choices, choose, firstOf, hasOwn, thinks, wordsOf } from "./mind";
+import { asUsual, chatsWithOwn, type Choices, choose, firstOf, hasOwn, keptIn, thinks, wordsOf } from "./mind";
+import { toTheScale } from "./mind-button";
 import { Scale } from "./scale";
 import type { Subject } from "./subject";
 
@@ -24,12 +25,18 @@ export interface MindPanelProps {
 /** Which model works and how hard it thinks, together: the models from above, and nearest to the hand the scale, because that changes most often. */
 export function MindPanel({ subjects, onChoose, isForAll }: MindPanelProps) {
   const [open, setOpen] = useState<string>();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Opened before this file has come, the frame around it has the focus.
+    const frame = box.current?.closest<HTMLElement>("[role=dialog]");
+    if (frame && frame === document.activeElement) toTheScale(frame);
+  }, []);
   const [only, ...others] = subjects;
   if (!only) return null;
   const isAlone = others.length === 0;
   const canThink = subjects.some(({ now }) => now.level !== undefined);
   return (
-    <div className="flex min-h-0 flex-col">
+    <div ref={box} className="flex min-h-0 flex-col">
       {subjects.map((subject, place) => (
         <div key={subject.id} className={cn("flex flex-col", isAlone && "min-h-0", place > 0 && "mt-1")}>
           {place > 0 ? <div className={menuLine} /> : null}
@@ -206,7 +213,8 @@ function Foot({ subjects, onChoose, isForAll }: MindPanelProps) {
   const owners = subjects.filter(({ own }) => hasOwn(own));
   const providers = [...new Set(subjects.map(({ program }) => program.provider))];
   const hasUsual = subjects.some(({ usual }) => hasOwn(usual));
-  const asSetUp = isAlone ? words.asProgram(programNames[only.program.provider]) : words.asPrograms;
+  const isKept = isAlone && keptIn(only.program, only.keeps) !== undefined;
+  const asSetUp = isKept ? words.asBefore : isAlone ? words.asProgram(programNames[only.program.provider]) : words.asPrograms;
 
   const others = isMade ? chatsWithOwn(chats, providers, subjects.map(({ id }) => id)) : 0;
 
@@ -216,7 +224,7 @@ function Foot({ subjects, onChoose, isForAll }: MindPanelProps) {
   });
   const goBack = () => latest.current(Object.fromEntries(owners.map(({ id }) => [id, {}])));
   const makeUsual = async () => {
-    const minds = Object.fromEntries(owners.map(({ own, usual, program }) => [program.provider, asUsual(own, usual)]));
+    const minds = Object.fromEntries(owners.map(({ own, usual, program, keeps }) => [program.provider, asUsual(own, usual, keptIn(program, keeps))]));
     // Only then does nobody here need anything of their own.
     if (!(await setUsualMinds(minds))) return;
     goBack();
@@ -239,7 +247,7 @@ function Foot({ subjects, onChoose, isForAll }: MindPanelProps) {
       </Line>
     );
   }
-  const usually = wordsOf(thinks(only.program, {}, only.usual));
+  const usually = wordsOf(thinks(only.program, {}, only.usual, only.keeps));
   const isSame = usually === "" || usually === wordsOf(only.now);
   return (
     <Line says={isAlone && !isSame ? words.onlyHere(usually) : words.chosenHere}>
@@ -277,10 +285,3 @@ function Act({ isMain, onClick, children }: { isMain?: boolean; onClick(): void;
     </Button>
   );
 }
-
-/** Enter has nothing left to do after a choice with the arrows, so it is the way out of the panel. */
-export const leavesWithEnter = (leave: () => void) => (event: KeyboardEvent) => {
-  if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
-  event.preventDefault();
-  leave();
-};

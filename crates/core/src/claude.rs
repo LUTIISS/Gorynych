@@ -155,7 +155,7 @@ impl Claude {
     /// Another model has answered than the one it said, maybe because that one is overloaded or its limit is spent. How hard that one thinks
     /// it does not say.
     fn answers_as(&mut self, model: &Value, io: &mut Io) {
-        let Some(model) = model.as_str().filter(|model| !model.starts_with('<')) else { return };
+        let Some(model) = model.as_str().filter(|model| is_a_model(model)) else { return };
         if self.works.model.as_deref().is_some_and(|known| known != model) {
             self.works = Mind { model: Some(model.to_owned()), effort: None };
             io.out.push(Out::Works(self.works.clone()));
@@ -694,6 +694,11 @@ pub fn limits_of_usage(usage: &Value) -> Vec<LimitWindow> {
         Some(window(key, used, found["resets_at"].as_str().map(str::to_owned)))
     };
     WINDOWS.iter().filter_map(one).collect()
+}
+
+/// What the program says itself is by `<synthetic>`.
+pub(crate) fn is_a_model(name: &str) -> bool {
+    !name.starts_with('<')
 }
 
 #[cfg(test)]

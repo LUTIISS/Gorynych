@@ -127,7 +127,7 @@ pub struct Member {
     /// What works in the answer that is being written, as the program has said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub works: Option<Mind>,
-    /// What its conversation goes on with, as long as nobody has ever said what to take.
+    /// What its conversation goes on with: the model and the effort, each as long as nobody has ever said which to take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keeps: Option<Mind>,
     pub mode: Mode,

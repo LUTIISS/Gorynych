@@ -90,9 +90,13 @@ an answer is still being written with what was there before.
 
 What has really worked is said by the program. `Member.works` is that while it writes. When an answer is over its `turn` has `works`,
 `{ model, effort? }` in words for people: they stand there long after the model has gone. Where the program took something else than it was
-told, a `note` says so, once. A conversation to which nobody has ever said what to take goes on with the model that it has, and `Member.keeps` is that.
+told, a `note` says so, once for each choice. Answers that come from a terminal with Claude Code have `works` as well.
 
-Up to 0.15 there was no effort, and a new chat took the model of the last one. With the update that model has become the usual one, once, and
+A conversation to which nobody has ever said which model to take goes on with the one that it has, and with its effort it is the same: `Member.keeps`
+is that. For a conversation from a terminal, or from before 0.17, it is read from the end of its file when somebody opens the chat, so it may come a
+moment later with a `chat`.
+
+Up to 0.16 there was no effort, and a new chat took the model of the last one. With the update that model has become the usual one, once, and
 the setting `mindsAreNew` is `true` until the page has said that there is something to choose from.
 
 ### How far an agent goes

@@ -254,7 +254,7 @@ async fn on_a_new_mac_everything_is_there_from_the_first_day_and_goes_again_with
     assert!(mac.core.profile().unwrap().taken.is_none() && mac.core.put_profile_back().is_err());
 }
 
-/// Up to 0.15 the model stood only beside whom the person takes most often, and there was no effort.
+/// Up to 0.16 the model stood only beside whom the person takes most often, and there was no effort.
 #[test(flavor = "multi_thread")]
 async fn a_profile_from_an_older_version_brings_the_usual_models_along() {
     let desk = somebody().await;

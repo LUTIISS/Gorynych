@@ -12,6 +12,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::mind::{self, Works};
 use crate::model::{Answers, Attachment, Body, Question, TurnStatus};
 use crate::word;
 use crate::{claude, talk, tools};
@@ -53,6 +54,8 @@ struct Line {
     entrypoint: Option<String>,
     origin: Option<Origin>,
     message: Option<Message>,
+    /// How hard the model has thought for this.
+    effort: Option<String>,
     attachment: Option<Attached>,
 }
 
@@ -81,6 +84,7 @@ struct Origin {
 #[derive(Deserialize)]
 struct Message {
     content: Option<Content>,
+    model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -179,6 +183,8 @@ struct Step {
     /// Somebody has stopped the answer here.
     is_stop: bool,
     is_of_a_program: bool,
+    /// Who has said it, by the name of the program.
+    works: Option<Works>,
 }
 
 /// What an app of Claude puts beside the words of the person, for the model. Nobody has typed it.
@@ -368,7 +374,7 @@ impl Known {
             if let Some((at, typed)) = line.timestamp.clone().zip(by_the_person(&line)) {
                 known.messages.insert(at, typed);
             }
-            let Some(Message { content: Some(Content::Parts(parts)) }) = line.message else { continue };
+            let Some(Message { content: Some(Content::Parts(parts)), .. }) = line.message else { continue };
             for part in parts {
                 match part {
                     Part::ToolUse { id, name, input } => {
@@ -487,12 +493,15 @@ fn way(path: &Path, folder: &Path) -> Result<(Vec<Step>, HashMap<String, End>)> 
         let chosen = Chosen::in_line(&line);
         let Ok(line) = serde_json::from_slice::<Line>(&line) else { continue };
         let Some(id) = line.uuid.clone().filter(|_| !line.is_sidechain) else { continue };
-        let is_stop = matches!(&line.message, Some(Message { content: Some(content) })
+        let is_stop = matches!(&line.message, Some(Message { content: Some(content), .. })
             if texts(content).any(|text| text.starts_with("[Request interrupted")));
         let typed = by_the_person(&line);
         let is_of_a_program = line.is_of_a_program();
+        let model = line.message.as_ref().filter(|_| line.kind == "assistant").and_then(|said| said.model.clone());
+        let works = model.filter(|model| claude::is_a_model(model));
+        let works = works.map(|model| Works { model, effort: line.effort.as_deref().map(mind::name_of) });
         let mut said = Vec::new();
-        if let Some(Message { content: Some(Content::Parts(parts)) }) = line.message {
+        if let Some(Message { content: Some(Content::Parts(parts)), .. }) = line.message {
             for part in parts {
                 match part {
                     Part::Text { text } if line.kind == "assistant" && !text.trim().is_empty() => {
@@ -511,7 +520,7 @@ fn way(path: &Path, folder: &Path) -> Result<(Vec<Step>, HashMap<String, End>)> 
         }
         let parent = line.parent_uuid.or(line.logical_parent_uuid);
         let at = line.timestamp.unwrap_or_default();
-        steps.insert(id, Step { parent, at, typed, said, is_stop, is_of_a_program });
+        steps.insert(id, Step { parent, at, typed, said, is_stop, is_of_a_program, works });
     }
     let mut way = Vec::new();
     // Taken out one by one, so that a file with a circle in it has an end as well.
@@ -539,17 +548,20 @@ fn texts(content: &Content) -> impl Iterator<Item = &str> {
 fn in_rounds(way: Vec<Step>, ends: &HashMap<String, End>, keep: Keep) -> Vec<Said> {
     let mut all: Vec<Said> = Vec::new();
     let mut is_open = false;
-    let end = |status| Body::Turn { status, problem: None, works: None };
-    for Step { at, typed, said, is_stop, .. } in way {
+    // Whoever has said the last of an answer.
+    let mut last = None;
+    let end = |status, works| Body::Turn { status, problem: None, works };
+    for Step { at, typed, said, is_stop, works, .. } in way {
         if is_stop && std::mem::take(&mut is_open) {
-            all.push((at.clone(), end(TurnStatus::Stopped)));
+            all.push((at.clone(), end(TurnStatus::Stopped, last.take())));
         }
+        last = works.or(last);
         for body in typed.map(|typed| typed.told(keep)).into_iter().chain(said) {
             match body {
                 Body::User { .. } => {
                     if std::mem::take(&mut is_open) {
                         let before = all.last().map_or(at.clone(), |(at, _)| at.clone());
-                        all.push((before, end(TurnStatus::Done)));
+                        all.push((before, end(TurnStatus::Done, last.take())));
                     }
                     is_open = true;
                     all.push((at.clone(), body));
@@ -578,7 +590,7 @@ fn in_rounds(way: Vec<Step>, ends: &HashMap<String, End>, keep: Keep) -> Vec<Sai
     }
     if is_open {
         let at = all.last().map(|(at, _)| at.clone()).unwrap_or_default();
-        all.push((at, end(TurnStatus::Done)));
+        all.push((at, end(TurnStatus::Done, last)));
     }
     all
 }
@@ -690,6 +702,30 @@ mod tests {
                 "он: Сейчас",
                 "Done"
             ]
+        );
+    }
+
+    /// As Claude Code 2.1.332 wrote it on 2026-12-27.
+    #[test]
+    fn every_answer_says_which_model_has_given_it_and_how_hard_it_thought() {
+        let by = |model: &str, effort: Option<&str>| json!({"message":{"role":"assistant","model":model,"content":[text("Да")]},"effort":effort});
+        let mut talk = Talk(Vec::new());
+        talk.person("1", None, "Раз")
+            .line("assistant", "2", Some("1"), by("claude-opus-5-5", Some("xhigh")))
+            .line("assistant", "3", Some("2"), by("<synthetic>", None))
+            .person("4", Some("3"), "Два")
+            .line("assistant", "5", Some("4"), by("claude-haiku-4-5", None))
+            .person("6", Some("5"), "Три");
+        let said = read(talk.keep().path(), Path::new("/p"), &kept).unwrap();
+        let works = said.into_iter().filter_map(|(_, body)| match body {
+            Body::Turn { works, .. } => Some(works.map(|works| (works.model, works.effort.unwrap_or_default()))),
+            _ => None,
+        });
+        let is = |model: &str, effort: &str| Some((model.to_owned(), effort.to_owned()));
+        assert_eq!(
+            works.collect::<Vec<_>>(),
+            [is("claude-opus-5-5", "Extra high"), is("claude-haiku-4-5", ""), None],
+            "nobody has answered the last one"
         );
     }
 

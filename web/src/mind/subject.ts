@@ -16,6 +16,8 @@ export interface Subject {
   own: Mind;
   /** What this one does otherwise. */
   usual: Mind;
+  /** What its conversation goes on with (api/types.ts). */
+  keeps?: Mind;
   now: Thinks;
 }
 
@@ -31,7 +33,7 @@ interface Whose {
 export function subjectOf({ id, name, provider, account, own, keeps }: Whose, minds: Minds): Subject {
   const program: Program = account ?? { provider, models: [] };
   const usual = minds[provider] ?? NOTHING;
-  return { id, name, program, isAsked: account?.status === "checking", own, usual, now: thinks(program, own, usual, keeps) };
+  return { id, name, program, isAsked: account?.status === "checking", own, usual, keeps, now: thinks(program, own, usual, keeps) };
 }
 
 export const useMinds = (): Minds => useSetting("minds", readMinds);
@@ -49,7 +51,7 @@ export function useSubjects(members: Member[], name: (id: string) => string): Su
 
 /**
  * What stands at an answer: what its program works with while it writes (`member` is whoever is at it), and then what was noted when it was over.
- * An answer from before 0.16 has nothing of that.
+ * An answer from before 0.17 has nothing of that.
  */
 export function useWorks(member: Member | undefined, events: ChatEvent[]): string {
   const account = useData((data) => data.accounts.find(({ id }) => id === member?.accountId));

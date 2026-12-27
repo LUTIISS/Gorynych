@@ -83,6 +83,21 @@ test("one press makes it usual for all new chats, another one for those that are
   await expect(button(page)).toHaveAccessibleDescription(/Claude Основная: Opus 5\.6 · Max/);
 });
 
+test("an old chat says which model it goes on with, and what one sees there is what becomes usual", async ({ page, core }) => {
+  core.actor("video").finish();
+  core.setMember(core.chat("video").members[0]!.id, { keeps: { model: "opus", effort: "xhigh" } });
+  await page.goto(`${core.url}/chat/video`);
+  await expect(button(page)).toHaveAccessibleName(says("Opus 5.5 · Extra high"));
+  await button(page).click();
+  await expect(panel(page)).toContainText("Как и было в этом разговоре.");
+  await step(scale(page), "Max").check();
+  await expect(button(page)).toHaveAccessibleName(says("Opus 5.5 · Max"));
+  await expect(panel(page)).toContainText("Только в этом чате. Обычно Opus 5.5 · Extra high.");
+  await panel(page).getByRole("button", { name: "Так во всех новых чатах" }).click();
+  await expect.poll(() => core.state.settings.minds).toEqual({ claude: { model: "opus", effort: "max" } });
+  await expect(button(page)).toHaveAccessibleName(says("Opus 5.5 · Max"));
+});
+
 test("a new chat begins as usual, and what is chosen in it goes along with it", async ({ page, core }) => {
   core.state.settings.minds = { claude: { effort: "max" } };
   await page.goto(`${core.url}/new`);
@@ -214,7 +229,8 @@ test("after the update one line at the first field says how hard it thinks now, 
   core.state.settings.mindsAreNew = true;
   await page.goto(`${core.url}/chat/video`);
   const line = page.getByRole("status").filter({ hasText: "Теперь это выбираешь ты." });
-  await expect(line).toContainText("Claude сейчас думает на Medium: так настроен Claude Code. Теперь это выбираешь ты.");
+  await expect(line).toContainText("Claude сейчас думает на Medium");
+  await expect(line).toContainText("Так настроен Claude Code. Теперь это выбираешь ты.");
   await expect.poll(() => core.state.settings.mindsAreNew ?? null).toBeNull();
   await expect(line).toBeVisible();
   await line.getByRole("button", { name: "Пусть думает на Max" }).click();

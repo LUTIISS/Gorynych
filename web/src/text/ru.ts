@@ -456,6 +456,7 @@ const text = {
     usual: "Как обычно у тебя.",
     asProgram: (program: string) => `Так настроен ${program}.`,
     asPrograms: "Так настроены сами программы.",
+    asBefore: "Как и было в этом разговоре.",
     forAll: "Так во всех новых чатах",
     back: "Как обычно",
     backToProgram: (program: string) => `Как настроен ${program}`,
@@ -472,9 +473,12 @@ const text = {
     heldBack: "Модель не сменилась.",
 
     /** Once, in the first chat after the update that has brought it. */
-    isNew: (name: string, level: string, program: string) => `${name} сейчас думает на ${level}: так настроен ${program}. Теперь это выбираешь ты.`,
-    areNew: (who: string[]) => `Сейчас ${list.format(who)}: так настроены сами программы. Теперь это выбираешь ты.`,
+    thinksNow: (name: string, level: string) => `${name} сейчас думает на ${level}`,
+    /** Of several, each as `thinksAt`. */
+    allThinkNow: (who: string[]) => `Сейчас ${list.format(who)}`,
     thinksAt: (name: string, level: string) => `${name} думает на ${level}`,
+    isNew: (program: string) => `Так настроен ${program}. Теперь это выбираешь ты.`,
+    areNew: "Так настроены сами программы. Теперь это выбираешь ты.",
     takeMost: (level: string, many: number) => (many > 1 ? `Пусть все думают на ${level}` : `Пусть думает на ${level}`),
     look: "Выбрать самому",
     isTaken: (names: string[], level: string) =>

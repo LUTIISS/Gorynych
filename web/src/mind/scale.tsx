@@ -2,6 +2,22 @@ import { useId } from "react";
 import type { Level } from "@/api/types";
 import { cn } from "@/lib/cn";
 
+/** The same stairs, only to look at. */
+export function Stairs({ levels, value }: { levels: Level[]; value: string | undefined }) {
+  const at = levels.findIndex(({ id }) => id === value);
+  return (
+    <span aria-hidden="true" className="flex shrink-0 items-end gap-0.5">
+      {levels.map(({ id }, place) => (
+        <span
+          key={id}
+          className={cn("w-1.5 rounded-full", place <= at ? "bg-primary" : "bg-track")}
+          style={{ height: `${0.375 + (1.125 * place) / Math.max(levels.length - 1, 1)}rem` }}
+        />
+      ))}
+    </span>
+  );
+}
+
 interface ScaleProps {
   label: string;
   levels: Level[];

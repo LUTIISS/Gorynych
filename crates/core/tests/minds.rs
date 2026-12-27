@@ -143,6 +143,12 @@ async fn only_an_effort_leaves_the_model_to_the_program_and_to_the_conversation(
         assert!(full(model) == keeps.model.unwrap(), "{account}: the page says what it goes on with");
         choose(&desk, &id, None, Some("high"));
         assert_eq!(thinks(&mut desk, &chat).await, words[0], "{account}, an old conversation");
+        let keeps = desk.core.chat(&chat.id).unwrap().members[0].keeps.clone();
+        assert_eq!(
+            keeps,
+            Some(self::mind(full(model), "")),
+            "{account}: the page goes on saying the model, and only that"
+        );
         desk.falls(&chat).await;
         assert_eq!(thinks(&mut desk, &chat).await, words[0], "{account}, when it is taken up with that");
     }
@@ -382,7 +388,7 @@ async fn whoever_opens_an_old_chat_sees_what_it_goes_on_with_before_the_first_an
     desk.core.learn_minds(&chat.id).unwrap();
     assert_eq!(keeps(&desk), Some(mind("claude-opus-4-6", "max")));
     // Whoever has chosen something is told that anyway.
-    choose(&desk, &member, Some("opus"), None);
+    choose(&desk, &member, Some("opus"), Some("low"));
     thinks(&mut desk, &chat).await;
     desk.core.learn_minds(&chat.id).unwrap();
     assert_eq!(keeps(&desk), None);

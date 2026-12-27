@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Level, Mind, Model, Provider } from "@/api/types";
-import { asUsual, choose, firstOf, hasOwn, mostOf, pressOf, type Program, thinks, wordsOf, worksWith } from "./mind";
+import { asUsual, choose, firstOf, hasOwn, keptIn, mostOf, pressOf, type Program, thinks, wordsOf, worksWith } from "./mind";
 
 const NAMES: Record<string, string> = { xhigh: "Extra high" };
 const level = (id: string): Level => ({ id, name: NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice(1) });
@@ -83,6 +83,9 @@ describe("a press", () => {
 
   it("makes usual what is chosen, and leaves the rest to the program", () => {
     expect(asUsual({ effort: "max" }, {})).toEqual({ effort: "max" });
+    // But for the model of an old conversation: whoever says "like this" means what they see.
+    expect(asUsual({ effort: "max" }, {}, keptIn(claude, { model: "older" }))).toEqual({ model: "older", effort: "max" });
+    expect([keptIn(claude, { model: "claude-opus-5-6" }), keptIn(claude, undefined), keptIn(claude, { model: "gone" })]).toEqual([undefined, undefined, undefined]);
     expect(asUsual({ model: "older" }, { model: "opus", effort: "max" })).toEqual({ model: "older", effort: "max" });
   });
 });

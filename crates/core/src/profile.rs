@@ -932,7 +932,7 @@ impl Core {
                 count(before, part);
             }
         }
-        // Up to 0.15 a profile knew the usual model only beside whom the person takes most often.
+        // Up to 0.16 a profile knew the usual model only beside whom the person takes most often.
         let knows_minds = kept.contains_key(mind::USUAL) || paper.settings.contains_key(mind::USUAL);
         if has(Part::Chats, "usual") && !knows_minds {
             let usual = paper.settings.get("usual").cloned().unwrap_or_default();

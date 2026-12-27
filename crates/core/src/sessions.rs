@@ -858,6 +858,7 @@ impl Core {
             said.insert(0, (first, Body::Note { text }));
         }
         let inner = self.lock();
+        inner.name_works(account, &mut said);
         // A chat without its words, or with old messages that seem to wait for an answer, would be worse than none.
         inner.store.write(|to| {
             // The folder of the conversation, also inside of a project: only there the program finds it again.
@@ -1022,6 +1023,7 @@ impl Core {
             return if now == *before { Ok(()) } else { inner.store.write(|to| now.keep(to, id)) };
         };
         let was_read = !inner.store.is_unread(chat)?;
+        inner.name_works(&member.account, &mut said);
         if inner.store.last_of(chat)? != before.seq {
             let first = said.first().map(|(at, _)| at.clone()).unwrap_or_default();
             said.insert(

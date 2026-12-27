@@ -23,7 +23,8 @@ use crate::member::Settings;
 use crate::model::{Account, Body, Member, MemberState, Model, Push};
 use crate::provider::Provider;
 use crate::store::{MemberRow, Store};
-use crate::{note, say, sessions, word};
+use crate::transcript::Said;
+use crate::{claude, note, say, sessions, word};
 
 /// The setting with what is usual for each program: `{"claude": {"model": "opus", "effort": "max"}}`.
 pub(crate) const USUAL: &str = "minds";
@@ -241,7 +242,7 @@ fn last_in(provider: Provider, lines: &[u8]) -> Option<Mind> {
         // A helper has a model of its own, and what the program says itself has none.
         Provider::Claude => {
             let is_its_own = line["type"] == "assistant" && line["isSidechain"] != true;
-            let model = some(&line["message"]["model"]).filter(|model| is_its_own && model != "<synthetic>")?;
+            let model = some(&line["message"]["model"]).filter(|model| is_its_own && claude::is_a_model(model))?;
             Some(Mind { model: Some(model), effort: some(&line["effort"]) })
         }
         Provider::Codex => {
@@ -311,10 +312,15 @@ impl Inner {
         member.beside.works.clone().filter(|_| is_said)
     }
 
-    /// For the pages: what a conversation goes on with to which nobody has ever said what to take.
+    /// For the pages: what a conversation goes on with, each part as long as nobody has ever said which to take.
     pub(crate) fn keeps_of(member: &MemberRow) -> Option<Mind> {
-        let is_its_own = member.beside.told.is_empty() && member.session.is_some();
-        member.beside.works.clone().filter(|_| is_its_own)
+        let Beside { works, told, .. } = &member.beside;
+        let works = works.as_ref().filter(|_| member.session.is_some())?;
+        let keeps = Mind {
+            model: works.model.clone().filter(|_| told.model.is_none()),
+            effort: works.effort.clone().filter(|_| told.effort.is_none()),
+        };
+        (!keeps.is_empty()).then_some(keeps)
     }
 
     /// For whoever reads it, with the names that the program has for them.
@@ -333,6 +339,18 @@ impl Inner {
     /// What stands at an answer that has just ended. Nothing when its program has not come so far as to say it.
     pub(crate) fn has_worked(&self, member: &MemberRow) -> Option<Works> {
         self.in_words(member, member.beside.works.as_ref().filter(|_| self.minds.say_so.contains(&member.id))?)
+    }
+
+    /// What was said in a terminal knows a model only by the name of the program.
+    pub(crate) fn name_works(&self, account: &AccountRef, said: &mut [Said]) {
+        let models = self.known.get(account).map_or(&[][..], |known| &known.models);
+        for (_, body) in said {
+            if let Body::Turn { works: Some(works), .. } = body
+                && let Some((model, _)) = found(models, &works.model)
+            {
+                works.model.clone_from(&model.name);
+            }
+        }
     }
 
     /// A program is started for this one, with this.
@@ -368,10 +386,10 @@ pub struct Had {
 
 impl Core {
     /// Whoever opens a chat sees what it goes on with, also when that was begun in a terminal or before anybody noted it here: the program has written
-    /// it into the file of the conversation. Whoever was ever told what to take is told it with every message, and needs no such look.
+    /// it into the file of the conversation. Whoever was ever told which model to take is told it with every message, and needs no such look.
     pub fn learn_minds(&self, chat: &str) -> Result<()> {
         let members = self.lock().store.members(chat)?;
-        for member in members.iter().filter(|member| !member.busy && member.beside.told.is_empty()) {
+        for member in members.iter().filter(|member| !member.busy && member.beside.told.model.is_none()) {
             let Some(works) = self.last_of(member) else { continue };
             let inner = self.lock();
             // Meanwhile its program may have said something, and that is newer.

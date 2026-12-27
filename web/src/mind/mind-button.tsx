@@ -1,19 +1,25 @@
 import { ChevronDown } from "lucide-react";
 import { Popover } from "radix-ui";
-import { type ReactNode, useId, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { menuPanel } from "@/components/ui/menu";
 import { selectLook } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { showCombo } from "@/lib/keys";
+import { later } from "@/lib/later";
 import { keepOff } from "@/lib/windows";
 import { useKeysOf } from "@/state/shortcuts";
 import { text } from "@/text";
 import { BarOfEach, Bars, shareOf } from "./bars";
 import { wordsOf } from "./mind";
-import { leavesWithEnter, MindPanel, type MindPanelProps } from "./mind-panel";
+import type { MindPanelProps } from "./mind-panel";
 import type { Subject } from "./subject";
+
+/** What is behind the button comes after the first screen, and before anybody has pressed it. */
+const MindPanel = later(() => import("@/later/mind").then((file) => file.MindPanel), () => <div className="h-80" />);
+/** Said once after an update, over the field that has the button. */
+export const MindsAreNew = later(() => import("@/later/mind").then((file) => file.MindsAreNew));
 
 /** "Claude: Opus 5.6 · Max. Codex: GPT-6 · High" */
 const wholeOf = (subjects: Subject[]) => subjects.map(({ name, now }) => text.mind.one(name, wordsOf(now) || text.mind.unknown)).join(". ");
@@ -105,6 +111,20 @@ export function MindSelect({ subjects, onChoose, isForAll, label, disabled }: Mi
   );
 }
 
+/** The scale is what changes most often, so whoever leads the page with the keys begins there. `false`: there is nothing to go to yet. */
+export function toTheScale(panel: HTMLElement): boolean {
+  const at = panel.querySelector<HTMLElement>("[data-scale] input:checked") ?? panel.querySelector<HTMLElement>("input:checked");
+  at?.focus({ preventScroll: true });
+  return at !== null;
+}
+
+/** Enter has nothing left to do after a choice with the arrows, so it is the way out of the panel. */
+const leavesWithEnter = (leave: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+  event.preventDefault();
+  leave();
+};
+
 interface MindPopoverProps extends MindPanelProps {
   side: "top" | "bottom";
   isOpen?: boolean;
@@ -128,11 +148,7 @@ function MindPopover({ side, isOpen, onOpen, children, ...panel }: MindPopoverPr
           aria-label={text.mind.title}
           onOpenAutoFocus={(event) => {
             cameFrom.current = document.activeElement;
-            const panel = event.currentTarget as HTMLElement;
-            const at = panel.querySelector<HTMLElement>("[data-scale] input:checked") ?? panel.querySelector<HTMLElement>("input:checked, button");
-            if (!at) return;
-            event.preventDefault();
-            at.focus({ preventScroll: true });
+            if (toTheScale(event.currentTarget as HTMLElement)) event.preventDefault();
           }}
           onCloseAutoFocus={(event) => {
             if (!(cameFrom.current instanceof HTMLTextAreaElement)) return;

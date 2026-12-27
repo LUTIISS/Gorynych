@@ -209,7 +209,7 @@ export interface Member {
   effort?: string;
   /** What works in the answer that is being written, as the program has said it. */
   works?: Mind;
-  /** What its conversation goes on with, as long as nobody has ever said what to take. */
+  /** What its conversation goes on with: the model and the effort, each as long as nobody has ever said which to take. */
   keeps?: Mind;
   mode: Mode;
   /** "waiting" means it has asked the person something. */
