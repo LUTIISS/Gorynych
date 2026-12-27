@@ -1,4 +1,4 @@
-import { type PointerEvent, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useId, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { CALM, useMedia } from "@/lib/hooks";
 import { laid, type Laid, OUTLINE, PEARLS } from "./biscuit";
@@ -8,29 +8,17 @@ import { type High, pictures } from "./pictures";
 const ON_ITS_PLANE = { viewBox: "-500 -500 1000 1000", "aria-hidden": true, className: "absolute inset-0 size-full overflow-visible" } as const;
 const how = (pour: Laid) => ({ d: pour.d, fillRule: "evenodd", transform: `matrix(${pour.matrix.map((one) => Math.round(one * 1e4) / 1e4).join(" ")})` }) as const;
 
-const OUTLINE_ID = "outline-of-a-biscuit";
-
-/** The light stays on the dough. One outline for all that lie on a shelf. */
-export function BiscuitOutline() {
-  return (
-    <svg aria-hidden="true" className="absolute size-0">
-      <clipPath id={OUTLINE_ID} clipPathUnits="objectBoundingBox">
-        <path d={OUTLINE} transform="translate(.5 .5) scale(.001)" />
-      </clipPath>
-    </svg>
-  );
-}
-
 /**
  * A gingerbread as it lies on the shelf: flat, and quiet. Under the pointer it turns its face to it, and every part of the picture moves by how high it
- * lies, with the light going over it. All of that is moved and nothing is drawn anew (biscuit.css).
+ * lies, with the light going over it. All of that is moved and nothing is drawn anew (biscuit.css). `isStill`: as small as a letter it only lies there.
  */
-export function Biscuit({ id, className }: { id: DeedId; className?: string }) {
+export function Biscuit({ id, isStill, className }: { id: DeedId; isStill?: boolean; className?: string }) {
   const all = useMemo(() => laid(pictures[id]), [id]);
   const [isLit, setLit] = useState(false);
   const lean = useLean(() => setLit(true));
+  const outline = useId();
   return (
-    <span {...lean} data-biscuit={id} className={cn("biscuit", className)}>
+    <span {...(isStill ? undefined : lean)} data-biscuit={id} className={cn("biscuit", className)}>
       <span className="biscuit-tilt">
         <svg {...ON_ITS_PLANE} data-part="under">
           <path d={OUTLINE} transform="translate(0 22)" className="fill-(--biscuit-shade)" />
@@ -47,9 +35,17 @@ export function Biscuit({ id, className }: { id: DeedId; className?: string }) {
         ))}
         {/* From the first time on that a pointer has come: most of them never need a lamp, and it is much larger than they are */}
         {isLit ? (
-          <span className="biscuit-light animate-fade-in" style={{ clipPath: `url(#${OUTLINE_ID})` }}>
-            <span />
-          </span>
+          <>
+            {/* The light stays on the dough, wherever it lies */}
+            <svg aria-hidden="true" className="absolute size-0">
+              <clipPath id={outline} clipPathUnits="objectBoundingBox">
+                <path d={OUTLINE} transform="translate(.5 .5) scale(.001)" />
+              </clipPath>
+            </svg>
+            <span className="biscuit-light animate-fade-in" style={{ clipPath: `url("#${outline}")` }}>
+              <span />
+            </span>
+          </>
         ) : null}
       </span>
     </span>

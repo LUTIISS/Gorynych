@@ -201,6 +201,9 @@ test("without a companion it is a quiet line, and it leads to the thing", async 
   await expect(line).toBeHidden();
   await field.fill("");
   await expect(line).toBeVisible();
+  // As small as a letter it only lies there: under the pointer it once had a square of light around it.
+  await line.locator("[data-biscuit]").hover();
+  await expect(line.locator(".biscuit-light")).toHaveCount(0);
   await line.getByRole("link").click();
   await expect(inTheHand(page)).toBeVisible();
 });

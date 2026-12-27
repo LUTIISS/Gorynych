@@ -28,7 +28,7 @@ export default function Baked({ deeds: [deed], deeds, isFirst, isAboutThings, pu
     return (
       <p role="status" className="animate-fade-in px-3.5 text-small md:px-4">
         <Link href={to} onClick={putAway} className="group inline-flex min-h-control items-center gap-2.5">
-          <Biscuit id={deed.id} className="w-7 shrink-0" />
+          <Biscuit id={deed.id} isStill className="w-7 shrink-0" />
           <span className="min-w-0">
             {title}. <span className="text-muted-foreground underline decoration-current/45 underline-offset-4 group-hover:text-foreground">{words.look}</span>
           </span>
@@ -39,7 +39,7 @@ export default function Baked({ deeds: [deed], deeds, isFirst, isAboutThings, pu
   return (
     <>
       <span aria-hidden="true" className="absolute bottom-full w-10 animate-fade-in" style={{ insetInlineEnd: `${beside}rem` }}>
-        <Biscuit id={deed.id} className="rotate-6" />
+        <Biscuit id={deed.id} isStill className="rotate-6" />
       </span>
       <section aria-label={words.title} className="flex animate-fade-in flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border bg-card py-2.5 ps-4 pe-2.5">
         <div role="status" className="min-w-0 flex-1 basis-56">

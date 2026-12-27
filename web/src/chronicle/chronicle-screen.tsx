@@ -13,7 +13,7 @@ import { setSettings, setting, useSetting } from "@/state/settings";
 import { text } from "@/text";
 import { DeedWindow, type Held, smallOnPhone } from "./deed-window";
 import type { DeedId } from "./deeds";
-import { Biscuit, BiscuitOutline, Dough } from "./flat";
+import { Biscuit, Dough } from "./flat";
 import { lookUp, newOf, readHow, readNames, SEEN, type Shelves, shelvesOf, THINGS, TOLD, useKnown } from "./known";
 import { useThing } from "./use-thing";
 import { glued, tell, type Told } from "./words";
@@ -86,7 +86,6 @@ function Filled({ isOpen, shelves: { done, baking, riddle, boxes } }: { isOpen: 
 
   return (
     <div className="relative flex flex-col gap-10">
-      <BiscuitOutline />
       <div>
         <p className={cn("mb-6 text-balance md:mb-8", isFirst ? "" : "text-muted-foreground")}>
           {isFirst ? (
