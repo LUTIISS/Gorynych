@@ -64,8 +64,9 @@ impl Places {
         Some((within(at, display, dock), display))
     }
 
-    /// He was put down there. Whoever lets go of him near the ground wants him to stand on it.
-    pub fn put_down(&mut self, feet: NSPoint, all: &[Display], dock: Option<NSRect>) {
+    /// He was put down there. Whoever lets go of him near the ground wants him to stand on it. `top`: the upper edge of a Dock that has only come out
+    /// for a moment. When it hides again he goes down with it.
+    pub fn put_down(&mut self, feet: NSPoint, all: &[Display], dock: Option<NSRect>, top: Option<f64>) {
         const NEAR: f64 = 16.0;
         // Between two displays, or half outside: the nearest one.
         let far = |display: &Display| {
@@ -76,8 +77,9 @@ impl Places {
         let NSPoint { x, y } = within(feet, display, dock);
         let up = y - ground(display, dock, x);
         let (left, right) = (x - display.whole.origin.x, end(display.whole).x - x);
+        let stands = up < NEAR || top.is_some_and(|top| y < top + NEAR);
         let spot =
-            Spot { right: right < left, off: left.min(right).round(), up: if up < NEAR { 0.0 } else { up.round() } };
+            Spot { right: right < left, off: left.min(right).round(), up: if stands { 0.0 } else { up.round() } };
         self.kept.on = Some(display.name.clone());
         self.kept.spots.insert(display.name.clone(), spot);
         // Beside it first: a Mac that loses its power in the middle must not leave half a file.
@@ -121,9 +123,23 @@ fn is_cut_below(display: &Display) -> bool {
 /// All of him in sight, and not under the Dock.
 fn within(feet: NSPoint, display: &Display, dock: Option<NSRect>) -> NSPoint {
     let (from, to) = (display.whole.origin.x + HALF, end(display.whole).x - HALF);
-    let x = feet.x.clamp(from, to.max(from));
+    let mut x = feet.x.clamp(from, to.max(from));
+    // Behind the end of the Dock only half of him would be seen. He steps aside, and where there is no room for that he stands on it.
+    if let Some(dock) = dock.filter(|dock| lies_below(display, *dock) && feet.y < display.free.origin.y) {
+        let (left, right) = (dock.origin.x, end(dock).x);
+        if x > right {
+            x = if right + HALF <= to { x.max(right + HALF) } else { right };
+        } else if x < left {
+            x = if left - HALF >= from { x.min(left - HALF) } else { left };
+        }
+    }
     let ground = ground(display, dock, x);
     NSPoint { x, y: feet.y.clamp(ground, (end(display.free).y - TALL).max(ground)) }
+}
+
+/// On a Dock that has come out in front of him. `top`: its upper edge.
+pub fn over(feet: NSPoint, top: Option<f64>) -> NSPoint {
+    NSPoint { y: top.map_or(feet.y, |top| feet.y.max(top)), ..feet }
 }
 
 /// Where something of this size stands beside him: over his head, and at his side where there is no room for it. All of it in sight.
@@ -161,7 +177,7 @@ fn end(NSRect { origin, size }: NSRect) -> NSPoint {
     NSPoint { x: origin.x + size.width, y: origin.y + size.height }
 }
 
-fn has(rect: NSRect, NSPoint { x, y }: NSPoint) -> bool {
+pub fn has(rect: NSRect, NSPoint { x, y }: NSPoint) -> bool {
     let end = end(rect);
     (rect.origin.x..end.x).contains(&x) && (rect.origin.y..end.y).contains(&y)
 }
@@ -231,9 +247,9 @@ mod tests {
     fn where_he_was_put_he_stays_on_every_display_by_itself() {
         let (dir, mut places) = places();
         let all = [book(), large()];
-        places.put_down(at(200.0, 500.0), &all, DOCK);
+        places.put_down(at(200.0, 500.0), &all, DOCK, None);
         assert_eq!(stands(&places, &all, DOCK), (at(200.0, 500.0), "book".into()));
-        places.put_down(at(-300.0, 40.0), &all, DOCK);
+        places.put_down(at(-300.0, 40.0), &all, DOCK, None);
         assert_eq!(stands(&places, &all, DOCK), (at(-300.0, 40.0), "large".into()));
         // It is taken away, and comes back.
         assert_eq!(stands(&places, &[book()], DOCK), (at(200.0, 500.0), "book".into()));
@@ -245,7 +261,7 @@ mod tests {
     #[test]
     fn another_resolution_and_a_larger_dock_leave_him_at_his_edge_and_on_his_feet() {
         let (_dir, mut places) = places();
-        places.put_down(at(1100.0, 71.0), &[book()], DOCK);
+        places.put_down(at(1100.0, 71.0), &[book()], DOCK, None);
         let grown = Display { free: rect(0.0, 110.0, 1512.0, 840.0), ..book() };
         assert_eq!(stands(&places, &[grown], DOCK).0, at(1100.0, 110.0));
         let small = Display { whole: rect(0.0, 0.0, 1280.0, 800.0), free: rect(0.0, 70.0, 1280.0, 700.0), ..book() };
@@ -264,10 +280,40 @@ mod tests {
             ((5.0, 400.0), (HALF.round(), 400.0)),
             ((900.0, 2000.0), (900.0, (950.0 - TALL).round())),
         ] {
-            places.put_down(at(dropped.0, dropped.1), &[book()], DOCK);
+            places.put_down(at(dropped.0, dropped.1), &[book()], DOCK, None);
             let (feet, _) = stands(&places, &[book()], DOCK);
             assert!((feet.x - stood.0).abs() <= 1.0 && (feet.y - stood.1).abs() <= 1.0, "{dropped:?}: {feet:?}");
         }
+    }
+
+    #[test]
+    fn beside_the_dock_all_of_him_is_seen_also_when_it_grows() {
+        let (_dir, mut places) = places();
+        let is_beside = |feet: NSPoint, end: f64| feet.y == 0.0 && (feet.x - end - HALF).abs() < 1.0;
+        places.put_down(at(1170.0, 0.0), &[book()], DOCK, None);
+        assert!(is_beside(stands(&places, &[book()], DOCK).0, 1156.0));
+        let grown = |width: f64| Some(rect(756.0 - width / 2.0, 0.0, width, 70.0));
+        assert!(is_beside(stands(&places, &[book()], grown(840.0)).0, 1176.0));
+        assert_eq!(stands(&places, &[book()], grown(1100.0)).0.y, 70.0, "it has reached him, and he is on it");
+        // Up to the edge of the display: there is no place beside it any more.
+        places.put_down(at(1500.0, 0.0), &[book()], DOCK, None);
+        assert_eq!(stands(&places, &[book()], grown(1400.0)).0, at(1456.0, 70.0));
+        places.put_down(at(10.0, 0.0), &[book()], DOCK, None);
+        assert_eq!(stands(&places, &[book()], grown(1400.0)).0, at(56.0, 70.0));
+    }
+
+    #[test]
+    fn on_a_dock_that_only_comes_for_a_moment_he_is_over_it_and_goes_down_with_it() {
+        let (_dir, mut places) = places();
+        let hides = Display { free: rect(0.0, 0.0, 1512.0, 950.0), ..book() };
+        // Let go while it is out: on it, behind it, and high above it.
+        for (dropped, stays) in [(70.0, 0.0), (30.0, 0.0), (300.0, 300.0)] {
+            places.put_down(at(700.0, dropped), std::slice::from_ref(&hides), None, Some(63.0));
+            assert_eq!(stands(&places, std::slice::from_ref(&hides), None).0, at(700.0, stays), "{dropped}");
+        }
+        assert_eq!(over(at(700.0, 0.0), Some(63.0)), at(700.0, 63.0));
+        assert_eq!(over(at(700.0, 300.0), Some(63.0)), at(700.0, 300.0));
+        assert_eq!(over(at(700.0, 0.0), None), at(700.0, 0.0));
     }
 
     #[test]

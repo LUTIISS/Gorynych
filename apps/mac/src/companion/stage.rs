@@ -44,6 +44,8 @@ pub enum Touch {
     Left(Left),
     /// The keys that open it from anywhere.
     Call,
+    /// The pointer has touched the lower edge of his display, and a Dock that hides itself may come out.
+    Edge,
 }
 
 /// A press that is not over yet, in the measures of the screen.

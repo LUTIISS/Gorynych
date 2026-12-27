@@ -770,6 +770,7 @@ impl Desk {
                     self.chats.values().chain([&self.main]).map(|sheet| sheet.native().windowNumber()).collect();
                 companion.left(left, &sheets);
             }
+            Touch::Edge => companion.expect_the_dock(),
         }
     }
 

@@ -13,6 +13,7 @@ mod place;
 mod shortcut;
 mod slate;
 mod stage;
+mod tide;
 mod world;
 
 use std::path::Path;
@@ -25,14 +26,16 @@ use gorynych_core::{note, say, word};
 use gorynych_server::companion::{Away, Below, Chosen, Doing, Heads, Key, Mood, Of, Shown, Speech, below, keys};
 use gorynych_server::news::{Kind, News};
 use objc2::MainThreadMarker;
+use objc2_foundation::{NSPoint, NSRect};
 use tray_icon::menu::ContextMenu as _;
 
 use balloon::{Balloon, Said, Words};
 use drawings::Drawn;
-use figure::{Picture, TALL};
-use place::Places;
+use figure::{HALF, Picture, TALL};
+use place::{Display, Places};
 use slate::Slate;
 use stage::Stage;
+use tide::{Step, Tide};
 
 use crate::menus::companion_menu;
 
@@ -75,6 +78,8 @@ pub struct Companion {
     look: Instant,
     /// He is made anew then.
     anew: Option<Instant>,
+    /// A Dock that hides itself, and lifts him when it comes.
+    tide: Tide,
     speech: Speech,
     /// What stands in his balloon, and the name of the news that it is. Without one it is only what he shows, in words.
     balloon: Option<(Words, Option<String>, Balloon)>,
@@ -115,6 +120,7 @@ impl Companion {
             called: false,
             look: Instant::now(),
             anew: None,
+            tide: Tide::default(),
             speech: Speech::default(),
             balloon: None,
             near: false,
@@ -214,8 +220,7 @@ impl Companion {
             balloon.is_near(true);
             (balloon, Instant::now() + READ)
         });
-        let all = world::displays(self.main);
-        if let (Some((balloon, _)), Some((_, display))) = (&self.goodbye, self.places.feet(&all, world::dock(&all))) {
+        if let (Some((balloon, _)), Some((_, display))) = (&self.goodbye, self.place()) {
             balloon.stand(feet, 0.0, display.free);
         }
     }
@@ -250,8 +255,7 @@ impl Companion {
         if self.balloon.as_ref().is_some_and(|(before, of, _)| *before == words && *of == name) {
             return;
         }
-        let all = world::displays(self.main);
-        let Some((feet, display)) = self.places.feet(&all, world::dock(&all)) else { return };
+        let Some((feet, display)) = self.place() else { return };
         let (heard, of) = (self.heard.clone(), name.clone());
         let said = Rc::new(move |said| {
             heard(match (said, &of) {
@@ -316,7 +320,7 @@ impl Companion {
     }
 
     fn leave(&mut self) {
-        (self.stage, self.balloon) = (None, None);
+        (self.stage, self.balloon, self.tide) = (None, None, Tide::default());
     }
 
     /// `speaks`: words come at this moment.
@@ -343,8 +347,7 @@ impl Companion {
 
     /// A new task, or with a chat what comes next in it. He sits down and listens.
     pub fn open_slate(&mut self, chat: Option<&str>) -> Result<()> {
-        let all = world::displays(self.main);
-        let (feet, display) = self.places.feet(&all, world::dock(&all)).context("there is no display")?;
+        let (feet, display) = self.place().context("there is no display")?;
         if self.slate.is_none() {
             let heard = self.heard.clone();
             let left = Rc::new(move |left| heard(Touch::Left(left)));
@@ -430,23 +433,33 @@ impl Companion {
 
     pub fn put_down(&mut self) {
         let Some(stage) = &self.stage else { return };
-        let all = world::displays(self.main);
-        self.places.put_down(stage.feet(), &all, world::dock(&all));
+        let (all, feet) = (world::displays(self.main), stage.feet());
+        let top =
+            all.iter().find(|display| place::has(display.whole, feet)).and_then(|on| self.feel_for_the_dock(feet, on));
+        self.places.put_down(feet, &all, world::dock(&all), top);
         // The hand has carried only what is seen of him.
-        stage.stand(stage.feet());
+        stage.stand(feet);
         self.give_way();
-        self.stand();
+        if self.stand() {
+            self.balloon = None;
+        }
         self.speak();
+        // He may be where a Dock comes out now.
+        self.look = Instant::now();
+    }
+
+    /// Where he belongs at this moment, and on which display.
+    fn place(&self) -> Option<(NSPoint, Display)> {
+        let all = world::displays(self.main);
+        let (feet, display) = self.places.feet(&all, world::dock(&all))?;
+        Some((place::over(feet, self.tide.top()), display.clone()))
     }
 
     /// On his feet where he belongs now, and with his face to the middle of the display. The Dock may have grown or have gone to
-    /// another display, and macOS does not always tell of that.
-    fn stand(&mut self) {
-        let all = world::displays(self.main);
-        let (Some(stage), Some((feet, display))) = (&self.stage, self.places.feet(&all, world::dock(&all))) else {
-            return;
-        };
-        let (before, looks_left) = (stage.feet(), place::is_right_of_the_middle(feet, display));
+    /// another display, and macOS does not always tell of that. Gives whether he has moved.
+    fn stand(&mut self) -> bool {
+        let (Some(stage), Some((feet, display))) = (&self.stage, self.place()) else { return false };
+        let (before, looks_left) = (stage.feet(), place::is_right_of_the_middle(feet, &display));
         let has_moved = (feet.x - before.x).hypot(feet.y - before.y) >= 1.0;
         if has_moved {
             stage.stand(feet);
@@ -454,10 +467,40 @@ impl Companion {
         if stage.looks_left() != looks_left {
             self.change(|picture| picture.looks_left = looks_left);
         }
-        if has_moved {
-            // What he says goes with him.
-            self.balloon = None;
-            self.speak();
+        has_moved
+    }
+
+    /// The pointer is where a Dock that hides itself comes out.
+    pub fn expect_the_dock(&mut self) {
+        self.tide.touched(Instant::now());
+    }
+
+    /// The display at whose lower edge he stands, when a Dock that hides itself may come out there.
+    fn shore(&self) -> Option<NSRect> {
+        const HIGHEST: f64 = 200.0;
+        self.stage.as_ref().filter(|stage| !stage.is_away() && world::dock_hides())?;
+        let (feet, display) = self.place()?;
+        (feet.y - display.whole.origin.y < HIGHEST).then_some(display.whole)
+    }
+
+    /// The upper edge of one that has come out where he is. He is wider than one point, and not as wide as he can reach.
+    fn feel_for_the_dock(&self, feet: NSPoint, display: &Display) -> Option<f64> {
+        let at = |part: f64| world::top_of_the_dock(feet.x + part * HALF, display.whole.origin.y, self.main);
+        world::dock_hides().then(|| [0.0, -0.7, 0.7].into_iter().filter_map(at).reduce(f64::max))?
+    }
+
+    /// Up and down on it.
+    fn ride(&mut self, now: Instant) {
+        let top = self.place().and_then(|(feet, display)| self.feel_for_the_dock(feet, &display));
+        match self.tide.feels(top, now) {
+            // What he says goes with him, as soon as he stands still.
+            Step::Moves => {
+                if self.stand() {
+                    self.balloon = None;
+                }
+            }
+            Step::Rests => self.speak(),
+            Step::Nothing => {}
         }
     }
 
@@ -480,8 +523,13 @@ impl Companion {
                     None => LOOK,
                 };
             self.appear();
-            self.stand();
+            if self.stand() {
+                // What he says goes with him.
+                self.balloon = None;
+                self.speak();
+            }
             self.give_way();
+            self.tide.watch(self.shore(), &self.heard);
             self.look_for_the_pointer(now);
             // Where a program fills the screen he is not there, and then macOS says nothing about him.
             if self.stage.as_mut().is_some_and(|stage| stage.is_in_sight() && stage.is_deaf(self.main, now)) {
@@ -489,6 +537,9 @@ impl Companion {
                 self.leave();
                 self.appear();
             }
+        }
+        if self.tide.next().is_some_and(|due| due <= now) {
+            self.ride(now);
         }
         if let Some(stage) = &mut self.stage {
             stage.turn(now);
@@ -533,7 +584,7 @@ impl Companion {
         let stage = self.stage.as_ref().and_then(Stage::next);
         let slate = self.slate.as_ref().and_then(Slate::ends);
         let goodbye = self.goodbye.as_ref().map(|(_, end)| *end);
-        [looks, self.anew, stage, self.left, self.silence, slate, goodbye].into_iter().flatten().min()
+        [looks, self.anew, self.tide.next(), stage, self.left, self.silence, slate, goodbye].into_iter().flatten().min()
     }
 
     /// Brings what is seen in line with what should be: he comes, goes, or is somebody else.
@@ -547,9 +598,8 @@ impl Companion {
         if self.drawn.is_none() || self.stage.is_some() {
             return;
         }
-        let all = world::displays(self.main);
-        let Some((feet, display)) = self.places.feet(&all, world::dock(&all)) else { return };
-        let picture = Picture { looks_left: place::is_right_of_the_middle(feet, display), ..self.picture() };
+        let Some((feet, display)) = self.place() else { return };
+        let picture = Picture { looks_left: place::is_right_of_the_middle(feet, &display), ..self.picture() };
         let heard = self.heard.clone();
         let mut stage = Stage::new(self.main, picture, feet, Box::new(move |touch| heard(touch)));
         stage.says(self.in_words());

@@ -50,6 +50,42 @@ pub fn dock(all: &[Display]) -> Option<NSRect> {
     (dock.size.width > 0.0 && dock.size.height > 0.0).then_some(dock)
 }
 
+/// It hides until the pointer comes to its edge.
+pub fn dock_hides() -> bool {
+    type Ask = extern "C" fn() -> u8;
+    static ASK: LazyLock<Option<Ask>> = LazyLock::new(|| {
+        unpromised(
+            c"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
+            c"CoreDockGetAutoHideEnabled",
+        )
+    });
+    ASK.is_some_and(|ask| ask() != 0)
+}
+
+/// How high the Dock lies at this place, `x` along the lower edge of a display, `floor`. Nothing: it is not there at this moment. Of one that hides macOS
+/// tells no height, but whose window would get a press.
+pub fn top_of_the_dock(x: f64, floor: f64, main: MainThreadMarker) -> Option<f64> {
+    /// Higher than any Dock is.
+    const HIGHEST: f64 = 220.0;
+    /// So much of its rim lets the mouse through. Measured on macOS 26.7.
+    const RIM: f64 = 2.0;
+    let window_at = |up| {
+        let place = NSPoint { x, y: floor + up };
+        NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(place, 0, main)
+    };
+    let (mut low, mut high) = (3.0, HIGHEST);
+    let dock = window_at(low);
+    // Higher than that it is something else that it shows: a folder that lies open, or all windows at once.
+    if window_at(high) == dock || !is_the_dock(u32::try_from(dock).ok()?) {
+        return None;
+    }
+    while high - low > 0.5 {
+        let middle = f64::midpoint(low, high);
+        if window_at(middle) == dock { low = middle } else { high = middle }
+    }
+    Some(floor + high.round() + RIM)
+}
+
 /// A dock with displays that no graphics card draws, and its driver takes the whole screen all the time to send it there. For macOS that is somebody
 /// who watches, from the first minute to the last.
 const DRIVER: &str = "com.displaylink.DisplayLinkUserAgent";
@@ -137,11 +173,25 @@ pub fn under(place: NSPoint, own: &NSWindow, main: MainThreadMarker) -> Under {
 
 /// How high a window of any app lies.
 fn level_of(window: u32) -> Option<isize> {
+    let level = known_of(window)?.objectForKey(&NSString::from_str("kCGWindowLayer"))?;
+    Some(level.downcast::<NSNumber>().ok()?.as_isize())
+}
+
+fn is_the_dock(window: u32) -> bool {
+    /// `kCGDockWindowLevel`, which AppKit has no name for any more.
+    const LEVEL: isize = 20;
+    let whose = known_of(window).and_then(|known| known.objectForKey(&NSString::from_str("kCGWindowOwnerName")));
+    let is_its =
+        whose.and_then(|whose| whose.downcast::<NSString>().ok()).is_some_and(|whose| whose.to_string() == "Dock");
+    // Its other windows are the picture of the desktop, and what lies over everything when all windows are shown.
+    is_its && level_of(window) == Some(LEVEL)
+}
+
+fn known_of(window: u32) -> Option<Retained<NSDictionary<NSString>>> {
     let all = CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, window)?;
     // SAFETY: an array of macOS is the same thing in both worlds, and it is documented what is in this one.
     let all: Retained<NSArray<NSDictionary<NSString>>> = unsafe { Retained::cast_unchecked(all.into()) };
-    let level = all.firstObject()?.objectForKey(&NSString::from_str("kCGWindowLayer"))?;
-    Some(level.downcast::<NSNumber>().ok()?.as_isize())
+    all.firstObject()
 }
 
 #[cfg(test)]
