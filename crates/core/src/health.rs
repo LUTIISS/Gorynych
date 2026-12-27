@@ -18,6 +18,7 @@ use crate::member::Order;
 use crate::model::{Body, MemberState, TurnStatus};
 use crate::processes::{self, Process};
 use crate::room;
+use crate::trail;
 
 /// Somebody at work has not said or done anything for so long.
 const SILENT: Duration = Duration::from_secs(10 * 60);
@@ -365,6 +366,7 @@ impl Core {
 
     /// What came again stands there only the last time, with how often by then.
     fn with_the_log(mut lines: Vec<String>, last: usize) -> String {
+        const STEPS: usize = 80;
         lines.push("the log, the newest first".into());
         let mut said = HashSet::new();
         let entries = log::last(1_000).into_iter();
@@ -374,6 +376,8 @@ impl Core {
             lines.push(format!("  {at}  {kind} x{times}  {version}  {place}  {what}"));
             lines.extend(trace.lines().map(|line| format!("      {line}")));
         }
+        lines.push("what has gone on, the last at the end".into());
+        lines.extend(trail::last(STEPS).lines().map(|line| format!("  {line}")));
         lines.join("\n")
     }
 

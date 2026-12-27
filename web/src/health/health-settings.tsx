@@ -1,7 +1,7 @@
 import { ChevronRight, CircleCheck, CirclePause, Server, TriangleAlert } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "wouter";
-import { endLeft, free, readDisk, readHealth, readReport, readTroubles, stopMember } from "@/api/calls";
+import { endLeft, explainReport, free, readDisk, readHealth, readReport, readTroubles, stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Disk, Health, Left, Member, Running, Mishap } from "@/api/types";
 import { ChatLink } from "@/components/chat-link";
@@ -10,7 +10,9 @@ import { ProviderMark } from "@/components/provider-mark";
 import { Failure } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { busy, resting, type Want, wantsOf } from "@/health/health";
-import { copyText } from "@/lib/clipboard";
+import { Explained } from "@/falls/explained";
+import { Unfolds } from "@/falls/unfolds";
+import { copyWhenKnown } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { useNow, useWhileSeen } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
@@ -25,6 +27,7 @@ import { Card, Line } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { setSettings, unlessNo, useSetting } from "@/state/settings";
+import { Output } from "@/thread/code-block";
 import { text } from "@/text";
 
 const words = text.health;
@@ -490,16 +493,26 @@ function Troubles({ troubles }: { troubles: Mishap[] }) {
 
 /** The service writes it, the same one as on the page that opens when this one does not (apps/server/src/plain.rs). */
 function Report() {
-  const written = async () => copyText((await readReport()).report);
+  const written = async () => (await readReport()).report;
   return (
-    <Line id="report" className="flex flex-col items-start gap-2 text-small">
+    <Line id="report" className="flex flex-col items-start gap-3 text-small">
       <div className="flex flex-wrap gap-2">
-        <CopyButton value={written} label={words.copy} worded />
+        <CopyButton value={() => copyWhenKnown(written())} label={words.copy} worded />
         <Button asChild variant="ghost">
           <a href="/state">{words.toPlain}</a>
         </Button>
       </div>
       <p className="text-muted-foreground">{words.copyText}</p>
+      <Explained ask={explainReport} />
+      <Unfolds label={words.read}>
+        <WholeReport read={written} />
+      </Unfolds>
     </Line>
   );
+}
+
+function WholeReport({ read }: { read(): Promise<string> }) {
+  const [report, setReport] = useState<string>();
+  useEffect(() => void read().then(setReport, (error) => setReport(problemText(error))), []);
+  return report === undefined ? null : <Output label={words.read}>{report}</Output>;
 }

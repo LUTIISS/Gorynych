@@ -88,6 +88,7 @@ mod talk;
 pub mod tasks;
 mod tools;
 pub mod traces;
+pub mod trail;
 mod transcript;
 pub mod trees;
 pub mod trust;

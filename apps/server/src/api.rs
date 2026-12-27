@@ -227,6 +227,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/app/restart", post(restart))
         .route("/log/reveal", post(reveal_log))
         .route("/health/report", get(report))
+        .route("/health/explain", post(explain_the_report))
         .route("/falls", get(falls))
         .route("/falls/seen", post(have_seen_the_falls))
         .route("/falls/explain", post(explain_the_fall))
@@ -1884,6 +1885,14 @@ async fn report(State(server): Shared, Query(wanted): Query<Wanted>) -> Answer<V
         fall.map_or(rest.clone(), |fall| format!("{}\n\n{rest}", fall.in_short(wanted.whole)))
     };
     Ok(Json(json!({ "report": tokio::task::spawn_blocking(write).await? })))
+}
+
+/// The same report, read by a model of the person because they have pressed.
+async fn explain_the_report(State(server): Shared) -> Answer<Value> {
+    let (way, core) = (plain::step(&server.outside()), server.core.clone());
+    let write = move || core.report(Some((&core.health(), &core.disk())), way);
+    let report = tokio::task::spawn_blocking(write).await?;
+    Ok(Json(json!({ "explained": server.core.explain_the_report(&report).await? })))
 }
 
 async fn falls(State(server): Shared) -> Answer<Value> {

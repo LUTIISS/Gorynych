@@ -62,7 +62,7 @@ test("a stranger gets the names of the functions in an issue, and never the comm
 test("a model explains it only when somebody presses, and a no is said in words", async ({ page, core }) => {
   const { at } = core.falls.falls();
   await page.goto(`${core.url}/board?open=fall&for=${encodeURIComponent(at)}`);
-  const explain = inside(page).getByRole("button", { name: word("Объяснить подробнее", "Explain in more detail") });
+  const explain = inside(page).getByRole("button", { name: word("Объяснить простыми словами", "Explain in plain words") });
   await expect(explain).toBeVisible();
   expect(core.sent("/falls/explain")).toEqual([]);
   core.failures.push({ request: "POST /api/falls/explain", how: "refuse", problem: "Лимит кончился." });

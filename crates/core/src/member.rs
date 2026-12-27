@@ -48,6 +48,25 @@ pub enum Order {
     Leave,
 }
 
+impl Order {
+    /// Which kind it is, for `trail.rs`. What the person has written stays out of that.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Wake => "wake up",
+            Self::Again => "go on with the answer",
+            Self::Add(_) => "take this in as well",
+            Self::Stop => "stop",
+            Self::Answer { allow: true, .. } => "yes",
+            Self::Answer { .. } => "no",
+            Self::Changed => "something was set anew",
+            Self::Outgrown => "the conversation has gone on elsewhere",
+            Self::Rest => "let go of the conversation",
+            Self::Elsewhere => "the person has gone back",
+            Self::Leave => "leave",
+        }
+    }
+}
+
 /// The next message of the queue, ready to be said.
 pub struct Next {
     pub seq: i64,

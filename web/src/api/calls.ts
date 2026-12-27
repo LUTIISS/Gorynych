@@ -129,6 +129,9 @@ export const readTroubles = () => request<Mishap[]>("GET", "/api/health/troubles
 export const readReport = (fall?: string, whole = false) =>
   request<{ report: string }>("GET", `/api/health/report${fall ? `?fall=${id(fall)}&whole=${whole}` : ""}`);
 
+/** The lightest model of the person reads the same report. */
+export const explainReport = () => request<{ explained: string }>("POST", "/api/health/explain", { timeout: LONG });
+
 export const readFalls = () => request<{ falls: Fall[] }>("GET", "/api/falls");
 export const haveSeenFalls = () => request("POST", "/api/falls/seen");
 /** The lightest model reads what is known and says it in plain words. */

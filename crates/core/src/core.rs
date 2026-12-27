@@ -61,6 +61,7 @@ pub use crate::store::Presence;
 use crate::store::{self, Among, Draft, MemberRow, OpenAsk, PushTo, Store, With, Writing, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
+use crate::trail;
 use crate::trust;
 use crate::tunnel::Likeness;
 use crate::voice;
@@ -1701,6 +1702,7 @@ impl Core {
     }
 
     pub(crate) fn order(self: &Arc<Self>, member: &str, order: Order) {
+        trail::step("core", &format!("{} to {}", order.name(), trail::short(member)));
         let mut inner = self.lock();
         let task =
             inner.tasks.entry(member.to_owned()).or_insert_with(|| member::spawn(self.clone(), member.to_owned()));

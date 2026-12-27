@@ -80,6 +80,7 @@ export class HowItIs {
 
   answer(request: string, id: string): unknown {
     if (request === "GET health") return this.health();
+    if (request === "POST health/:id" && id === "explain") return { explained: word("Сейчас всё в порядке. Вчера один раз пропадала связь с Anthropic, это уже позади.", "All is well now. Yesterday the line to Anthropic was gone once, and that is over.") };
     if (request === "GET health/:id") return { disk: this.disk, troubles: this.troubles, report: { report: this.report } }[id];
     return undefined;
   }

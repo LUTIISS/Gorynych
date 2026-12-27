@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use gorynych_core::papers::opens_in_its_program;
-use gorynych_core::{note, word};
+use gorynych_core::{note, trail, word};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSWindow, NSWindowStyleMask,
@@ -88,7 +88,10 @@ impl Sheet {
             // it has a picture of the window kept for every step, 40 to 50 MB each, and it throws the old ones away only after gigabytes.
             // To speak instead of typing. macOS itself asks the person, once.
             .with_permission_handler(|what| match what {
-                PermissionKind::Microphone => PermissionResponse::Allow,
+                PermissionKind::Microphone => {
+                    trail::step("app", "a page wants the microphone");
+                    PermissionResponse::Allow
+                }
                 _ => PermissionResponse::Deny,
             })
             .with_navigation_handler({
@@ -164,6 +167,7 @@ impl Sheet {
     }
 
     pub fn show(&self) {
+        trail::step("app", "a window comes to the front");
         self.window.set_minimized(false);
         self.window.set_visible(true);
         self.window.set_focus();
@@ -183,7 +187,9 @@ impl Sheet {
     /// empty. When it closes, macOS clears the desk away and goes back to the one before, and next time the window opens in its usual size.
     pub fn hide(&self) {
         let window = self.native();
-        if !window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+        let fills = window.styleMask().contains(NSWindowStyleMask::FullScreen);
+        trail::step("app", if fills { "a window that fills the screen is closed" } else { "a window is closed" });
+        if !fills {
             return self.window.set_visible(false);
         }
         // For tao a window that closes is gone, and it would not listen to it any more. It never throws one away by itself.

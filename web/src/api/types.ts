@@ -1286,6 +1286,8 @@ export interface Fall {
   times: number;
   /** What macOS has written down of it. It comes a while after the fall, if at all. */
   trace?: string;
+  /** What had gone on until then, the last at the end. */
+  steps?: string;
   hand?: LookedThrough;
   /** What a model has made of it for the person. */
   explained?: string;

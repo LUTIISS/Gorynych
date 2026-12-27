@@ -16,6 +16,8 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use serde::Serialize;
 
+use crate::trail;
+
 /// So many days are kept, today among them.
 const DAYS: i64 = 7;
 /// In bytes, for one day. What comes later on such a day has most likely been said already.
@@ -97,6 +99,7 @@ pub fn begin(folder: &Path) {
     let day = now().date();
     *lock() = Some(Log { folder: folder.to_owned(), day, seen: HashMap::new() });
     sweep(folder, day);
+    trail::begin(folder);
     let mac = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output();
     let mac = mac.map(|said| String::from_utf8_lossy(&said.stdout).trim().to_owned()).unwrap_or_default();
     event("app", &format!("started, macOS {mac}, {}", std::env::consts::ARCH));
@@ -196,7 +199,7 @@ pub fn place(module: &str, line: u32) -> String {
     format!("{part} {}:{line}", module.replace("::", "/"))
 }
 
-fn now() -> ZonedDateTime {
+pub(crate) fn now() -> ZonedDateTime {
     Timestamp::now().to_zoned_datetime(TimeZone::system())
 }
 
@@ -217,6 +220,7 @@ fn lock_in_time() -> Option<MutexGuard<'static, Option<Log>>> {
 }
 
 fn write_down(place: &str, what: &str, trace: &str, mistake: bool) {
+    trail::step(place, &format!("{}: {what}", if mistake { "MISTAKE" } else { "event" }));
     let Some(mut log) = lock_in_time() else { return };
     if let Some(log) = log.as_mut() {
         log.add(&now(), place, what, trace, mistake);

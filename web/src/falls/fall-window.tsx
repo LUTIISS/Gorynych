@@ -1,5 +1,4 @@
-import { ChevronRight, Sparkles } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { explainFall, haveSeenFalls, readFalls, readReport } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Fall } from "@/api/types";
@@ -15,7 +14,9 @@ import { moment } from "@/lib/time";
 import { useData } from "@/state/data";
 import { Output } from "@/thread/code-block";
 import { text } from "@/text";
+import { Explained } from "./explained";
 import { issueAbout } from "./issue";
+import { Unfolds } from "./unfolds";
 
 interface FallDialogProps {
   open: boolean;
@@ -73,7 +74,7 @@ export function FallDialog({ open, at, onClose }: FallDialogProps) {
           <p>{words.kinds[fall.kind]}</p>
           {fall.hand ? <InHand hand={fall.hand} /> : null}
           <p className="text-soft-foreground">{words.kept}</p>
-          <Explained key={fall.at} fall={fall} />
+          <Explained key={fall.at} before={fall.explained} ask={() => explainFall(fall.at)} />
           {fall.trace ? (
             <Unfolds label={words.report}>
               <Output label={words.report}>{fall.trace}</Output>
@@ -108,59 +109,6 @@ function InHand({ hand: { words: command, chatId } }: { hand: NonNullable<Fall["
       </p>
       <Output label={words.command}>{command}</Output>
       <p className="text-soft-foreground">{words.noMore}</p>
-    </div>
-  );
-}
-
-/** By a model of the person, and only when they want it. What it has said once stays. */
-function Explained({ fall }: { fall: Fall }) {
-  const words = text.falls;
-  const [said, setSaid] = useState(fall.explained);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const explain = async () => {
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      setSaid((await explainFall(fall.at)).explained);
-    } catch (error) {
-      setProblem(problemText(error));
-    }
-    setBusy(false);
-  };
-  if (said)
-    return (
-      <section aria-label={words.explained} className="rounded-xl bg-sunken px-4 py-3 whitespace-pre-line">
-        {said}
-      </section>
-    );
-  return (
-    <div className="flex flex-col items-start gap-1.5">
-      <Button disabled={busy} onClick={() => void explain()}>
-        <Sparkles />
-        {busy ? words.explaining : words.explain}
-      </Button>
-      <p role="status" className={problem ? "text-small text-danger" : "text-small text-muted-foreground"}>
-        {problem ?? words.explainHint}
-      </p>
-    </div>
-  );
-}
-
-function Unfolds({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex min-h-control items-center gap-1.5 self-start rounded-md text-small text-soft-foreground hover:text-foreground"
-      >
-        <ChevronRight className={open ? "size-4 rotate-90" : "size-4"} />
-        {label}
-      </button>
-      {open ? children : null}
     </div>
   );
 }

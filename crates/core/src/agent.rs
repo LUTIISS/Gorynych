@@ -24,6 +24,7 @@ use crate::processes::{Agents, MARK};
 use crate::program::{ENDING, Program};
 use crate::provider::Provider;
 use crate::risk::Need;
+use crate::trail;
 use crate::trust::Trust;
 
 /// Waits until every program has ended by itself, but not for ever.
@@ -316,6 +317,23 @@ impl Knocks {
     }
 }
 
+/// For `trail.rs`: which kind of thing it is, and nothing of what stands in it. What comes many times a second says nothing.
+fn kind_of(out: &Out) -> Option<&'static str> {
+    Some(match out {
+        Out::ToolStart { .. } => "begins to do something",
+        Out::ToolEnd { failed: true, .. } => "has done it, and it failed",
+        Out::ToolEnd { .. } => "has done it",
+        Out::Ask { questions: Some(_), .. } => "has a question",
+        Out::Ask { .. } => "asks whether it may",
+        Out::Before { .. } => "is about to run a command",
+        Out::Turn(TurnStatus::Done, _) => "has finished the answer",
+        Out::Turn(TurnStatus::Failed, _) => "has failed",
+        Out::Turn(..) => "has stopped",
+        Out::Gone(_) => "is gone",
+        _ => return None,
+    })
+}
+
 async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: mpsc::UnboundedSender<Out>) {
     let member = launch.member();
     let place = log::about(launch.provider.program(), member.as_deref());
@@ -344,7 +362,9 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
             return;
         }
     };
+    trail::step(&place, &format!("its program begins, {}", program.pid()));
     let _inside = launch.agents.enter(program.pid(), member);
+    let _until = trail::Until(place.clone(), "its program has ended");
     let mut io = Io::default();
     let mut give_up: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
     // From a message until the end of the answer. It may also begin one by itself.
@@ -361,6 +381,9 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
             }
         }
         for out in io.out.drain(..) {
+            if let Some(kind) = kind_of(&out) {
+                trail::step(&place, kind);
+            }
             match &out {
                 Out::Turn(..) => {
                     (give_up, is_answering) = (None, false);

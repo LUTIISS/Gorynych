@@ -406,17 +406,20 @@ Nobody keeps an eye on it. The page asks every five seconds while the person loo
   it as soon as there is a report: the signal, the thread, and the places of the code (`crates/core/src/fallen.rs`).
 - `GET /api/health/report` is `{ report }`: all of it and the last lines of the log in words, for whoever repairs this. In English, and
   without anything that says whose Mac it is. With `?fall=AT` what is known of that fall stands before it, and with `&whole=true` also the
-  command at which it was. That one is a word of a chat, so only the person puts it in.
+  command at which it was. That one is a word of a chat, so only the person puts it in. At its end stand the last steps of the app
+  (`crates/core/src/trail.rs`): which request came, who was told to do what, which program began and ended, and nothing of what stands in it.
+- `POST /api/health/explain` lets the lightest model of the person read that report and gives `{ explained }`.
 
 ### When the app itself falls
 
-`State.fall` is the last `Fall` as long as nobody has looked at it: `{ at, version, kind, times, trace?, hand?, explained?, seen }`. Every
+`State.fall` is the last `Fall` as long as nobody has looked at it: `{ at, version, kind, times, trace?, steps?, hand?, explained?, seen }`. Every
 change comes as `{ type: "fall", fall }`, with `null` once it was looked at. An end of which nothing is known is not told: the person may have
 ended the app by force themselves.
 
 - `kind` is `endless` (it went in circles until its stack was full), `memory`, `mistake` or `unknown`. `times`: the how-manieth within an hour.
 - `trace` is what macOS has written down of it, names of functions and nothing that the person has. It comes some seconds after the start, or
   minutes.
+- `steps` is what had gone on until then, the last at the end.
 - `hand` is the command that was being looked through: `{ words, memberId, chatId? }`. It is written down before that begins (`in-hand` in the
   folder of the data) and taken away afterwards. A command at which this version has fallen is not looked through again: it is asked about, in
   the mode "Decides on its own" as well, so the same thing does not bring the app down twice.
