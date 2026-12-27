@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isIdle, isInField } from "@/lib/focus";
+import { isIdle } from "@/lib/focus";
 import { isCovered } from "@/state/shortcuts";
 
 type Press = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "isComposing">;
@@ -44,7 +44,8 @@ export function useWalkKeys(walk: (by: 1 | -1) => void) {
       (event) => {
         const focused = document.activeElement;
         const isBesideList = focused?.closest(LIST) != null;
-        const isFree = isMessage(focused) || isBesideList || isIdle(focused) || (event.altKey && !isInField(focused));
+        // Wherever else the focus stands somebody waits for these keys: a message in the line is moved with them, a file is chosen.
+        const isFree = isMessage(focused) || isBesideList || isIdle(focused);
         const by = stepOf(event, {
           isInList: isInList || isBesideList,
           hasWords: isMessage(focused) && focused.value !== "",

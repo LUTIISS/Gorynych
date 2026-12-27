@@ -291,7 +291,7 @@ impl Core {
 /// What the model is told. It knows nothing of this app, and must not make anything up.
 fn question(fall: &Fall) -> String {
     let language = match language::now() {
-        language::Language::Ru => "Russian, addressing the reader as «ты»",
+        language::Language::Ru => "Russian, addressing the reader informally",
         language::Language::En => "English",
     };
     let protected = if fall.hand.is_some() {
