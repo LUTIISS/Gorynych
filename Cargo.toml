@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.16.0"
+version = "0.16.1"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -35,4 +35,5 @@ opt-level = 1
 
 [profile.release]
 lto = "thin"
-strip = true
+# The names of functions stay: without them nobody can read a report of a fall.
+strip = "debuginfo"
