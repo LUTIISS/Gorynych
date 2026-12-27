@@ -55,10 +55,14 @@ const program = ({ desk: words }: Words, signs: Ready["signs"]) => `<div class="
 </div></div>
 </div>`;
 
-const bar = ({ desk: words }: Words, signs: Ready["signs"], menu = words.menu) => `<div class="bar" aria-hidden="true">
+const bar = ({ desk: words }: Words, signs: Ready["signs"], menu = words.menu, first = "") => `<div class="bar"${first ? "" : ' aria-hidden="true"'}>
 ${menu.map((one, place) => (place === 0 ? `<b>${one}</b>` : `<span>${one}</span>`)).join("")}
-<span class="signs">${signs.Search}${signs.Wifi}${signs.BatteryFull}${words.time}</span>
+<span class="signs">${first}${signs.Search}${signs.Wifi}${signs.BatteryFull}<span>${words.time}</span></span>
 </div>`;
+
+/** The VPN of the person as its program shows it up there. It belongs to nobody, and a press switches it off and on (vpn.ts). */
+const shield = (signs: Ready["signs"]) =>
+  `<button type="button" class="shield" role="switch" aria-checked="true">${signs.ShieldCheck}${signs.ShieldOff}VPN</button>`;
 
 /** `open`: whose window stands above it, besides that of the files, which is always there. */
 const dock = ({ mark, signs }: Pick<Ready, "mark" | "signs">, open?: Sign) => {
@@ -66,30 +70,23 @@ const dock = ({ mark, signs }: Pick<Ready, "mark" | "signs">, open?: Sign) => {
   return `<div class="dock" aria-hidden="true">${DOCK.map(([sign, color]) => `<span${runs(sign)} style="background:${color}">${signs[sign]}</span>`).join("")}<span class="open">${mark}</span><i></i><span class="bin">${signs.Trash2}</span></div>`;
 };
 
-/** The shop itself on a phone: what is behind the address of the server. */
-const phone = ({ desk: words }: Words, signs: Ready["signs"]) => `<div class="phone" aria-hidden="true"><div class="glass">
-<p class="clock"><b>14:39</b>${signs.Wifi}${signs.BatteryFull}</p>
-<p class="head"><b>${words.shop}</b><em>${signs.Square}<i>3</i></em></p>
-${MUG}
-<div class="week"><h4>${words.mug}</h4><p>${words.more}</p><span>${words.choose}</span></div>
-</div></div>`;
-
 interface App {
   name: string;
   /** How it was taken down, and the width that it believes to have. */
   page: string;
   wide: number;
-  /** Beside the servers lies a phone with what one of them serves. */
-  hasPhone: boolean;
+  /** Up in the menu bar stands the shield of a VPN. */
+  hasShield?: boolean;
+  /** Where the page itself is on a phone there is room only for the corner of the screen, with the window of one chat. */
+  isCorner?: boolean;
 }
 
-/** The app where it lives. `mark` is what it wears in the Dock there. */
-export const mac = (text: Words, { mark, signs }: Pick<Ready, "mark" | "signs">, { name, page, wide, hasPhone }: App) => `<div class="desk">
+/** The app where it lives. */
+export const mac = (text: Words, { mark, signs }: Pick<Ready, "mark" | "signs">, { name, page, wide, hasShield, isCorner }: App) => `<div class="desk${isCorner ? " corner" : ""}">
 ${hills}
-${bar(text, signs, [name, ...text.desk.ours])}
+${bar(text, signs, [name, ...text.desk.ours], hasShield ? shield(signs) : "")}
 <div class="window" style="--wide:${wide}"><div class="app">${page}</div><div class="buttons" aria-hidden="true"><i></i><i></i><i></i></div></div>
-<div class="shelf">${dock({ mark, signs })}</div>
-${hasPhone ? phone(text, signs) : ""}
+${isCorner ? "" : `<div class="shelf">${dock({ mark, signs })}</div>`}
 </div>`;
 
 /** One line, what it is about, and what one can press. Whatever does nothing here is only drawn. */

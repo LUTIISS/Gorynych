@@ -313,7 +313,7 @@ test("the Tab key leads from the download over the prepared questions to the end
     text.looks.next,
     ...moods.map((name) => text.looks.moods[name]),
     ...deeds.map((name) => text.deeds.names[name]),
-    ...Object.entries(text.news.items).flatMap(([name, [title]]) => [title!, ...(name === "desk" ? [text.out.let, text.desk.allow, text.desk.deny, text.desk.close, text.desk.he] : [])]),
+    ...Object.entries(text.news.items).flatMap(([name, [title]]) => [title!, ...(name === "mind" ? ["Medium"] : [])]),
     text.news.all,
     ...sounds.map((name) => text.tea.tunes[name]),
   ];

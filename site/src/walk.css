@@ -63,6 +63,17 @@
   rotate: calc(var(--way) * 9deg);
 }
 
+/* Red light, in the middle of the jump (vpn.ts) */
+.walker.held svg {
+  animation: none;
+  translate: 0 -12px;
+  rotate: calc(var(--way) * -9deg);
+}
+
+.walker.held svg * {
+  animation-play-state: paused;
+}
+
 .walker.goes {
   opacity: 0;
   translate: calc(var(--way) * 34px) 0;

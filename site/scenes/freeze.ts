@@ -4,7 +4,7 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 import { speak, word } from "../../web/tests/mock/language.ts";
 import { both, drawAgain, faces, nameIn, openApp } from "./camera.ts";
 import { installFreezer, type Kept } from "./in-page.ts";
-import { difference } from "./pictures.ts";
+import { compared } from "./pictures.ts";
 import { type Moment, tell } from "./world.ts";
 import { markAsTaken } from "../../scripts/seen.ts";
 
@@ -134,7 +134,8 @@ async function open(browser: Browser, scene: Scene, size: Size) {
   });
   await scene.act?.(opened.page, size);
   await opened.page.mouse.move(0, 0);
-  await opened.page.waitForTimeout(300);
+  // The button that sends becomes the one that stops after 800 milliseconds, and only then all of it stays as it is (member-chip.tsx in the app).
+  await opened.page.waitForTimeout(700);
   return opened;
 }
 
@@ -171,8 +172,7 @@ for (const [language, size] of [["ru", "wide"], ["ru", "phone"], ["en", "wide"],
   for (const { name, html, real } of taken) {
     await writeFile(join(out, `${size}-${name}.html`), html);
     const page = await drawAgain(browser, { width, height, html: html.replaceAll("%name%", appName), styles, type });
-    const again = await page.screenshot({ animations: "disabled" });
-    const share = await difference(page, real, again);
+    const { again, share } = await compared(page, real);
     if (share > 0.002) {
       isTrue = false;
       const shots = join(import.meta.dirname, "../shots");

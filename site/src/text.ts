@@ -111,28 +111,35 @@ const ru = {
     title: "Свежее из печи",
     words: "Последние пять противней. Всё уже можно скачать.",
     list: "Что нового",
+    /** Whatever can be tried in the window stands at the end, because without scripts there is no window. */
     items: {
+      mind: [
+        "Max: думай, голова, шапку куплю",
+        "Сам Claude Code держит Max только до конца сессии. Здесь хватит одного нажатия, в этом чате или сразу во всех. У каждой из трёх голов ступеньки отдельные, а у поля видно, какая модель ответит и сколько будет думать.",
+        "Нажми Max.",
+      ],
+      history: [
+        "История: кто сидел на моём стуле",
+        "У каждого коммита видно, кто его сделал, в какой ветке и в каком чате. Незакоммиченное тоже видно, вместе с тем, кто над ним сидит. А если это была Маша, так и написано.",
+        "Нажми на любой.",
+      ],
+      vpn: [
+        "Kill switch: замри, отомри",
+        "Пропал VPN: агенты замерли на полуслове. Вернулся: договорили. Хочешь строже? Тогда без VPN macOS не откроет ещё и сайты Anthropic и OpenAI, а то и весь интернет.",
+        "Попробуй: щит вверху, в строке меню.",
+      ],
+      task: [
+        "Задача из GitHub знает, куда идти",
+        "Царь велел: пойди туда, не знаю куда, принеси то, не знаю что. Задача из GitHub знает и то, и другое: с ней в новый чат приходят проект, рабочая копия и первые слова. Одна галочка, и для каждой задачи будет новая копия с отдельной веткой.",
+        "Нажми на любую.",
+      ],
       desk: [
         "Спутник на рабочем столе",
         "Выпусти его, и он встанет на Док, поверх окон. Молчит, пока ничего не изменится. Дай ему задачу, не уходя из другой программы. Что можно отменить, разрешается прямо там, за остальным он ведёт в чат.",
       ],
-      servers: [
-        "Серверы под присмотром",
-        "Всё, что поднято для проекта, стоит рядом с чатом: адрес, память, контейнеры Docker. Останови и запусти снова одним нажатием, без агента. А на телефоне адрес вроде localhost:5173 открывает сам сайт, прямо с твоего Mac.",
-      ],
-      things: [
-        "К прянику прилагается вещь",
-        "Восемь значков и четыре темы приходят за дела, по одной вещи за каждое. Сделанное раньше тоже считается. Не хочешь играть? Открой всё сразу.",
-      ],
-      back: [
-        "Файлы вернутся вместе с сообщением",
-        "Меняешь сообщение, и проект может стать таким, каким был до него. Сначала список, потом твоё «да». Чужие правки останутся, а одно нажатие отменит возврат.",
-      ],
-      macs: [
-        "Чаты другого Mac в том же списке",
-        "Рабочий Mac, Mac mini в шкафу или другая учётка: вставь ссылку оттуда, и чаты здесь. Пиши, разрешай и останавливай, а агенты, подписки и файлы останутся там. Другому компьютеру нужен доступ снаружи.",
-      ],
     },
+    /** Here the words about the kill switch stop as well, as long as the reader has switched the VPN off. */
+    stop: "замерли на полусл",
     all: "Все выпуски на GitHub",
   },
   /** Around the companion on the desktop. What he says and what stands on his keys are the words of the app. */
@@ -159,6 +166,7 @@ const ru = {
     goOn: "Дальше",
     close: "Закрыть",
     he: "Спутник: дать задачу",
+    again: "Новый чат",
   },
   /** The companion on this page (out.ts). */
   out: {
@@ -176,11 +184,15 @@ const ru = {
     listen: "Послушать",
     tunes: { strum: "Гусли", bell: "Колокол", pot: "Горшок" },
     items: [
-      ["Файлы рядом с чатами", "Проект деревом сбоку, и видно, кто сделал правку и в каком чате."],
+      ["Диктовка прямо в поле", "Слова появляются, пока ты говоришь, с отставанием примерно на секунду. Звук с Mac никуда не уходит."],
+      ["Если упадёт, откроется сам и скажет почему", "И продолжит: агент возьмётся за ответ с того же места. После перезагрузки Mac тоже."],
+      ["Зелёные квадратики GitHub в профиле", "Сколько сделано сегодня, за неделю и за год. Поливать не нужно."],
+      ["Серверы под присмотром", "Адрес, память и контейнеры Docker стоят рядом с чатом. А на телефоне localhost открывает сам сайт, прямо с твоего Mac."],
+      ["Файлы рядом с чатами", "Проект деревом сбоку, и видно, кто что поправил. Меняешь сообщение, и файлы снова такие, какими были до него."],
+      ["Чаты другого Mac в том же списке", "Вставь ссылку оттуда. Пишешь и разрешаешь отсюда, агенты и файлы остаются там."],
       ["Границы для агента", "Черту проводишь ты: команду за неё он не выполнит, а покажет тебе."],
       ["По расписанию", "Каждое утро, по будням или прямо сейчас, одним нажатием."],
       ["Чужой проект сначала спросит", "Его хуки, серверы и служебные команды ждут твоего «да»."],
-      ["Оборвалось? Продолжит сам", "После обновления или перезагрузки Mac агент берётся за ответ с того же места."],
       ["Итог задачи", "Что вышло, что проверить и что решить. Отметь строку или скажи, что не так."],
       ["Зайти с чужого компьютера", "Набери там буквы, которые покажет телефон. Через час компьютер всё забудет."],
     ],
@@ -423,27 +435,32 @@ const en: Words = {
     words: "The last five trays, all ready for download.",
     list: "What is new",
     items: {
+      mind: [
+        "Max: put your thinking cap on",
+        "Claude Code itself keeps Max only until the session ends. Here one press is enough, in this chat or in all of them at once. Each of the three heads has stairs of its own, and beside the field you see which model will answer and how hard it will think.",
+        "Press Max.",
+      ],
+      history: [
+        "History: who’s been sitting in my chair",
+        "Every commit says who has made it, on which branch and in which chat. What is not committed yet is there as well, together with whoever sits over it. And if it was Goldilocks, it says so.",
+        "Press any of them.",
+      ],
+      vpn: [
+        "Kill switch: red light, green light",
+        "Your VPN drops: the agents stop in the middle of a word. It is back: they finish the sentence. Want it stricter? Until it is back, macOS also keeps the sites of Anthropic and OpenAI closed, or the whole internet.",
+        "Try it: the shield at the top, in the menu bar.",
+      ],
+      task: [
+        "A GitHub task knows where to go",
+        "The king said: go I know not where, fetch I know not what. A task from GitHub knows both: into a new chat it brings its project, its working copy and the first words. One tick, and every task gets a new copy with a branch of its own.",
+        "Press any of them.",
+      ],
       desk: [
         "A companion on the desktop",
         "Let him out, and he stands on the Dock, over the windows, silent until something has changed. Give him a task without leaving the program you are in. What can be undone is allowed right there, for everything else he leads into the chat.",
       ],
-      servers: [
-        "An eye on the servers",
-        "Everything that runs for a project stands beside the chat: its address, its memory, its Docker containers. Stop it and start it again with a press, no agent needed. And on your phone an address like localhost:5173 opens the site itself, straight from your Mac.",
-      ],
-      things: [
-        "Something to wear with every gingerbread",
-        "Eight icons and four themes come with deeds, one with each. What was done before counts as well. No mood for games? Open everything at once.",
-      ],
-      back: [
-        "Files go back with a message",
-        "Change a message, and the project can be as it was before it. First the list, then your yes. What others have changed stays, and one press takes it all back.",
-      ],
-      macs: [
-        "Chats of another Mac in the same list",
-        "The Mac at work, a Mac mini in the cupboard or another account: paste a link from there, and its chats are here. Write, allow and stop, while agents, subscriptions and files stay there. Another computer needs access from anywhere.",
-      ],
     },
+    stop: "in the middle of a wo",
     all: "All releases on GitHub",
   },
   desk: {
@@ -468,6 +485,7 @@ const en: Words = {
     goOn: "Go on",
     close: "Close",
     he: "The companion: give him a task",
+    again: "New chat",
   },
   out: {
     let: "Let him out onto this page",
@@ -484,11 +502,15 @@ const en: Words = {
     listen: "Listen",
     tunes: { strum: "Gusli", bell: "Bell", pot: "Clay pot" },
     items: [
-      ["Files beside the chats", "The project as a tree at the side, and you see who made a change and in which chat."],
+      ["Dictation right in the field", "The words appear while you are still speaking, about a second behind you. The sound never leaves your Mac."],
+      ["If it crashes, it opens again and says why", "And goes on: the agent takes up the answer from the same place. After a restart of the Mac as well."],
+      ["The green squares of GitHub in your profile", "How much was done today, in a week and in a year. No need to water them."],
+      ["An eye on the servers", "Address, memory and Docker containers stand beside the chat. And on your phone localhost opens the site itself, straight from your Mac."],
+      ["Files beside the chats", "The project as a tree at the side, and you see who has changed what. Change a message, and the files are as they were before it."],
+      ["Chats of another Mac in the same list", "Paste a link from there. You write and allow from here, agents and files stay there."],
       ["Boundaries for an agent", "You draw the line: a command beyond it is not run but shown to you."],
       ["On a schedule", "Every morning, on weekdays, or right now with one press."],
       ["A foreign project asks first", "Its hooks, servers and helper commands wait for your yes."],
-      ["Broken off? It goes on by itself", "After an update or a restart of the Mac the agent takes up the answer from the same place."],
       ["What a task has brought", "What came of it, what to check and what to decide. Tick a line, or say what is wrong with it."],
       ["In from a computer that is not yours", "Type the letters there that your phone shows. In an hour the computer has forgotten everything."],
     ],

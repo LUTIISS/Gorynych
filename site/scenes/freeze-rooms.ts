@@ -4,12 +4,13 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 import type { MockCore } from "../../web/tests/mock/core.ts";
 import { type Language, speak, word } from "../../web/tests/mock/language.ts";
 import { heroes, signs } from "../src/looks.ts";
-import { APP, both, drawAgain, faces, nameIn, openApp, type View } from "./camera.ts";
-import { figuresOf, signsOf, stylesOfFigures } from "./figures.ts";
-import { installFreezer, type Kept } from "./in-page.ts";
-import { dressedUp, onAnotherMac, onItsFeet, runOut, wentTooFar, work } from "./later.ts";
+import { both, drawAgain, faces, nameIn, openApp, type View } from "./camera.ts";
+import { cut, type Part } from "../build/html.ts";
+import { branchesOf, figuresOf, signsOf, stylesOfFigures } from "./figures.ts";
+import { installFreezer, type Kept, type Wish } from "./in-page.ts";
+import { loseTheVpn, onlyOnFridays, onTheBoard, pastOfTheShop, runOut, work, writeLetters } from "./later.ts";
 import { keepDrawings, palettes, stylesOfPalettes } from "./palettes.ts";
-import { difference } from "./pictures.ts";
+import { compared } from "./pictures.ts";
 import { type Moment, tell } from "./world.ts";
 import { markAsTaken } from "../../scripts/seen.ts";
 
@@ -27,7 +28,9 @@ const MEMORY = join(import.meta.dirname, "../node_modules/.rooms");
 const only = process.argv.slice(2);
 const LATIN = await nameIn("en");
 
-type Size = "wide" | "phone";
+/** The third one is the window of a single chat on the Mac, as narrow as the app lets it be. The page shows it where it is on a phone itself. */
+const sizes = ["wide", "phone", "window"] as const;
+type Size = (typeof sizes)[number];
 
 interface Scene {
   name: string;
@@ -40,57 +43,69 @@ interface Scene {
   root?: "body" | "main";
   /** Only the last message of a long conversation with its answer, read from the beginning. */
   isLast?: boolean;
-  /** Somebody stands on the field, and one can choose who. */
+  /** The page draws it as wide as its frame is, and somebody stands on the field: one can choose who. All others keep their width. */
   hasCompanion?: boolean;
-  /** With everything that stands at the left of a window. */
-  hasSide?: boolean;
   before?(core: MockCore): void;
-  act?(page: Page, core: MockCore): Promise<void>;
+  act?: Act;
+  /** What a press on the page can make of it. Every step goes on from the one before, and only these parts of what the app shows then are kept. */
+  steps?: { parts?: Record<string, string>; keep: string[]; all(core: MockCore): [name: string, act: Act][] };
 }
+
+type Act = (page: Page, core: MockCore) => Promise<void>;
 
 const chat = "/chat/cart";
 const wide = { width: 1240, height: 600, light: true };
 const phone = { width: 390, height: 720, light: true, phone: true };
+/** As large as the window on the desktop of the page is, where that is 1440 wide. */
+const desktop = { width: 1040, height: 698 };
+/** High enough for all three answers, one under another. */
+const narrow = { path: "/w/cart", width: 380, height: 1500, light: true };
 /** A conversation is read at its end, however high the window is (rooms.ts). */
 const talk = { talk: ".scroller.unanchored" };
 const parts = { ...talk, dock: "main > div > div:last-child", companion: "[data-companion]" };
 
-/** The last message becomes a field, with the mouse from its corner and with a finger from its menu, and its files are to go back. */
-async function sayAnew(page: Page) {
-  const message = page.getByRole("article", { name: word("Твоё сообщение", "Your message") }).last();
-  const change = message.getByRole("button", { name: word("Изменить сообщение", "Edit your message") });
-  await message.hover();
-  if (await change.isVisible()) await change.click();
-  else {
-    await message.getByRole("button", { name: word("Действия с сообщением", "Actions: your message") }).click();
-    await page.getByRole("menuitem", { name: word("Изменить", "Edit"), exact: true }).click();
-  }
-  const field = page.getByRole("textbox", { name: word("Новый текст сообщения", "New text of the message") });
-  await field.fill(word("То же самое, но без нового файла.", "The same, but without a new file."));
-  await page.getByRole("checkbox", { name: word("Вернуть файлы, какими они были до этого сообщения", "Put files back to how they were before this message") }).check();
-  await page.getByRole("button", { name: word("Вернуть 3 файла и отправить", "Put back 3 files and send") }).waitFor();
+/** Which model answers and how hard it thinks: the button beside the field, and the panel over it. */
+const mind = () => word("Модель и сколько думать", "Model and effort");
+
+async function openMind(page: Page) {
+  await page.getByRole("button", { name: mind() }).click();
+  await page.getByRole("radio", { name: "Max", exact: true }).waitFor();
 }
 
-/** Beside the chat, or over it on a phone: everything that runs for its project. */
-async function lookAtServers(page: Page) {
-  await page.getByRole("main").getByRole("button", { name: word("Показать сводку", "Show the overview") }).click();
-  await page.getByRole("radio", { name: word("Серверы", "Servers") }).check();
-  await page.getByText("postgres:16").waitFor();
+/** One of the steps, by the name that the program gives it. */
+const think = (name: string): Act => (page) => page.getByRole("radio", { name, exact: true }).check();
+
+/** The commits, and not the files in one that is open. */
+const commit = "[data-step] button[aria-expanded]:not([data-step] section *)";
+/** One of them, from the newest on. The one that was open closes by itself. */
+const openCommit = (place: number): Act => async (page) => {
+  // At its first word: the way to the chat has a place of its own, and on a phone that lies in the middle.
+  await page.locator(commit).nth(place).click({ position: { x: 10, y: 10 } });
+  await page.getByRole("region", { name: word("Что изменилось", "What has changed") }).getByRole("list").waitFor();
+};
+
+/** The one that is chosen when the form is taken down. On the page it can be any of them, so its words give way to marks. */
+const CHOSEN = 0;
+const tasksOf = (core: MockCore) => core.above.tasks.shop!.tasks;
+
+/** The first field of a new chat with its list open. */
+async function openTasks(page: Page) {
+  await page.getByRole("combobox", { name: word("Задача", "Task"), exact: true }).click();
+  await page.getByRole("listbox", { name: word("Выбрать из GitHub", "Choose one from GitHub") }).getByRole("option").first().waitFor();
 }
 
-/** Only the shelf with the icons: the themes and the companions stand higher up on the page of the site already. */
-async function lookAtIcons(page: Page) {
-  const icons = page.locator("[data-setting=icons]");
-  await icons.getByRole("radio", { name: word("Колобок", "On the run") }).check();
-  await page.evaluate(() => {
-    const shelf = document.querySelector("[data-setting=icons]")!;
-    for (const one of [...shelf.parentElement!.children]) if (one !== shelf) one.remove();
-  });
+/** The task has brought its project, a copy with a branch and the first words along. */
+async function takeTask(page: Page, core: MockCore) {
+  await openTasks(page);
+  await page.getByRole("option", { name: tasksOf(core)[CHOSEN]!.title }).click();
+  await page.getByRole("textbox", { name: word("Название ветки", "Branch name") }).waitFor();
 }
 
-/** A phone has less room, and with the chats of this Mac folded away those of the other one are seen as well. */
-async function foldAway(page: Page) {
-  if (page.viewportSize()!.width === phone.width) await page.getByRole("button", { name: word("Чаты: Магазин", "Chats: Shop") }).click();
+async function beginWithTask(page: Page, core: MockCore) {
+  await takeTask(page, core);
+  await page.getByRole("button", { name: word("Начать чат", "Start"), exact: true }).click();
+  await page.waitForURL(/\/chat\//);
+  await page.getByText(word("Думает", "Thinking")).first().waitFor();
 }
 
 /** A task on the slate that the companion on the desktop holds out. */
@@ -104,36 +119,77 @@ const scenes = (): Scene[] => [
   { name: "spent", size: "wide", moment: "allowed", view: { path: chat, ...wide }, parts, hasCompanion: true, act: async (_, core) => runOut(core) },
   // Its window is as large as the app opens it on the desktop.
   { name: "slate", size: "wide", moment: "waits", view: { path: "/slate", width: 440, height: 560, light: true }, parts: {}, root: "main", act: writeTask },
-  ...(["wide", "phone"] as const).flatMap((size): Scene[] => {
-    const view = size === "wide" ? wide : phone;
-    const usual = { size, moment: "allowed", view: { path: chat, ...view }, parts: talk } as const;
+  ...(["wide", "window"] as const).flatMap((size): Scene[] => {
+    const now = ".lanes article > div:last-child > p";
+    const usual = { size, moment: "allowed", view: size === "wide" ? { path: chat, ...wide, ...desktop } : narrow, isLast: true } as const;
     return [
-      { ...usual, name: "back", parts: {}, isLast: true, before: wentTooFar, act: sayAnew },
+      { ...usual, name: "vpn", parts: { page: "main", letter: ".lanes article .prose", now }, act: async (_, core) => writeLetters(core) },
       {
         ...usual,
-        name: "macs",
-        view: size === "wide" ? { path: "/chat/~mini~images", ...view, height: 860 } : { path: "/chats", ...view },
-        parts: size === "wide" ? talk : {},
-        hasSide: true,
-        before: onAnotherMac,
-        act: foldAway,
+        name: "vpn-held",
+        parts: { now, line: "[data-top-line]", go: "[data-top-line] button" },
+        async act(_, core) {
+          writeLetters(core);
+          loseTheVpn(core);
+        },
       },
+    ];
+  }),
+  ...(["wide", "phone"] as const).flatMap((size): Scene[] => {
+    const [view, isWide] = [size === "wide" ? wide : phone, size === "wide"];
+    const usual = { size, moment: "allowed", view: { path: chat, ...view }, parts: {} } as const;
+    const field = `[role=combobox][aria-label="${word("Задача", "Task")}"]`;
+    const form: Scene = { ...usual, name: "task", view: { path: "/new?project=shop", ...view, ...(isWide && { width: 1000, height: 671 }) }, root: "body", before: onTheBoard };
+    return [
+      { ...form, parts: { field, option: "[role=option]" }, act: openTasks },
+      { ...form, name: "task-taken", parts: { field, start: "button[type=submit]" }, act: takeTask },
+      // The way back: the plus at the side, or the arrow at the top of a phone.
+      { ...form, name: "task-begun", parts: { again: isWide ? 'a[href="/new"]' : `[data-head] a[aria-label="${word("Назад", "Back")}"]` }, act: beginWithTask },
       {
         ...usual,
-        name: "servers",
-        view: size === "wide" ? { path: chat, ...view, width: 1000, height: 760 } : { path: chat, ...view, height: 860 },
-        parts: {},
+        name: "mind",
+        view: { path: "/chat/fridays", ...view, ...(isWide && desktop) },
         root: "body",
-        before: onItsFeet,
-        act: lookAtServers,
+        parts: {
+          panel: "[role=dialog]",
+          scale: "[data-scale]",
+          means: "[role=dialog] p[aria-live]",
+          foot: "[role=dialog] div:has(> [role=status])",
+          button: `button[aria-label^="${mind()}"]`,
+        },
+        before: onlyOnFridays,
+        act: openMind,
+        steps: {
+          keep: ["panel", "button"],
+          // Medium is what the program does by itself, and here somebody has chosen it. At the end one of them becomes usual.
+          all: () => [
+            ["low", think("Low")],
+            ["high", think("High")],
+            ["xhigh", think("Extra high")],
+            ["max", think("Max")],
+            ["medium", think("Medium")],
+            [
+              "usual",
+              async (page, core) => {
+                await think("Max")(page, core);
+                await page.getByRole("button", { name: word("Так во всех новых чатах", "Use in all new chats") }).click();
+                await page.getByText(word("Теперь так обычно", "This is your usual now")).waitFor();
+              },
+            ],
+          ],
+        },
       },
       {
         ...usual,
-        name: "things",
-        view: size === "wide" ? { path: "/settings/wardrobe", ...view, width: 1000, height: 760 } : { path: "/settings/wardrobe", ...view },
-        parts: {},
-        before: dressedUp,
-        act: lookAtIcons,
+        name: "history",
+        view: { path: "/project/shop/history", ...view, ...(isWide && desktop) },
+        parts: { list: "main .scroller", commit, subject: `${commit} + span > span:first-child` },
+        before: pastOfTheShop,
+        steps: {
+          parts: { details: "[data-step] section" },
+          keep: ["details"],
+          all: ({ above }) => above.pasts.shop!.steps.map((_, place) => [String(place), openCommit(place)]),
+        },
       },
     ];
   }),
@@ -144,14 +200,14 @@ async function open(browser: Browser, scene: Scene) {
     tell(core, scene.moment);
     const companion = scene.hasCompanion ? "maiden" : null;
     core.state.settings = { ...core.state.settings, theme: "light", palette: "newyear", companion, bubbles: [] };
-    if (scene.size === "wide") core.app = { atLogin: false };
+    if (scene.size !== "phone") core.app = { atLogin: false };
     scene.before?.(core);
   });
   const { page, core } = opened;
   page.setDefaultTimeout(8000);
   try {
     const fold = page.getByRole("button", { name: word("Свернуть панель", "Collapse the sidebar") });
-    if (scene.size === "wide" && !scene.hasSide && (await fold.isVisible())) await fold.click();
+    if (scene.size === "wide" && (await fold.isVisible())) await fold.click();
     await scene.act?.(page, core);
   } catch (error) {
     await page.screenshot({ path: join(SHOTS, `broken-${scene.size}-${scene.name}.png`) });
@@ -173,6 +229,24 @@ const shorten = (page: Page, isLast = false) =>
     [...rounds].slice(0, isLast ? -1 : -2).forEach((one) => one.remove());
     talk.scrollTop = isLast ? 0 : talk.scrollHeight;
   }, isLast);
+
+/** A task as the page needs it, to put it where the chosen one stood. */
+interface Taken {
+  number: number;
+  title: string;
+  branch: string;
+  url: string;
+}
+const marks = ({ number, title, branch, url }: Taken) => [[url, "%url%"], [branch, "%branch%"], [title, "%title%"], [`#${number}`, "#%number%"]] as const;
+
+/** The app itself has to show each of these words. Otherwise the marks would stand for something that is not there. */
+function mark(html: string, name: string, task: Taken): string {
+  return marks(task).reduce((all, [words, mark]) => {
+    if (name === "task-taken" && !all.includes(words)) throw new Error(`${name} does not say ${words}`);
+    return all.replaceAll(words, mark);
+  }, html);
+}
+const unmark = (html: string, task: Taken) => marks(task).reduce((all, [words, mark]) => all.replaceAll(mark, words), html);
 
 const file = (size: Size, name: string) => `${size}-${name}.html`;
 const type = await faces();
@@ -203,23 +277,14 @@ async function whole(): Promise<string> {
   return css;
 }
 
-/** The icons in the page itself, for the same reason. */
-async function withIcons(html: string): Promise<string> {
-  let whole = html;
-  for (const [place, name] of html.matchAll(/%icons%([\w-]+\.svg)/g)) {
-    const data = (await readFile(join(APP, "public/icons/choice", name!))).toString("base64");
-    whole = whole.replaceAll(place, `data:image/svg+xml;base64,${data}`);
-  }
-  return whole;
-}
-
 for (const language of ["ru", "en"] as Language[]) {
   speak(language);
   const appName = await nameIn(language);
   const out = join(OUT, language);
   await mkdir(out, { recursive: true });
-  for (const size of ["wide", "phone"] as const) {
+  for (const size of sizes) {
     let styles = "";
+    let chosen: Taken | undefined;
     const taken: { scene: Scene; html: string; real: Buffer }[] = [];
     const known: Record<string, Kept> = JSON.parse(await readFile(join(MEMORY, `${language}-${size}.json`), "utf8").catch(() => "{}"));
     for (const scene of scenes().filter((one) => one.size === size && (only.length === 0 || only.includes(one.name)))) {
@@ -231,17 +296,49 @@ for (const language of ["ru", "en"] as Language[]) {
       await page.evaluate(`(${installFreezer.toString()})()`);
       await shorten(page, scene.isLast);
       await page.waitForTimeout(200);
-      const real = await page.screenshot({ animations: "disabled" });
-      const one = await page.evaluate((wish) => window.freezer.take(wish), { root: scene.root ?? "#root", parts: scene.parts, name: appName });
-      // Folders have the name of the app in Latin letters, in every language.
-      const html = one.html.replaceAll(LATIN, "%latin%");
-      known[scene.name] = one.kept;
+      // The app goes along to the end of what is being written. Here it is read from its beginning.
+      if (scene.isLast) await page.evaluate(() => (document.querySelector(".scroller.unanchored")!.scrollTop = 0));
+      const wish = { root: scene.root ?? "#root", parts: scene.parts, name: appName, isFixed: !scene.hasCompanion };
+      const take = async (wish: Wish) => {
+        const real = await page.screenshot({ animations: "disabled" });
+        const { html, kept } = await page.evaluate((wish) => window.freezer.take(wish), wish);
+        // Folders have the name of the app in Latin letters, in every language.
+        return { html: html.replaceAll(LATIN, "%latin%"), kept, real };
+      };
+      const { kept, real, ...first } = await take(wish);
+      let { html } = first;
+      if (scene.name.startsWith("task")) {
+        const tasks = tasksOf(core);
+        const branches = await branchesOf(tasks);
+        const all = tasks.map(({ number, title, url }, place): Taken => ({ number, title, url, branch: branches[place]! }));
+        await writeFile(join(out, "tasks.json"), JSON.stringify(all));
+        chosen = all[CHOSEN]!;
+        if (scene.name !== "task") html = mark(html, scene.name, chosen);
+      }
+      known[scene.name] = kept;
+      taken.push({ scene, html, real });
+      const pieces: Record<string, Record<string, string>> = {};
+      for (const [step, act] of scene.steps?.all(core) ?? []) {
+        const name = `${scene.name}-${step}`;
+        await act(page, core);
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        const next = await take({ ...wish, parts: { ...scene.parts, ...scene.steps!.parts } });
+        known[name] = next.kept;
+        taken.push({ scene: { ...scene, name }, html: next.html, real: next.real });
+        pieces[step] = Object.fromEntries(
+          scene.steps!.keep.map((part) => {
+            const [{ from, end }] = cut(next.html, part) as [Part];
+            return [part, next.html.slice(from, end)];
+          }),
+        );
+      }
+      if (scene.steps) await writeFile(join(out, `${size}-${scene.name}.json`), JSON.stringify(pieces));
       const all = Object.values(known).reduce(both);
       // Colours and drawings of the themes come from palettes.ts. In the settings the app has all of them on one page.
       styles = (await page.evaluate((kept) => window.freezer.styles(kept), all))
         .replace(/(?:\[data-palette="[^"]+"\],?)+\{[^}]*\}/g, "")
         .replace(/url\("?\/assets\/[^)]+\)/g, "none");
-      taken.push({ scene, html, real });
       await writeFile(join(out, file(size, scene.name)), html);
       console.log(`${language} ${size} ${scene.name} ${Math.round(html.length / 1024)} kB`);
 
@@ -269,9 +366,9 @@ for (const language of ["ru", "en"] as Language[]) {
     for (const { scene, html, real } of taken) {
       const { width, height } = scene.view;
       const attributes = 'class="room" data-wears="newyear" data-time="day"';
-      const page = await drawAgain(browser, { width, height, html: await withIcons(html.replaceAll("%name%", appName).replaceAll("%latin%", LATIN)), styles, type, around, attributes });
-      const again = await page.screenshot({ animations: "disabled" });
-      const share = await difference(page, real, again);
+      const drawn = (chosen ? unmark(html, chosen) : html).replaceAll("%name%", appName).replaceAll("%latin%", LATIN);
+      const page = await drawAgain(browser, { width, height, html: drawn, styles, type, around, attributes });
+      const { again, share } = await compared(page, real);
       // The slate stands at the lower edge of its window, and alone at the upper one. There an eye has to compare the two.
       if (scene.root !== "main" && share > 0.02) broken.push(`${language} ${size} ${scene.name} differs by ${(share * 100).toFixed(1)} %`);
       await writeFile(join(SHOTS, `room-${language}-${size}-${scene.name}-real.png`), real);
@@ -290,9 +387,9 @@ for (const language of ["ru", "en"] as Language[]) {
               [palette, time] as const,
             );
             await page.waitForTimeout(150);
-            const worn = await page.screenshot({ animations: "disabled", path: join(SHOTS, `wears-${palette}-${theme}-frozen.png`) });
             const app = await readFile(join(SHOTS, `wears-${palette}-${theme}-real.png`));
-            const share = await difference(page, app, worn);
+            const { again: worn, share } = await compared(page, app);
+            await writeFile(join(SHOTS, `wears-${palette}-${theme}-frozen.png`), worn);
             if (share > 0.02) broken.push(`${palette} ${theme} differs by ${(share * 100).toFixed(1)} %`);
             console.log(`${palette} ${theme}, ${(share * 100).toFixed(2)} % differs`);
           }

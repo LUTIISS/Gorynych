@@ -52,6 +52,80 @@
   height: 16px;
 }
 
+/* A VPN that can be switched off here. Without it the shield has the colour that the line in the app has as well */
+
+.shield {
+  position: relative;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px 0 7px;
+  background: #3b745a;
+  border: 0;
+  border-radius: 11px;
+  color: #fffaf2;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shield svg + svg,
+.shield[aria-checked="false"] svg {
+  display: none;
+}
+
+.shield[aria-checked="false"] {
+  background: #a84d17;
+}
+
+.shield[aria-checked="false"] svg + svg {
+  display: block;
+}
+
+.shield:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* A finger needs more of it than the bar is high */
+.shield::before {
+  content: "";
+  position: absolute;
+  inset: -12px -9px;
+}
+
+/* It asks to be pressed, until somebody has done that */
+.desk:not([data-tried]) .shield::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 2px solid #3b745a;
+  border-radius: 14px;
+  opacity: 0.5;
+  animation: asks 2.4s ease-out infinite;
+}
+
+@keyframes asks {
+  0%,
+  20% {
+    scale: 0.92 0.8;
+    opacity: 1;
+  }
+
+  80%,
+  100% {
+    scale: 1.12 1.24;
+    opacity: 0;
+  }
+}
+
+/* Red light. In the app nothing of them moves then either */
+[data-held] .app * {
+  animation: none !important;
+}
+
 /* The other program */
 
 .program {
@@ -72,15 +146,16 @@
 .title {
   grid-column: 1 / -1;
   display: flex;
-  gap: 8px;
+  gap: 9px;
   align-items: center;
-  padding: 0 16px;
+  padding: 0 13px;
   border-bottom: 1px solid var(--edge);
 }
 
+/* As large and as far apart as macOS 27 has them */
 :is(.title, .buttons) i {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   background: #d9695a;
   border-radius: 50%;
 }
@@ -95,7 +170,7 @@
 
 .title b {
   flex: 1;
-  margin-right: 52px;
+  margin-right: 69px;
   font-weight: 500;
   text-align: center;
 }
@@ -244,95 +319,15 @@
   transform-origin: 0 0;
 }
 
+/* Their centres are 15.75 from both edges */
 .buttons {
   position: absolute;
-  top: calc(19px * var(--size));
-  left: calc(20px * var(--size));
+  top: calc(8.75px * var(--size));
+  left: calc(8.75px * var(--size));
   display: flex;
-  gap: 8px;
+  gap: 9px;
   transform: scale(var(--size));
   transform-origin: 0 0;
-}
-
-/* What one of the servers serves, in the hand. It reaches over the lower edge, as a hand would hold it there */
-
-.phone {
-  position: absolute;
-  bottom: -34px;
-  left: 92px;
-  width: 214px;
-  height: 442px;
-  padding: 6px;
-  background: #15181a;
-  border-radius: 38px;
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.22),
-    0 26px 60px rgb(0 0 0 / 0.5);
-}
-
-.glass {
-  height: 100%;
-  overflow: hidden;
-  padding: 12px 18px 0;
-  background: var(--paper);
-  border-radius: 32px;
-}
-
-.glass p,
-.glass h4 {
-  margin: 0;
-}
-
-.clock {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  padding-inline: 6px;
-  font-size: 11px;
-}
-
-.clock b {
-  margin-right: auto;
-  font-weight: 600;
-}
-
-.clock svg {
-  width: 13px;
-  height: 13px;
-}
-
-.glass .head {
-  margin-top: 18px !important;
-}
-
-.glass .head b {
-  font-size: 14px;
-}
-
-.glass > svg {
-  display: block;
-  width: 118px;
-  margin: 22px auto 0;
-}
-
-.glass .week {
-  display: block;
-  margin-top: 14px;
-}
-
-.glass .week h4 {
-  font-size: 19px;
-}
-
-.glass .week p {
-  margin-top: 8px;
-  font-size: 11.5px;
-}
-
-.glass .week span {
-  margin-top: 14px;
-  padding: 8px 14px;
-  font-size: 12px;
 }
 
 /* The Dock, and he at its right end: half of him is 50 wide, and he reaches 78 over it */
@@ -373,13 +368,6 @@
 .dock span [fill-rule] {
   width: 56px;
   height: 56px;
-}
-
-/* These have the air around them that the Dock of macOS wants */
-.dock img {
-  flex: none;
-  width: 69px;
-  height: 69px;
 }
 
 /* Whoever has a window has a point under it */
@@ -472,6 +460,22 @@
   box-shadow:
     0 2px 5px rgb(0 0 0 / 0.18),
     0 8px 22px rgb(0 0 0 / 0.26);
+}
+
+/* The window of a single chat, as narrow as the app lets it be, in the corner of a screen. It goes on below the edge */
+.corner .window {
+  --size: 1;
+
+  inset: 40px 10px auto;
+  height: 620px;
+}
+
+.corner .signs > svg:first-of-type {
+  display: none;
+}
+
+.corner .app {
+  --app-height: 620px;
 }
 
 /* On a phone only the corner in which he stands */

@@ -233,12 +233,12 @@ test("what is new is read on the page and seen in a window: one for all where th
   await come(page);
   await page.locator("#news").scrollIntoViewIfNeeded();
   const item = (name: (typeof news)[number]) => page.locator(`[data-news=${name}]`);
-  const shows = { servers: "Контейнеры: shop", things: "За дела", desk: "Claude просит разрешения", back: "Вернуть 3 файла и отправить", macs: "Mac mini" };
+  const shows = { mind: "Сколько думать", history: "Ещё не в коммитах: 2 файла", vpn: "Напишите тем шестерым", task: "Ещё в проекте Магазин", desk: "Claude просит разрешения" };
   for (const name of news) {
     const [title, more] = text.news.items[name] as [string, string];
     await expect(item(name)).toContainText(plain(more));
     await item(name).getByRole("heading", { name: title }).scrollIntoViewIfNeeded();
-    // Only the companion can be answered in his window (desk.spec.ts).
+    // What can be done in the windows themselves is in the files with their names.
     if (isMobile) await expect(item(name).locator(".piece").getByRole("button")).toHaveCount(0);
     else {
       await item(name).getByRole("button", { name: title }).click();
@@ -252,14 +252,15 @@ test("what is new is read on the page and seen in a window: one for all where th
   await expect(page.getByRole("link", { name: text.news.all })).toHaveAttribute("href", /\/releases$/);
 });
 
-test("the keyboard reaches everything that can be pressed there, and in the windows only the companion", async ({ page, browserName, isMobile }) => {
+test("the keyboard reaches everything that can be pressed there, and of the windows only the one that is open", async ({ page, browserName, isMobile }) => {
   test.skip(browserName === "webkit" || isMobile, "Safari goes to buttons only when the person has asked for it");
   await still(page);
   await come(page);
   await theme(page, "graphite").focus();
   const way: string[] = [];
-  const onTheDesk = [text.desk.allow, text.desk.deny, text.desk.close, text.desk.he];
-  for (let press = 0; press < 14 + deeds.length + news.length + onTheDesk.length; press += 1) {
+  // Of the steps one is reached, and the arrows lead to the others.
+  const inTheWindow = ["Medium"];
+  for (let press = 0; press < 14 + deeds.length + news.length + inTheWindow.length; press += 1) {
     way.push(await reached(page));
     await page.keyboard.press("Tab");
   }
@@ -271,7 +272,7 @@ test("the keyboard reaches everything that can be pressed there, and in the wind
     words.next,
     ...moods.map((name) => words.moods[name]),
     ...deeds.map((name) => text.deeds.names[name]),
-    ...news.flatMap((name) => [(text.news.items[name] as [string, string])[0], ...(name === "desk" ? onTheDesk : [])]),
+    ...news.flatMap((name) => [(text.news.items[name] as [string, string])[0], ...(name === news[0] ? inTheWindow : [])]),
   ]);
   await theme(page, "village").focus();
   await page.keyboard.press("Enter");
@@ -294,6 +295,107 @@ for (const language of languages) {
         expect(violations.map(({ id, nodes }) => `${look} by ${time}: ${id} ${nodes.map(({ html }) => html.slice(0, 90)).join()}`)).toEqual([]);
       }
     }
+  });
+}
+
+test("nothing below the list moves when another window is opened, in both languages", async ({ browser }, info) => {
+  test.skip(info.project.name !== "chrome", "the sizes are the same everywhere");
+  for (const language of languages) {
+    for (const width of [1000, 1100, 1200, 1440, 1920, 2560]) {
+      const page = await browser.newPage({ viewport: { width, height: 820 }, locale: language, baseURL: info.project.use.baseURL });
+      await come(page, `/${folderOf(language)}`);
+      const heights = await page.locator(".fresh h3 button").evaluateAll((all) =>
+        all.map((one) => {
+          (one as HTMLElement).click();
+          return Math.round(document.querySelector("#news")!.getBoundingClientRect().height);
+        }),
+      );
+      expect(new Set(heights).size, `${language} at ${width}: ${heights.join(" ")}`).toBe(1);
+      await page.close();
+    }
+  }
+});
+
+test("the app fills its window on the desktop at every width, and is high enough there to be read", async ({ browser }, info) => {
+  test.skip(info.project.name !== "chrome", "the sizes are the same everywhere");
+  for (const [width, height] of [[1000, 700], [1180, 820], [1440, 900], [1920, 950], [2560, 1300], [3440, 1300]] as const) {
+    const page = await browser.newPage({ viewport: { width, height }, locale: "ru-RU", baseURL: info.project.use.baseURL, reducedMotion: "reduce" });
+    await come(page);
+    for (const name of ["mind", "history", "vpn", "task"] as const) {
+      const { aside, high } = await page.locator(`[data-news=${name}] .room`).evaluate((host) => {
+        const [app, window] = [".app", ".window"].map((one) => host.shadowRoot!.querySelector<HTMLElement>(one)!) as [HTMLElement, HTMLElement];
+        return { aside: Math.abs(app.getBoundingClientRect().right - window.getBoundingClientRect().right), high: app.offsetHeight };
+      });
+      expect(aside, `${name} at ${width}`).toBeLessThan(1);
+      expect(high, `${name} at ${width}`).toBeGreaterThan(560);
+    }
+    await page.close();
+  }
+});
+
+test("the three buttons of every window are as large and as far apart as macOS has them, and as far from its corner", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a phone has no such windows");
+  await still(page);
+  await come(page);
+  await expect(page.locator(".fresh .room")).toHaveCount(news.length);
+  /** From the corner of the window to the centres, and from one to the next, in points of the Mac. A window is drawn smaller than it is. */
+  const measure = (corner: DOMRect, all: DOMRect[]) => {
+    const size = all[0]!.width / 14;
+    const middle = ({ left, width }: DOMRect) => left + width / 2;
+    return {
+      size,
+      told: [middle(all[0]!) - corner.left, all[0]!.top + all[0]!.height / 2 - corner.top, middle(all[1]!) - middle(all[0]!), middle(all[2]!) - middle(all[1]!)].map((one) => Math.round((one / size) * 100) / 100),
+    };
+  };
+  const found = await page.evaluate((measure) => {
+    const own = new Function(`return ${measure}`)() as (corner: DOMRect, all: DOMRect[]) => { size: number; told: number[] };
+    const rects = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((one) => one.getBoundingClientRect());
+    const inFrame = (frame: string) => own(rects(document, frame)[0]!, rects(document, `${frame} .lights i`));
+    const onDesk = (name: string) => {
+      const root = document.querySelector(`[data-news=${name}] .room`)!.shadowRoot!;
+      return own(rects(root, ".window")[0]!, rects(root, ".buttons i"));
+    };
+    return [...["#looks .pane"].map(inFrame), ...["mind", "history", "vpn", "task"].map(onDesk)];
+  }, measure.toString());
+  for (const { size, told } of found) {
+    expect(size).toBeGreaterThan(0.5);
+    for (const [place, wanted] of [15.75, 15.75, 23, 23].entries()) expect(told[place]).toBeCloseTo(wanted, 0);
+  }
+});
+
+for (const time of ["night", "day"] as const) {
+  test(`the windows in which something can be done have names and contrast for everybody, in every state: ${time}`, async ({ page }, info) => {
+    test.skip(info.project.name !== "chrome", "the colours are the same everywhere");
+    await still(page);
+    await come(page);
+    await hour(page, time).click();
+    const expectGood = async (name: string) => {
+      const { violations } = await new AxeBuilder({ page }).include(`[data-news=${name}]`).analyze();
+      expect(violations.map(({ id, nodes }) => `${name}: ${id} ${nodes.map(({ html }) => html.slice(0, 90)).join()}`)).toEqual([]);
+    };
+    const inside = (name: string) => page.locator(`[data-news=${name}] .room`);
+    const open = (name: (typeof news)[number]) => page.getByRole("button", { name: text.news.items[name][0]! }).click();
+    await expectGood("mind");
+    await inside("mind").getByRole("radio", { name: "Max" }).check();
+    await expectGood("mind");
+    await inside("mind").getByRole("button", { name: "Так во всех новых чатах" }).click();
+    await expectGood("mind");
+    await open("history");
+    await expectGood("history");
+    await inside("history").getByRole("button", { name: "Фильтр по размеру" }).click();
+    await expectGood("history");
+    await inside("history").getByRole("button", { name: "Корзина больше не теряет товары" }).click();
+    await expectGood("history");
+    await open("vpn");
+    await expectGood("vpn");
+    await inside("vpn").getByRole("switch").click();
+    await expectGood("vpn");
+    await open("task");
+    await expectGood("task");
+    await inside("task").getByRole("option").first().click();
+    await expectGood("task");
+    await inside("task").getByRole("button", { name: "Начать чат" }).click();
+    await expectGood("task");
   });
 }
 
@@ -355,6 +457,8 @@ test("without scripts the rooms still say everything, with a picture, and offer 
   await expect.poll(() => picture.evaluate((one: HTMLImageElement) => one.naturalWidth)).toBeGreaterThan(700);
   await expect(page.getByRole("button")).toHaveCount(0);
   for (const [title] of Object.values(text.news.items)) await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  // There is no window, so nobody is asked to try anything in it.
+  await expect(page.locator(".hint").filter({ visible: true })).toHaveCount(0);
   for (const [title, more] of [...text.oven.betaItems, ...text.oven.soonItems]) await expect(page.getByRole("listitem").filter({ hasText: title })).toContainText(plain(more!));
   await page.close();
 });
@@ -367,7 +471,7 @@ test("whoever turns a tablet gets the windows for that side, and keeps the theme
   await theme(page, "lake").click();
   const titles = page.locator(".fresh h3").getByRole("button");
   await expect(titles).toHaveCount(0);
-  const wide = () => page.locator("[data-news=back] .room").evaluate((host) => (host as HTMLElement).style.width);
+  const wide = () => page.locator("[data-news=history] .room").evaluate((host) => (host as HTMLElement).style.width);
   expect(await wide()).toBe("390px");
   await page.setViewportSize({ width: 1112, height: 834 });
   await expect(titles).toHaveCount(news.length);

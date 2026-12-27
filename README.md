@@ -39,7 +39,7 @@ this app is about.
 - **The servers of a project beside the chat.** Their addresses, their memory, the Docker containers, and which chat each is from. Stop one
   and start it again with a press. On your phone an address like `localhost:5173` opens the site itself, straight from your Mac.
 - **What is done, what is next.** An overview of each chat and each project, a board of all chats, issues and pull requests,
-  working copies.
+  working copies. An issue begins a chat of its own: the project, a copy with a branch and the first words come along.
 - **The history of a project, with its branches.** All commits in one picture: which branch is where, which working copy stands at what, what
   is not committed yet, and in which chat which agent has made it.
 - **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
@@ -48,7 +48,7 @@ this app is about.
 - **On a schedule, or right now.** A message can go out every morning or every three hours by itself. Scheduled chats have a group of
   their own, and a button runs one without waiting for the clock.
 - **The limits of all subscriptions** in sight, and how they were used over time.
-- **Speaking instead of typing.** Whisper writes it down on your Mac.
+- **Speaking instead of typing.** Whisper writes it down on your Mac, and the words appear in the field while you are still speaking.
 - **A chronicle of what you have done together**, as gingerbreads that you can take into your hand and turn. An icon or a theme comes with
   each of them.
 

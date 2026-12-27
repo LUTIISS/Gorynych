@@ -33,7 +33,7 @@ test("he is met on the way, one of him at a time, and stands on what is there", 
   const all = complaints(page);
   await come(page);
   const places = await placesOf(page);
-  expect(places).toEqual(isMobile ? ["deeds", "tea", "asked", "yours"] : ["deeds", "tea", "oven", "asked", "yours"]);
+  expect(places).toEqual(isMobile ? ["deeds", "tea", "asked", "yours"] : ["deeds", "news", "tea", "oven", "asked", "yours"]);
   for (const name of places) {
     await goTo(page, name);
     await expect(walker(page)).toHaveCount(1);
@@ -46,20 +46,22 @@ test("he is met on the way, one of him at a time, and stands on what is there", 
   expect(all).toEqual([]);
 });
 
-test("as long as his desktop is in the window he is there, and when another one takes its place he climbs onto it", async ({ page, isMobile }) => {
+test("he sits on the window with what is new, and as long as his own desktop is in it he is there and not on it", async ({ page, isMobile }) => {
   test.skip(isMobile, "on a phone the windows lie beside each other");
   await come(page);
   await page.locator("#news").scrollIntoViewIfNeeded();
   await expect(page.locator("[data-news=desk] .room")).toBeAttached();
   await page.evaluate(() => scrollTo({ top: document.querySelector("#news .fresh")!.getBoundingClientRect().top + scrollY - innerHeight * 0.45, behavior: "instant" }));
-  await page.waitForTimeout(500);
-  await expect(walker(page)).toHaveCount(0);
-  await page.locator("[data-news=back] h3 button").click();
-  await expect(ledge(page, "news").locator(".walker")).toBeVisible();
-  const [feet, top] = await Promise.all([walker(page).evaluate((one) => one.getBoundingClientRect().bottom), page.locator("[data-news=back] .pane").evaluate((one) => one.getBoundingClientRect().top)]);
-  expect(feet).toBeCloseTo(top!, 0);
+  const expectOn = async (name: string) => {
+    await expect(ledge(page, "news").locator(".walker")).toBeVisible();
+    const [feet, top] = await Promise.all([walker(page).evaluate((one) => one.getBoundingClientRect().bottom), page.locator(`[data-news=${name}] .pane`).evaluate((one) => one.getBoundingClientRect().top)]);
+    expect(feet).toBeCloseTo(top!, 0);
+  };
+  await expectOn("mind");
   await page.locator("[data-news=desk] h3 button").click();
   await expect(walker(page)).toHaveCount(0);
+  await page.locator("[data-news=history] h3 button").click();
+  await expectOn("history");
 });
 
 test("a press makes him do his little thing, and then he is as he was", async ({ page }) => {
@@ -110,6 +112,7 @@ test("an answer that is opened makes him glad, and he looks after whoever goes o
 
 test("whoever has let him out does not meet him as well, and whoever has sent him away does not meet him again", async ({ page, isMobile }) => {
   await come(page);
+  if (!isMobile) await page.locator("[data-news=desk] h3 button").click();
   await page.locator("[data-news=desk] .pane").scrollIntoViewIfNeeded();
   await page.getByRole("button", { name: out.let }).click();
   await goTo2(page, "tea");

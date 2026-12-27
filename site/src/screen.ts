@@ -15,6 +15,16 @@ export function seal(one: HTMLElement, isSealed = true) {
   else one.removeAttribute("aria-hidden");
 }
 
+/** The same for everything in there but these, which can be pressed. What leads to them stays open as well. */
+export function sealAllBut(within: ParentNode, these: readonly Element[]) {
+  for (const one of within.children) {
+    if (!(one instanceof HTMLElement)) continue;
+    const leadsThere = these.some((other) => one.contains(other));
+    seal(one, !leadsThere);
+    if (leadsThere && !these.includes(one)) sealAllBut(one, these);
+  }
+}
+
 /** One taken page of the app in a place of its own, so that its styles and those of the site do not meet. */
 export class Screen {
   readonly host: HTMLElement;

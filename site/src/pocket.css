@@ -1,0 +1,128 @@
+/* The phone around the window (pocket.ts). `--k` is the size of its screen compared with the real one */
+
+.bezel {
+  inset: calc(-11px * var(--k) - 1px);
+  background: #08080a;
+  border-radius: calc(66px * var(--k));
+  box-shadow:
+    0 0 0 1.5px #5b5c61,
+    0 0 0 3px #1b1b1e,
+    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
+    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
+}
+
+.lock {
+  inset: 0;
+  background: #101013;
+  color: #f3f3f5;
+  font-family: var(--face);
+  font-size: calc(15px * var(--k));
+  line-height: 1.35;
+  text-align: center;
+}
+
+.lock .day {
+  padding-top: calc(78px * var(--k));
+  color: #cacad1;
+  font-size: calc(19px * var(--k));
+  font-weight: 500;
+}
+
+.lock .time {
+  font-size: calc(92px * var(--k));
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.notice {
+  display: flex;
+  gap: calc(11px * var(--k));
+  width: calc(370px * var(--k));
+  margin: calc(56px * var(--k)) auto 0;
+  padding: calc(13px * var(--k));
+  background: #303035;
+  border-radius: calc(24px * var(--k));
+  text-align: start;
+  opacity: 0;
+  transform: translateY(calc(26px * var(--k))) scale(0.96);
+  transition:
+    opacity 0.3s,
+    transform 0.5s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.called .notice {
+  opacity: 1;
+  transform: none;
+}
+
+.notice svg {
+  flex: none;
+  width: calc(38px * var(--k));
+  height: calc(38px * var(--k));
+  margin-top: calc(2px * var(--k));
+}
+
+.notice div {
+  flex: 1;
+  min-width: 0;
+}
+
+.notice p:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.notice b {
+  font-weight: 600;
+}
+
+.notice span {
+  color: #b4b4bd;
+  font-size: calc(13px * var(--k));
+}
+
+.island {
+  top: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(390px * var(--k));
+  height: calc(54px * var(--k));
+  padding: 0 calc(28px * var(--k)) 0 calc(36px * var(--k));
+  color: #f3f3f5;
+  font-family: var(--face);
+  font-size: calc(16px * var(--k));
+  translate: -50% 0;
+}
+
+.island b {
+  width: calc(66px * var(--k));
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.island.open b {
+  opacity: 1;
+}
+
+/* Over the app and not over the locked screen */
+.island.open {
+  color: var(--foreground, #f3f3f5);
+}
+
+.island i {
+  width: calc(118px * var(--k));
+  height: calc(34px * var(--k));
+  background: #000;
+  border-radius: 99px;
+}
+
+.island svg {
+  width: calc(66px * var(--k));
+  fill: currentColor;
+}

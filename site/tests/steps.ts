@@ -163,5 +163,6 @@ export const reached = (page: Page): Promise<string> =>
   page.evaluate(() => {
     let at = document.activeElement;
     while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-    return (at?.getAttribute("aria-label") ?? at?.textContent ?? "").replace(/\s+/g, " ").trim();
+    const label = at instanceof HTMLInputElement ? at.labels?.[0] : undefined;
+    return (at?.getAttribute("aria-label") ?? (label ?? at)?.textContent ?? "").replace(/\s+/g, " ").trim();
   });

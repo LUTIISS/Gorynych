@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { fontFaces, writeFonts } from "./build/fonts.ts";
 import { grain, mottle } from "./build/grain.ts";
 import { cut, inside } from "./build/html.ts";
@@ -29,7 +29,8 @@ const app = join(here, "..");
 const paths = (await readFile(join(app, "packaging/icons/mark-bare.svg"), "utf8")).match(/<path [^>]+>/g)!;
 const sheet = '<rect width="64" height="64" rx="14" fill="#242428"/>';
 const mark = `<svg viewBox="0 0 64 64" fill-rule="evenodd" aria-hidden="true">${sheet}${paths.join("")}</svg>`;
-const tight = (css: string) => css.replace(/\/\*[^]*?\*\//g, "").replace(/\s*\n\s*/g, " ").trim();
+/** Styles in as few letters as they need. Those of the app come as the browser has written them down, with a blank after every colon. */
+const tight = async (css: string) => (await transform(css, { loader: "css", minify: true })).code.trim();
 
 async function script(path: string) {
   const { outputFiles } = await build({
@@ -60,7 +61,7 @@ async function scenesOf(language: Language, size: "wide" | "phone") {
   const [first, ...more] = parts(chat, "round").map((round) => withNow(round, now));
   const thread = inside(chat, cut(chat, "thread")[0]!);
   const opening = chat.slice(0, thread.from) + first! + chat.slice(thread.end);
-  const css = (await frozen(language, `${size}.css`)) + tight(await source("src/screen.css"));
+  const css = await tight((await frozen(language, `${size}.css`)) + (await source("src/screen.css")));
 
   const story = await scene("story");
   return {
@@ -96,10 +97,14 @@ const figures = JSON.parse(await rooms("figures.json")) as Record<string, Record
 const figureStyles = await rooms("figures.css");
 const signs = JSON.parse(await rooms("signs.json")) as Record<Sign, string>;
 /** What the companion says looks the same in the window and out of it. */
-const balloon = tight(await source("src/balloon.css"));
+const balloon = await tight(await source("src/balloon.css"));
 const colours = await rooms("palettes.css");
 /** What the figures are made of, for the page as it comes. */
 const inks = /(?<=^:root\{)[^}]+/.exec(colours)![0];
+
+/** How hard an agent can think, from the least on, and what its program does by itself. */
+const LEVELS = ["low", "medium", "high", "xhigh", "max"];
+const USUAL = "Medium";
 
 /** The rooms after the film, with the windows of a Mac or with those of a phone. The chat that wears the themes is the same in both. */
 async function roomsOf(language: Language, size: "wide" | "phone"): Promise<RoomPack> {
@@ -107,42 +112,78 @@ async function roomsOf(language: Language, size: "wide" | "phone"): Promise<Room
   const taken = async (name: string) =>
     (await rooms(`${language}/${name}.html`))
       .replaceAll("%name%", nameIn(language))
-      .replaceAll("%latin%", product.latin)
-      .replaceAll("%icons%", `${up}icons/`);
+      .replaceAll("%latin%", product.latin);
+  const partOf = (html: string, name: string) => {
+    const [part] = cut(html, name);
+    if (!part) throw new Error(`no ${name}`);
+    const { from, end } = inside(html, part);
+    return { whole: html.slice(part.from, part.end), inside: html.slice(from, end) };
+  };
   const part = async (name: string) => {
     const html = await taken(`wide-${name}`);
-    const [talk, dock] = ["talk", "dock"].map((one) => cut(html, one)[0]!).map(({ from, end }) => html.slice(from, end));
-    return { talk: talk!, dock: dock! };
+    return { talk: partOf(html, "talk").whole, dock: partOf(html, "dock").whole };
   };
-  const own = tight(await source("src/room-inside.css")) + figureStyles;
-  const styles = await rooms(`${language}/${size}.css`);
-  const chat = size === "wide" ? styles : await rooms(`${language}/wide.css`);
+  /** The kill switch is shown on a Mac, also where the page is on a phone. */
+  const onTheMac = size === "wide" ? size : "window";
+  const held = await taken(`${onTheMac}-vpn-held`);
+  /** What a press makes of a scene, step by step: only the parts that change. */
+  const steps = async <Part extends string>(name: string) => JSON.parse(await rooms(`${language}/${name}.json`)) as Record<string, Record<Part, string>>;
+  const minds = await steps<"panel" | "button">(`${size}-mind`);
+  const footOf = (html: string) => partOf(html, "foot").whole;
+  const here = footOf(minds.max!.panel);
+  if (!here.includes(USUAL)) throw new Error(`the panel does not say that ${USUAL} is usual`);
+  const own = (await source("src/room-inside.css")) + figureStyles;
+  const styles = async (name: string) => tight((await rooms(`${language}/${name}.css`)) + own);
   return {
     palettes: colours.replaceAll('url("drawings/', `url("${up}drawings/`),
     names: texts[language].looks.heroes,
     figures: figures as RoomPack["figures"],
-    chat: { styles: chat + own, html: await taken("wide-chat"), moods: { works: await part("works"), needed: await part("needed"), spent: await part("spent") } },
+    chat: { styles: await styles("wide"), html: await taken("wide-chat"), moods: { works: await part("works"), needed: await part("needed"), spent: await part("spent") } },
     news: {
       // The same as those of the chat, unless these windows are of another size.
-      styles: size === "wide" ? undefined : styles + own,
-      desk: balloon + tight(await source("src/desk.css")),
+      styles: size === "wide" ? undefined : await styles("phone"),
+      desk: balloon + (await tight(await source("src/desk.css"))),
       html: Object.fromEntries(
         await Promise.all(
           news.map(async (name) => {
             if (name === "desk") return [name, desk(texts[language], { mark, signs, slate: await taken("wide-slate") })];
-            const page = await taken(`${size}-${name}`);
-            if (size === "phone") return [name, page];
-            // In the wardrobe another icon is chosen, and the Dock shows what comes of that.
-            const worn = name === "things" ? `<img src="${up}icons/bun.svg" alt="">` : mark;
-            return [name, mac(texts[language], { mark: worn, signs }, {
+            const page = await taken(`${name === "vpn" ? onTheMac : size}-${name}`);
+            const isCorner = size === "phone";
+            if (isCorner && name !== "vpn") return [name, page];
+            return [name, mac(texts[language], { mark, signs }, {
               name: nameIn(language),
               page,
-              wide: { servers: 1000, things: 1000, back: 940, macs: 1040 }[name],
-              hasPhone: name === "servers",
+              wide: isCorner ? 380 : name === "task" ? 1000 : 1040,
+              hasShield: name === "vpn",
+              isCorner,
             })];
           }),
         ),
       ) as RoomPack["news"]["html"],
+      mind: {
+        steps: LEVELS.map((level) => {
+          const { panel, button } = minds[level]!;
+          return { panel: partOf(panel, "panel").inside, button: partOf(button, "button").inside };
+        }),
+        foots: {
+          program: footOf(await taken(`${size}-mind`)),
+          here: here.replace(USUAL, "%usual%"),
+          same: footOf(minds[USUAL.toLowerCase()]!.panel),
+          usual: footOf(minds.usual!.panel),
+        },
+      },
+      history: Object.values(await steps<"details">(`${size}-history`)).map(({ details }) => details),
+      vpn: {
+        styles: size === "wide" ? undefined : await styles("window"),
+        line: partOf(held, "line").whole,
+        held: partOf(held, "now").inside,
+      },
+      task: {
+        tasks: JSON.parse(await rooms(`${language}/tasks.json`)),
+        taken: await taken(`${size}-task-taken`),
+        begun: await taken(`${size}-task-begun`),
+        again: texts[language].desk.again,
+      },
     },
     out: { ...texts[language].out, download: texts[language].download },
   };
@@ -161,13 +202,13 @@ const fonts = await writeFonts(join(out, "fonts"), {
   page: `${JSON.stringify(words)}${product.name}${product.latin}`,
   screens: JSON.stringify([windows, words.map(({ lock }) => lock)]),
 });
-const css = tight(await source("src/page.css"));
+const css = fontFaces(fonts) + (await source("src/page.css"));
 const early = await script("src/early.ts");
 const stills = [...sceneNames.slice(0, -1), "looks"].flatMap((name) => [`stills/${name}-wide.webp`, `stills/${name}-phone.webp`]);
 for (const { language, wide, phone, rooms } of windows) {
   const folder = join(out, folderOf(language));
   await mkdir(join(folder, "stills"), { recursive: true });
-  const styles = (fontFaces(fonts) + css).replaceAll('url("', `url("${folderOf(language) && "../"}`);
+  const styles = await tight(css.replaceAll('url("', `url("${folderOf(language) && "../"}`));
   const sleeper = figures.ilya!.sleeps!;
   const html = page(language, { mark, styles, early, wide: wide.first, phone: phone.first, sleeper });
   await writeFile(join(folder, "index.html"), html);
@@ -182,21 +223,19 @@ for (const { language, wide, phone, rooms } of windows) {
     await cp(join(here, kept), join(folder, name)).catch(() => console.warn(`${kept} is missing: pnpm stills`));
   }
 }
-await writeFile(join(out, "404.html"), missing({ styles: fontFaces(fonts) + css + tight(await source("src/missing.css")) }));
+await writeFile(join(out, "404.html"), missing({ styles: await tight(css + (await source("src/missing.css"))) }));
 await writeFile(join(out, "sitemap.xml"), sitemap());
 await writeFile(join(out, "robots.txt"), robots());
 await writeFile(join(out, "CNAME"), new URL(product.address).hostname);
 await writeFile(join(out, "site.js"), await script("src/main.ts"));
 // Nobody needs it for the first screen, so it is a file of its own.
-await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")) + (await source("src/asked.css")) + (await source("src/last.css")) + (await source("src/out.css")) + (await source("src/walk.css")))}${balloon}`);
+await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${await tight((await source("src/pocket.css")) + (await source("src/rooms.css")) + (await source("src/deeds.css")) + (await source("src/asked.css")) + (await source("src/last.css")) + (await source("src/out.css")) + (await source("src/walk.css")))}${balloon}`);
 await writeFile(join(out, "grain.png"), grain());
 await writeFile(join(out, "mottle.png"), mottle());
 await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));
 await cp(join(app, "web/public/icons/apple-touch-icon.png"), join(out, "icon.png"));
 
 await cp(join(here, "scenes/frozen/rooms/drawings"), join(out, "drawings"), { recursive: true });
-// All that the app can wear in the Dock, for the window with its wardrobe.
-await cp(join(app, "web/public/icons/choice"), join(out, "icons"), { recursive: true, filter: (path) => !path.endsWith(".png") });
 // Ready as it comes from the workshop: the engine, a room with a table, and a picture of each gingerbread.
 await cp(join(here, "things"), join(out, "things"), { recursive: true });
 await mkdir(join(out, "sounds"));

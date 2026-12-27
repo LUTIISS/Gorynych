@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 
-/** The companions and the small signs as the app draws them, by its own code and without a browser. */
+/** The companions and the small signs as the app draws them, and names that it gives, by its own code and without a browser. */
 
 const WEB = join(import.meta.dirname, "../../web");
 
@@ -62,6 +62,13 @@ export const signsOf = (names: readonly string[]) =>
   export const signs = Object.fromEntries(${JSON.stringify(names)}.map((name) => [name, renderToStaticMarkup(createElement(all[name]))]));
 `,
     "signs",
+  );
+
+/** What the app would call the branch of each of these tasks. */
+export const branchesOf = (tasks: readonly { number: number; title: string }[]) =>
+  madeBy<string[]>(
+    `import { branchFor } from "@/task/where"; export const names = ${JSON.stringify(tasks)}.map((task) => branchFor(task, []));`,
+    "names",
   );
 
 /** How their parts move and what colours some of them have by name, in the words of the app. */

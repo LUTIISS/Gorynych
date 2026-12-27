@@ -49,7 +49,7 @@ export class Out {
     element.querySelector(".cross")!.addEventListener("click", () => this.hide());
     this.balloon.addEventListener("click", ({ target }) => (target as Element).closest("button, a") && this.hush());
     document.body.append(element);
-    new IntersectionObserver(([entry]) => this.reach(entry!.isIntersecting)).observe(end);
+    new IntersectionObserver((entries) => this.reach(entries.at(-1)!.isIntersecting)).observe(end);
     addEventListener("scroll", () => this.wake(), { passive: true });
   }
 

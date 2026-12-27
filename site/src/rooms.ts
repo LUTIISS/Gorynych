@@ -1,9 +1,13 @@
 import { Desk, type Figures } from "./desk.ts";
 import { find } from "./dress.ts";
 import { companions, FIRST, type Hero, heroes, type Look, type Mood, type News } from "./looks.ts";
+import { ProjectHistory } from "./history.ts";
+import { type MindPack, MindPanel } from "./mind.ts";
 import { Out, type OutWords } from "./out.ts";
 import { Walk } from "./walk.ts";
-import { seal } from "./screen.ts";
+import { seal, sealAllBut } from "./screen.ts";
+import { TaskForm, type TaskPack } from "./task.ts";
+import { Vpn, type VpnPack } from "./vpn.ts";
 
 /** What the build has put together for this side of the page: the rooms, their styles, and who lives in them. */
 export interface RoomPack {
@@ -13,7 +17,7 @@ export interface RoomPack {
   figures: Figures;
   chat: { styles: string; html: string; moods: Record<"works" | "needed" | "spent", Record<"talk" | "dock", string>> };
   /** Without styles they have those of the chat. The desktop has some of its own, and on it lies a window of the app or a part of it. */
-  news: { styles?: string; desk: string; html: Record<News, string> };
+  news: { styles?: string; desk: string; html: Record<News, string>; mind: MindPack; history: string[]; vpn: VpnPack & { styles?: string }; task: TaskPack };
   out: OutWords;
 }
 
@@ -86,16 +90,18 @@ const chatPlace: Placing = (wide, high) => {
   return { wide: own, high: high / (wide / own), scale: wide / own };
 };
 
-/** What is new stands on the desktop of a Mac, which is as large as its frame. The windows on it have their own measure (desk.css). */
+/** What is new stands on the desktop of a Mac. It is always 848 wide, and everything on it has that measure (desk.css). */
 const wideNews: Placing = (wide, high) => {
-  const scale = clamp(0.66, wide / 848, 1.25);
-  return { wide: wide / scale, high: high / scale, scale };
+  const scale = wide / 848;
+  return { wide: 848, high: high / scale, scale };
 };
+/** These two stand on the desktop of a Mac also where the page is on a phone, and one sees its corner. */
+const ON_A_DESK: readonly News[] = ["vpn", "desk"];
 /** The app on a phone, a little smaller than it is, or the corner of a desktop. */
 const phoneNews =
   (name: News): Placing =>
   (wide, high) => {
-    const own = name === "desk" ? 400 : 390;
+    const own = ON_A_DESK.includes(name) ? 400 : 390;
     return { wide: own, high: high / (wide / own), scale: wide / own };
   };
 
@@ -222,9 +228,7 @@ class Life {
     const allow = root.querySelector<HTMLElement>("[data-part=allow]");
     seal(host, !allow);
     if (!allow) return;
-    for (let one = allow; one.parentElement; one = one.parentElement) {
-      for (const other of one.parentElement.children) if (other !== one && other instanceof HTMLElement) seal(other);
-    }
+    sealAllBut(root, [allow]);
     allow.addEventListener("click", () => {
       const isByKeys = allow.matches(":focus-visible");
       this.become("done");
@@ -246,22 +250,49 @@ function canBeMoved(list: HTMLElement, isSo: boolean) {
   else list.removeAttribute("tabindex");
 }
 
+/** What somebody can do something with. Whoever comes back to it finds it as it was. */
+interface Live {
+  open(): void;
+  close?(): void;
+}
+
+interface AboutNews {
+  who(): Hero;
+  /** The companion is out on the page. */
+  isOut(): boolean;
+  /** All agents stand still, or go on. */
+  onHold(isHeld: boolean): void;
+}
+
 /**
  * The windows of what is new. Where there is room they take turns in one place, and a press on the words brings the one that belongs to
  * them. On a phone they lie beside each other, and there is nothing to press.
  */
-function showNews({ chat, figures, news: { styles = chat.styles, desk: onTheDesk, html } }: RoomPack, isWide: boolean, who: () => Hero, isOut: () => boolean) {
+function showNews({ chat, figures, news }: RoomPack, isWide: boolean, { who, isOut, onHold }: AboutNews) {
+  const { styles = chat.styles, desk: onTheDesk, html } = news;
   const list = find(document, ".fresh");
   let desk: Desk | undefined;
+  const live = new Map<HTMLElement, Live>();
   const items = [...list.querySelectorAll<HTMLElement>("[data-news]")];
   canBeMoved(list, !isWide);
   const show = (one: HTMLElement) => {
-    // Whoever comes back to the desktop finds it as it was.
-    if (one.dataset.news === "desk" && !one.classList.contains("shown")) desk?.begin();
+    if (!one.classList.contains("shown")) live.get(one)?.open();
     for (const item of items) {
+      if (item !== one && item.classList.contains("shown")) live.get(item)?.close?.();
       item.classList.toggle("shown", item === one);
       item.querySelector("button")?.setAttribute("aria-expanded", String(item === one));
     }
+  };
+  /** The window begins to live. */
+  const enliven = (name: News, { host, root }: Room, item: HTMLElement): Live => {
+    seal(host, false);
+    if (name === "mind") return new MindPanel(root, news.mind);
+    if (name === "history") return new ProjectHistory(root, news.history, isStill());
+    if (name === "vpn") return new Vpn(root, news.vpn, find(item, ".piece p"), isStill(), onHold);
+    if (name === "task") return new TaskForm(root, news.task, find(root, isWide ? ".app" : ".body"));
+    desk = new Desk(root, figures, who(), isStill());
+    desk.leave(isOut());
+    return desk;
   };
   for (const [place, item] of items.entries()) {
     const name = item.dataset.news as News;
@@ -270,12 +301,11 @@ function showNews({ chat, figures, news: { styles = chat.styles, desk: onTheDesk
     // One after the other, so that whoever scrolls at this moment does not feel it.
     setTimeout(() => {
       const placing = isWide ? wideNews : phoneNews(name);
-      if (name !== "desk") return void new Room(pane, isWide ? styles + onTheDesk : styles, html[name], placing);
-      // On a phone as well it is a part of the Mac.
-      const { host, root } = new Room(pane, chat.styles + onTheDesk, html[name], placing);
-      seal(host, false);
-      desk = new Desk(root, figures, who(), isStill());
-      desk.leave(isOut());
+      // The slate of the companion is that of the Mac, also on a phone, and the window with the kill switch is one of its own there.
+      const own = name === "desk" ? chat.styles : ((name === "vpn" && news.vpn.styles) || styles);
+      const one = enliven(name, new Room(pane, isWide || ON_A_DESK.includes(name) ? own + onTheDesk : own, html[name], placing), item);
+      live.set(item, one);
+      if (isWide && !item.classList.contains("shown")) one.close?.();
     }, place * 60);
     const title = find(item, "h3");
     const words = title.textContent!;
@@ -286,7 +316,11 @@ function showNews({ chat, figures, news: { styles = chat.styles, desk: onTheDesk
     item.onclick = isWide ? () => show(item) : null;
   }
   show(items[0]!);
-  return () => desk;
+  return {
+    desk: () => desk,
+    /** Others come in their place, because somebody has turned the tablet. */
+    end: () => live.forEach((one) => one.close?.()),
+  };
 }
 
 /** Nothing moves where nobody looks: a page that is only open does not cost a battery anything (`--moves` in rooms.css). */
@@ -308,20 +342,22 @@ export function furnish() {
   /** Who stands on the field of the chat and who stands on the desktop is one and the same. */
   let who = companions[FIRST];
   let isOut = false;
-  let desk: () => Desk | undefined;
-  let isFurnished = false;
+  let windows: ReturnType<typeof showNews> | undefined;
+  let walk: Walk | undefined;
   globalThis.rooms = (pack) => {
-    desk = showNews(pack, wide.matches, () => who, () => isOut);
+    const isFurnished = windows !== undefined;
+    windows?.end();
+    windows = showNews(pack, wide.matches, { who: () => who, isOut: () => isOut, onHold: (isHeld) => walk?.hold(isHeld) });
     if (isFurnished) return;
-    isFurnished = true;
     const fresh = find(document, ".fresh");
-    // For whoever wants no motion he stays in his window.
-    const walk = new Walk(pack.figures, who);
+    for (const hint of fresh.querySelectorAll<HTMLElement>(".hint")) hint.hidden = false;
+    walk = new Walk(pack.figures, who);
     const goes = (isGone: boolean) => {
       isOut = isGone;
-      desk()?.leave(isOut);
-      walk.leave(isOut || !out!.isWanted);
+      windows!.desk()?.leave(isOut);
+      walk!.leave(isOut || !out!.isWanted);
     };
+    // For whoever wants no motion he stays in his window.
     const out = isStill() ? undefined : new Out(pack.figures, pack.out, who, find(document, ".apart"), goes);
     const letOut = find<HTMLButtonElement>(document, ".let-out");
     letOut.hidden = !out;
@@ -333,9 +369,9 @@ export function furnish() {
     const meet = (next: Hero) => {
       who = next;
       life.meet(who);
-      desk()?.meet(who);
+      windows!.desk()?.meet(who);
       out?.meet(who);
-      walk.meet(who);
+      walk!.meet(who);
     };
     const life = new Life(pack, meet);
     new Wardrobe(out ? [fresh, out.element] : [fresh], (look) => meet(companions[look]));

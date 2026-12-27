@@ -105,17 +105,24 @@ export function installFreezer() {
   // Drawing itself needs these, whatever the styles say.
   const DRAWS = new Set([
     ..."class style placeholder rows type checked disabled width height".split(" "),
-    ..."viewBox preserveAspectRatio vector-effect transform fill stroke d x y r points".split(" "),
+    ..."viewBox preserveAspectRatio vector-effect transform fill stroke opacity clip-path d x y r points".split(" "),
   ]);
   const isDrawn = (name: string) =>
-    DRAWS.has(name) || /^(stroke|fill)-|^(c|r)[xy]$|^[xy][12]$|^data-(part|scroll|chat)$/.test(name);
+    DRAWS.has(name) || /^(stroke|fill)-|^(c|r)[xy]$|^[xy][12]$|^data-(part|scroll|chat|beside-list)$/.test(name);
 
-  /** Takes out of the page itself what nobody would see, before anybody looks which rules it needs. Its picture is taken already. */
-  const leaveOut = (from: HTMLElement, isFixed: boolean) => {
+  /** A field with words of the person, which nobody sees in an attribute before it is asked for them. */
+  const isWrittenIn = (one: Element): one is HTMLInputElement => one instanceof HTMLInputElement && one.type === "text" && one.value !== "";
+
+  /**
+   * Takes out of the page itself what nobody would see, before anybody looks which rules it needs. Its picture is taken already. What comes back puts
+   * everything into its place again: the app may go on, and be taken down once more.
+   */
+  const leaveOut = (from: HTMLElement, isFixed: boolean): (() => void) => {
     const gone: Element[] = [];
     const rooms: [HTMLElement, string][] = [];
     for (const one of from.querySelectorAll<HTMLElement>("*")) {
-      if (!(one instanceof HTMLElement) || one.querySelector("[data-part]")) continue;
+      // The styles of the app itself stand in its body as well.
+      if (!(one instanceof HTMLElement) || one.matches("link, style, script") || one.querySelector("[data-part]")) continue;
       const { display, opacity } = getComputedStyle(one);
       if (display === "none") {
         if (isFixed && !one.matches("[data-part]")) gone.push(one);
@@ -123,11 +130,22 @@ export function installFreezer() {
       // Buttons that only show themselves under a hand keep their room, and nothing else of them comes along.
       else if (opacity === "0" && one.childElementCount > 0) rooms.push([one, `width:${one.offsetWidth}px;height:${one.offsetHeight}px`]);
     }
-    for (const one of gone) one.remove();
+    const undo: (() => void)[] = [];
+    for (const one of gone) {
+      const place = new Comment();
+      one.replaceWith(place);
+      undo.push(() => place.replaceWith(one));
+    }
     for (const [one, room] of rooms) {
+      const [inside, had] = [[...one.childNodes], one.style.cssText];
       one.replaceChildren();
       one.style.cssText += room;
+      undo.push(() => {
+        one.replaceChildren(...inside);
+        one.style.cssText = had;
+      });
     }
+    return () => undo.reverse().forEach((back) => back());
   };
 
   const take = ({ root, parts, name, isFixed = false }: Wish): Taken => {
@@ -138,7 +156,7 @@ export function installFreezer() {
       if (found.length === 0) throw new Error(`no ${part} at ${selector}`);
       for (const one of found) one.setAttribute("data-part", part);
     }
-    leaveOut(from, isFixed);
+    const putBack = leaveOut(from, isFixed);
     const kept: Kept = {};
     const classes = new Set<string>();
     const attributes = new Set<string>();
@@ -164,14 +182,18 @@ export function installFreezer() {
     for (const one of from.querySelectorAll("*")) {
       if (one.scrollTop || one.scrollLeft) one.setAttribute("data-scroll", `${one.scrollLeft} ${one.scrollTop}`);
       if (one instanceof HTMLInputElement) one.toggleAttribute("checked", one.checked);
+      if (isWrittenIn(one)) one.setAttribute("value", one.value);
     }
     const copy = from.cloneNode(true) as HTMLElement;
+    putBack();
+    for (const mark of ["data-part", "data-scroll"]) {
+      for (const one of from.querySelectorAll(`[${mark}]`)) one.removeAttribute(mark);
+    }
     for (const one of copy.querySelectorAll("script, link, .sr-only, [hidden], [role=status]:empty")) one.remove();
     for (const one of [copy, ...copy.querySelectorAll("*")]) {
-      // The icons of the app lie beside the page (build.ts). No other picture comes along.
-      const icon = one instanceof HTMLImageElement ? one.getAttribute("src")?.split("/icons/choice/")[1] : undefined;
-      for (const { name } of [...one.attributes]) if (!isDrawn(name) && !attributes.has(name)) one.removeAttribute(name);
-      if (icon) one.setAttribute("src", `%icons%${icon}`);
+      for (const { name } of [...one.attributes]) {
+        if (!isDrawn(name) && !attributes.has(name) && !(name === "value" && isWrittenIn(one))) one.removeAttribute(name);
+      }
       const left = [...one.classList].filter((name) => classes.has(name));
       if (left.length > 0) one.setAttribute("class", left.join(" "));
       else one.removeAttribute("class");
@@ -179,7 +201,7 @@ export function installFreezer() {
     // A page has one main part, and that is not in the picture of a window.
     const html = (root === "#root" ? copy.innerHTML : copy.outerHTML)
       .replaceAll(name, "%name%")
-      .replaceAll("<!-- -->", "")
+      .replace(/<!--.*?-->/g, "")
       .replace(/<(\/?)main\b/g, "<$1div");
     return { html, kept };
   };
@@ -199,7 +221,8 @@ export function installFreezer() {
           for (const name of rule.style) if (name.startsWith("--")) names.add(name);
           return undefined;
         }
-        const own = selectors.map((selector) => (selector === "body" ? ".body" : selector));
+        // There is no root element in there. What the app says about something in a page like this one is said about it plainly.
+        const own = selectors.map((selector) => (selector === "body" ? ".body" : selector.replace(/^(?::root|html)[^\s>+~]*\s+(?=\S)/, "")));
         return `${own.join(",")}{${rule.style.cssText}}`;
       },
       (rule) => {

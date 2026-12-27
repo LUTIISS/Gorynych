@@ -679,10 +679,10 @@ body > .ground {
 
 .lights {
   position: absolute;
-  top: calc(19px * var(--scale));
-  left: calc(20px * var(--scale));
+  top: calc(8.75px * var(--scale));
+  left: calc(8.75px * var(--scale));
   display: flex;
-  gap: calc(8px * var(--scale));
+  gap: calc(9px * var(--scale));
   opacity: 0;
 }
 
@@ -691,133 +691,18 @@ body > .ground {
 }
 
 .lights i {
-  width: calc(12px * var(--scale));
-  height: calc(12px * var(--scale));
+  width: calc(14px * var(--scale));
+  height: calc(14px * var(--scale));
   background: var(--lights);
   border-radius: 50%;
 }
 
-/* The phone around the window. `--k` is the size of its screen compared with the real one */
-
-.bezel {
-  position: absolute;
-  inset: calc(-11px * var(--k) - 1px);
-  visibility: hidden;
-  background: #08080a;
-  border-radius: calc(66px * var(--k));
-  box-shadow:
-    0 0 0 1.5px #5b5c61,
-    0 0 0 3px #1b1b1e,
-    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
-    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
-}
-
-.lock {
-  position: absolute;
-  inset: 0;
-  visibility: hidden;
-  background: #101013;
-  color: #f3f3f5;
-  font-family: var(--face);
-  font-size: calc(15px * var(--k));
-  line-height: 1.35;
-  text-align: center;
-}
-
-.lock .day {
-  padding-top: calc(78px * var(--k));
-  color: #cacad1;
-  font-size: calc(19px * var(--k));
-  font-weight: 500;
-}
-
-.lock .time {
-  font-size: calc(92px * var(--k));
-  font-weight: 500;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-
-.notice {
-  display: flex;
-  gap: calc(11px * var(--k));
-  width: calc(370px * var(--k));
-  margin: calc(56px * var(--k)) auto 0;
-  padding: calc(13px * var(--k));
-  background: #303035;
-  border-radius: calc(24px * var(--k));
-  text-align: start;
-  opacity: 0;
-  transform: translateY(calc(26px * var(--k))) scale(0.96);
-  transition:
-    opacity 0.3s,
-    transform 0.5s cubic-bezier(0.2, 0.9, 0.25, 1);
-}
-
-.called .notice {
-  opacity: 1;
-  transform: none;
-}
-
-.notice svg {
-  flex: none;
-  width: calc(38px * var(--k));
-  height: calc(38px * var(--k));
-  margin-top: calc(2px * var(--k));
-}
-
-.notice div {
-  flex: 1;
-  min-width: 0;
-}
-
-.notice p:first-child {
-  display: flex;
-  justify-content: space-between;
-  gap: 1em;
-}
-
-.notice b {
-  font-weight: 600;
-}
-
-.notice span {
-  color: #b4b4bd;
-  font-size: calc(13px * var(--k));
-}
-
+/* The phone around the window comes later in the film, and what it looks like comes with the rooms (pocket.css) */
+.bezel,
+.lock,
 .island {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: calc(390px * var(--k));
-  height: calc(54px * var(--k));
-  padding: 0 calc(28px * var(--k)) 0 calc(36px * var(--k));
   visibility: hidden;
-  color: #f3f3f5;
-  font-family: var(--face);
-  font-size: calc(16px * var(--k));
-  translate: -50% 0;
-}
-
-.island b {
-  width: calc(66px * var(--k));
-  font-weight: 600;
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-
-.island.open b {
-  opacity: 1;
-}
-
-/* Over the app and not over the locked screen */
-.island.open {
-  color: var(--foreground, #f3f3f5);
+  position: absolute;
 }
 
 [data-time="day"] .screen {
@@ -827,18 +712,6 @@ body > .ground {
 /* By day the grain makes the ground a little darker, and the line around a neck has to be like the ground */
 [data-time="day"] :is(.necks, .lair, .asleep) {
   --ground: color-mix(in srgb, var(--raised) 97.5%, #000);
-}
-
-.island i {
-  width: calc(118px * var(--k));
-  height: calc(34px * var(--k));
-  background: #000;
-  border-radius: 99px;
-}
-
-.island svg {
-  width: calc(66px * var(--k));
-  fill: currentColor;
 }
 
 @media (forced-colors: active) {

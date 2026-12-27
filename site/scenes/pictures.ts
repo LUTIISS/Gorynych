@@ -48,3 +48,16 @@ export const difference = (page: Page, one: Buffer, other: Buffer): Promise<numb
     },
     [one.toString("base64"), other.toString("base64")] as const,
   );
+
+/**
+ * A picture of the page as it stands now, and the share of it that looks different from the one it should look like. Once in a while Chrome puts a
+ * picture together from four copies of its first quarter. Such a one is taken again, and the next one is right.
+ */
+export async function compared(page: Page, real: Buffer): Promise<{ again: Buffer; share: number }> {
+  const take = async () => {
+    const again = await page.screenshot({ animations: "disabled" });
+    return { again, share: await difference(page, real, again) };
+  };
+  const first = await take();
+  return first.share > 0.1 ? take() : first;
+}

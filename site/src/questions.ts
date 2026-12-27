@@ -1,5 +1,5 @@
 import { find } from "./dress.ts";
-import { seal } from "./screen.ts";
+import { seal, sealAllBut } from "./screen.ts";
 import type { Talk } from "./talk.ts";
 
 const names = ["Claude", "Codex", "Antigravity"];
@@ -19,9 +19,7 @@ export class Questions {
     this.talk = talk;
     this.group = talk.screen.part("ready");
     this.says = find(document, ".stage [role=status]");
-    for (let one = this.group; one.parentElement; one = one.parentElement) {
-      for (const other of one.parentElement.children) if (other !== one && other instanceof HTMLElement) seal(other);
-    }
+    sealAllBut(talk.screen.root, [this.group]);
     [...this.group.children].forEach((chip, place) => {
       const words = chip.querySelector("button");
       chip.addEventListener("click", () => {

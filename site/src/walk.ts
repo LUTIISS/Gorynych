@@ -71,6 +71,16 @@ export class Walk {
     if (isElsewhere) this.go();
   }
 
+  /** Red light: whoever sits on the window with the kill switch has just jumped up, and stays in the air until they go on. */
+  hold(isHeld: boolean) {
+    const { element, name, place } = this;
+    if (name !== "news" || element.parentElement !== place) return;
+    clearTimeout(this.later);
+    if (isHeld) this.show(1);
+    element.classList.toggle("held", isHeld);
+    if (!isHeld) this.play();
+  }
+
   private get name(): string | undefined {
     return this.place?.dataset.ledge;
   }
@@ -90,7 +100,7 @@ export class Walk {
     this.place = ledge;
     clearTimeout(this.later);
     const enter = () => {
-      element.classList.remove("goes");
+      element.classList.remove("goes", "held");
       ledge.append(element);
       this.show(0);
       this.keepInside();
@@ -124,6 +134,7 @@ export class Walk {
   }
 
   private play() {
+    if (this.element.classList.contains("held")) return;
     this.show(1);
     clearTimeout(this.later);
     this.later = window.setTimeout(() => this.show(0), LITTLE);

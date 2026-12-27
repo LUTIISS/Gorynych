@@ -13,11 +13,15 @@ const him = (page: Page) => page.getByRole("complementary", { name: out.label })
 const himself = (page: Page) => him(page).getByRole("button", { name: out.label, exact: true });
 const letOut = (page: Page) => page.getByRole("button", { name: out.let });
 
+/** Where there is room the windows take turns, and his is not the first one. */
+const openHis = (page: Page) => page.getByRole("button", { name: news.items.desk[0]! }).click();
+
 /** To his window, which comes when somebody is near. */
 async function come(page: Page) {
   await page.goto("/");
   await page.locator("#looks").scrollIntoViewIfNeeded();
   await expect(page.locator(".wardrobe")).toBeVisible();
+  if (await page.locator(".fresh h3").getByRole("button").count()) await openHis(page);
   await page.locator("[data-news=desk] .pane").scrollIntoViewIfNeeded();
   await expect(desk(page)).toBeAttached();
 }
@@ -100,6 +104,7 @@ test("whoever turns a tablet while he is out finds only one of him", async ({ pa
   // The windows for this side come one after the other.
   await expect(page.locator(".fresh h3").getByRole("button")).toHaveCount(Object.keys(news.items).length);
   await expect(page.locator(".fresh .room")).toHaveCount(Object.keys(news.items).length);
+  await openHis(page);
   await expect(desk(page).locator(".dock")).toBeVisible();
   await expect(onTheDesk(page, words.he)).toHaveCount(0);
   await expect(him(page)).toBeVisible();

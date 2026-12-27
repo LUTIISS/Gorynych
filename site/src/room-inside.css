@@ -33,14 +33,78 @@
   overflow: visible;
 }
 
-/* The yes that Claude waits for */
-[data-part="allow"]:hover {
+/* The yes that Claude waits for, and the button that begins a chat */
+:is([data-part="allow"], [data-part="start"]):hover {
   background-color: var(--primary-hover);
 }
 
-[data-part="allow"]:focus-visible {
+:is([data-part="allow"], [data-part="start"], [data-part="field"], [data-part="again"], [data-part="go"], [data-part="commit"], [data-part="foot"] button):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+:is([data-part="option"], [data-part="field"], [data-part="again"]) {
+  cursor: pointer;
+}
+
+/* In the list one of them is marked. That is the one under the pointer, as in the app */
+[data-part="option"]:hover,
+[data-part="option"]:focus-visible {
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+[data-part="option"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:is(ul:hover, ul:focus-within) [data-part="option"]:not(:hover, :focus-visible) {
+  background-color: transparent;
+}
+
+/* A list that opens under a field ends above the lower edge of the window, which is another one in every browser */
+[style*="--radix-popper-available-height"] {
+  --radix-popper-available-height: calc(var(--app-height) - 209px) !important;
+}
+
+/* The panel with the steps stands on its button (mind.ts) and ends below the head of the chat. Where the window is low the list of the models gives way */
+[data-part="panel"],
+:has(> [data-part="panel"]) {
+  --panel-bottom: 70px;
+  --radix-popper-available-height: calc(var(--app-height) - var(--panel-bottom) - 64px) !important;
+}
+
+[data-part="scale"] label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+}
+
+/* A row of the history lights up as a whole, and stays so while it is open */
+[data-part="commit"] {
+  cursor: pointer;
+}
+
+:has(> [data-part="commit"][aria-expanded="true"]) {
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+@media (hover: hover) {
+  :is([data-part="scale"] label:hover, [data-part="foot"] button:hover, :has(> [data-part="commit"]:hover)) {
+    background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+  }
+
+  [data-part="foot"] button:first-child:hover {
+    border-color: var(--input);
+  }
+}
+
+/* What a window says for those who listen */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 @media (prefers-reduced-motion: reduce) {

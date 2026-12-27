@@ -34,11 +34,11 @@ export class Desk {
       // What was pressed is gone, and the keyboard goes on with him.
       if (isByKeys && key.getClientRects().length === 0) this.find<HTMLElement>(".figure").focus();
     });
-    this.begin();
+    this.open();
   }
 
   /** As it was: somebody waits for a yes. */
-  begin() {
+  open() {
     this.show("asks", "needed");
   }
 
@@ -49,7 +49,7 @@ export class Desk {
 
   /** There is only one of him. While he is out on the page nobody stands on this Dock. */
   leave(isOut: boolean) {
-    if (!isOut && this.find<HTMLElement>(".he").hidden) this.begin();
+    if (!isOut && this.find<HTMLElement>(".he").hidden) this.open();
     this.find<HTMLElement>(".he").hidden = isOut;
   }
 

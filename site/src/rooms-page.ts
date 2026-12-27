@@ -74,11 +74,11 @@ ${heading("news", words.title, escape)}
 <ol class="fresh" data-wears="${looks[0]}" aria-label="${escape(words.list)}" tabindex="0">
 ${news
   .map((name, place) => {
-    const [title, more] = words.items[name] as [string, string];
+    const [title, more, hint] = words.items[name] as [string, string, string?];
     return `<li${place === 0 ? ' class="shown"' : ""} data-news="${name}">
 <div class="piece">
 <h3>${escape(title)}</h3>
-<p>${escape(more)}</p>${name === "desk" ? `\n<button type="button" class="let-out" hidden>${escape(out.let)}</button>` : ""}
+<p${name === "vpn" ? ` data-stop="${escape(words.stop)}"` : ""}>${escape(more)}${hint ? ` <span class="hint" hidden>${escape(hint)}</span>` : ""}</p>${name === "desk" ? `\n<button type="button" class="let-out" hidden>${escape(out.let)}</button>` : ""}
 </div>
 ${pane()}
 </li>`;
@@ -93,14 +93,14 @@ const PLAY = `<svg viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0v12l10-6z
 
 /** What is smaller than the rest of it. The sounds are those of the app, and nobody hears one without a press. */
 const teaOf = ({ tea: words }: Words, up: string, escape: Escape) => {
-  const line = ([what, more]: string[], beside = "") => `<li><b>${escape(what!)}.</b> ${escape(more!)}${beside}</li>`;
+  const line = ([what, more]: string[], below = "") => `<li><b>${escape(what!)}.</b> ${escape(more!)}${below}</li>`;
   const tunes = sounds.map((name) => `<button type="button" data-sound="${up}sounds/${name}.wav">${PLAY}${escape(words.tunes[name])}</button>`);
   return `<section class="room-part tea" aria-labelledby="tea-title">
 <h3 id="tea-title">${escape(words.title)}</h3>
 ${ledge("tea")}
 <ul>
-${line(words.sounds, `<div class="tunes" role="group" aria-label="${escape(words.listen)}" hidden>${tunes.join("")}</div>`)}
 ${words.items.map((item) => line(item)).join("\n")}
+${line(words.sounds, `<div class="tunes" role="group" aria-label="${escape(words.listen)}" hidden>${tunes.join("")}</div>`)}
 </ul>
 </section>`;
 };
