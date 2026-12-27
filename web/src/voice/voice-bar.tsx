@@ -1,10 +1,11 @@
 import { X } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useSlow } from "@/lib/use-slow";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
+import type { Phase } from "./dictation";
 import { Elapsed, Level } from "./level";
 import { MicrophoneButton } from "./microphone-button";
 import { OpenSettings } from "./open-settings";
@@ -25,7 +26,7 @@ interface VoiceBarProps {
 export function VoiceBar({ voice, children, className }: VoiceBarProps) {
   const { written, phase: { name } } = voice;
   const isUsual = name === "idle" || name === "silent";
-  const isHasty = useHaste(isUsual);
+  const notInHaste = useHaste(name);
   useVoiceKeys(voice);
   return (
     <div className="grid grid-cols-1 *:col-start-1">
@@ -36,7 +37,7 @@ export function VoiceBar({ voice, children, className }: VoiceBarProps) {
       <div className="row-start-1 px-3.5 text-small md:px-4">
         <Mute isListening={name === "starting" || name === "recording"} />
       </div>
-      <div inert={!isUsual || isHasty} className={cn(className, "row-start-2", !isUsual && "invisible")}>
+      <div inert={!isUsual} onClickCapture={notInHaste} className={cn(className, "row-start-2", !isUsual && "invisible")}>
         {children}
       </div>
       {isUsual ? null : (
@@ -53,20 +54,21 @@ const HASTE = 400;
 
 /**
  * Right after a dictation. The button that sends stands where "Готово" was a moment ago, and the words are there at once: the second one of two
- * hasty presses would send what nobody has read yet.
+ * hasty presses would send what nobody has read yet. Whatever else is in the row can be pressed right away.
  */
-function useHaste(isUsual: boolean): boolean {
-  const [isHasty, setHasty] = useState(false);
-  const before = useRef(isUsual);
+function useHaste(name: Phase["name"]) {
+  const since = useRef(Number.NEGATIVE_INFINITY);
+  const before = useRef(name);
   useLayoutEffect(() => {
-    const isOver = isUsual && !before.current;
-    before.current = isUsual;
-    if (!isOver) return;
-    setHasty(true);
-    const timer = setTimeout(() => setHasty(false), HASTE);
-    return () => clearTimeout(timer);
-  }, [isUsual]);
-  return isHasty;
+    if (name === "idle" && before.current === "writing") since.current = performance.now();
+    before.current = name;
+  }, [name]);
+  return (event: MouseEvent) => {
+    const sends = event.target instanceof Element && event.target.closest("[type=submit]") !== null;
+    if (!sends || performance.now() - since.current > HASTE) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 }
 
 /** Nothing comes from the microphone. */

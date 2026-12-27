@@ -24,7 +24,7 @@ export function usePeople(): People {
 }
 
 /**
- * A chat without what every word in it changes: who is at work, what waits, what is unread. For as long as the rest of it is the same, a round
+ * A chat without what every word in it changes: who is at work and with which model, what waits, what is unread. For as long as the rest of it is the same, a round
  * that is over is the same as well.
  */
 export const atRest = (chat: Chat): Chat => ({
@@ -37,7 +37,7 @@ export const atRest = (chat: Chat): Chat => ({
   held: undefined,
   stands: undefined,
   yours: undefined,
-  members: chat.members.map((member) => ({ ...member, state: "idle", queued: 0, suggestion: undefined })),
+  members: chat.members.map((member) => ({ ...member, state: "idle", queued: 0, suggestion: undefined, works: undefined, later: undefined })),
 });
 
 export function PeopleOfChat({ chat, children }: { chat: Chat; children: React.ReactNode }) {
