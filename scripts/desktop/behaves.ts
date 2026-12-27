@@ -54,7 +54,8 @@ try {
   await order("close", { app: "Gorynych" });
   await becomes("closed in the full screen it leads back to the desktop", isOnTheDesktop, 5);
   picture("2-closed");
-  check((await main()) === undefined, "and is gone from there");
+  // macOS takes the window out of its full screen first, and for a moment it is still there.
+  await becomes("and is gone from there", async () => (await main()) === undefined, 3);
   execFileSync("open", ["-a", "Gorynych"]);
   await becomes("opened again it has its size from before", async () => Math.abs(((await main())?.width ?? 0) - before.width) < 2, 6);
 
