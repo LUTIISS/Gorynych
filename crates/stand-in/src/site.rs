@@ -1,6 +1,7 @@
 //! Plays a site in the making, for whoever wants to see one of this Mac on a phone (`apps/server/src/sites.rs`). It tells in its answer what it has
 //! heard, and says itself what no site may say about our page. `/moved` leads elsewhere, `/forever` has no end, `/socket` changes the line and
-//! gives back whatever comes over it. With the file `no-site` in its folder it answers in the way of something that is no site at all.
+//! gives back whatever comes over it. With the file `no-site` in its folder it answers in the way of something that is no site at all, and as long as
+//! there is a file `thinks` it says nothing.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
@@ -34,6 +35,9 @@ fn answer(mut line: TcpStream, port: u16) -> std::io::Result<()> {
         heard.read_line(&mut header)?;
         let Some((name, value)) = header.trim_end().split_once(": ") else { break };
         headers.insert(name.to_lowercase(), json!(value));
+    }
+    while std::path::Path::new("thinks").exists() {
+        std::thread::sleep(Duration::from_millis(5));
     }
     let length = headers.get("content-length").and_then(Value::as_str).and_then(|size| size.parse().ok());
     let mut body = vec![0; length.unwrap_or(0)];

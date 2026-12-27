@@ -14,6 +14,7 @@ use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use gorynych_core::core::Presence;
 use gorynych_core::word;
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
@@ -125,9 +126,13 @@ pub fn new_link(address: &str, keep: impl FnOnce(&str, i64) -> Result<()>) -> Re
 pub async fn from_our_page(
     State(server): State<Arc<Server>>,
     Extension(door): Extension<Door>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
+    let has_too_many = door == Door::Outside && has_too_many_cookies(request.headers());
+    if has_too_many {
+        request.headers_mut().remove(header::COOKIE);
+    }
     let headers = request.headers();
     let text = |name: header::HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
     let host = host(headers).to_owned();
@@ -177,6 +182,10 @@ pub async fn from_our_page(
         // There is no other way to it, and "Continue" under a warning of Safari then leads to nobody else.
         headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
     }
+    if has_too_many {
+        // Ours goes along with all the others, and the person signs in once more.
+        headers.insert("clear-site-data", HeaderValue::from_static("\"cookies\""));
+    }
     for (name, value) in [
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
@@ -186,6 +195,12 @@ pub async fn from_our_page(
         headers.insert(name, HeaderValue::from_static(value));
     }
     response
+}
+
+/// A site of this Mac can put as many beside ours as a browser takes, and with all of them hardly a request would get through any more.
+fn has_too_many_cookies(headers: &HeaderMap) -> bool {
+    const MOST: usize = 64 * 1024;
+    headers.get_all(header::COOKIE).iter().map(HeaderValue::len).sum::<usize>() > MOST
 }
 
 /// Every name under which a program of this Mac reaches this port, also those that browsers have had before.
@@ -267,15 +282,25 @@ pub enum Pass {
     Guest,
 }
 
+/// All that a browser has brought, by name and value. Browsers send them in one line, and a site of this Mac can put one with any letters in it
+/// beside ours: whoever reads that line as plain letters finds none of them.
+pub fn cookies(headers: &HeaderMap) -> Vec<(String, String)> {
+    let lines = headers.get_all(header::COOKIE).iter().map(|line| String::from_utf8_lossy(line.as_bytes()));
+    let mut all = Vec::new();
+    for line in lines {
+        let named = line.split(';').filter_map(|cookie| cookie.trim().split_once('='));
+        all.extend(named.map(|(name, value)| (name.to_owned(), value.to_owned())));
+    }
+    all
+}
+
 /// What a browser has brought under our names, the best name first. Of the older ones there may be several, and only one of them is from us.
 fn tokens(headers: &HeaderMap) -> Vec<String> {
     const MOST: usize = 8;
-    let cookies = headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok());
-    let all: Vec<(&str, &str)> =
-        cookies.flat_map(|line| line.split(';')).filter_map(|cookie| cookie.trim().split_once('=')).collect();
-    let named = |wanted: &'static str| all.iter().filter(move |(name, _)| *name == wanted);
+    let all = cookies(headers);
+    let named = |wanted: &'static str| all.iter().filter(move |(name, _)| name == wanted);
     let ours = [COOKIE_OUTSIDE, COOKIE, COOKIE_BEFORE].into_iter().flat_map(named);
-    ours.map(|(_, token)| (*token).to_owned()).take(MOST).collect()
+    ours.map(|(_, token)| token.clone()).take(MOST).collect()
 }
 
 fn host(headers: &HeaderMap) -> &str {
@@ -315,9 +340,18 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
     if known.passkey.is_none() {
         return if now - known.born < TO_MAKE_A_KEY { Pass::MakeKey(known.device) } else { Pass::Stranger };
     }
-    let shown = now - known.proven;
-    let good = if fresh { shown < FRESH } else { shown < DAY && now - known.used.max(known.proven) < IDLE };
+    let good = if fresh { now - known.proven < FRESH } else { has_shown_its_face(&known) };
     if good { Pass::Yes(known.device) } else { Pass::ShowFace }
+}
+
+fn has_shown_its_face(known: &Presence) -> bool {
+    let now = seconds();
+    known.passkey.is_some() && now - known.proven < DAY && now - known.used.max(known.proven) < IDLE
+}
+
+/// The same for a device that has asked for a site (`sites.rs`). It gets a new cookie whenever it shows its face, and is the same device.
+pub fn may_stay(server: &Server, device: &str) -> bool {
+    server.core.presence(device).ok().flatten().is_some_and(|known| has_shown_its_face(&known))
 }
 
 /// Requests that let somebody or something new in.
@@ -408,7 +442,10 @@ pub async fn hello(
         said["guest"] = json!({ "id": visit.id, "endsAt": day(visit.ends), "takesOffUntil": visit.takes_off_until() });
     }
     let mut answer = Json(said).into_response();
-    let was_a_guest = door == Door::Outside && tokens(&headers).iter().any(|token| token.starts_with(OF_A_GUEST));
+    // Only for whoever is nobody else here, and only by the name that no script can give while ours is there: a site of this Mac could put such
+    // a cookie beside that of a phone, and the phone would lose its key to us, its notices and what its page keeps.
+    let is_of_a_guest = |(name, token): &(String, String)| name == COOKIE_OUTSIDE && token.starts_with(OF_A_GUEST);
+    let was_a_guest = door == Door::Outside && pass == Pass::Stranger && cookies(&headers).iter().any(is_of_a_guest);
     if was_a_guest && visit.is_none() {
         // His hour is over, or he has gone. The page asks this right after it, and then that browser throws away what it holds of us: the
         // cookie, the page itself and everything that was written in it.

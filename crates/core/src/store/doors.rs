@@ -23,6 +23,11 @@ pub struct Presence {
     pub used: i64,
 }
 
+fn presence(row: &Row) -> rusqlite::Result<Presence> {
+    let (device, passkey) = (row.get(0)?, row.get(1)?);
+    Ok(Presence { device, passkey, born: row.get(2)?, proven: row.get(3)?, used: row.get(4)? })
+}
+
 pub struct DeviceRow {
     pub id: String,
     pub name: String,
@@ -58,17 +63,15 @@ impl Store {
     }
 
     pub fn device_of(&self, token: &str) -> Result<Option<Presence>> {
-        let sql = "SELECT id, passkey, born, proven, used FROM device WHERE token = ?";
-        let read = |row: &Row| {
-            Ok(Presence {
-                device: row.get(0)?,
-                passkey: row.get(1)?,
-                born: row.get(2)?,
-                proven: row.get(3)?,
-                used: row.get(4)?,
-            })
-        };
-        Ok(self.one(sql, [token], read).optional()?)
+        Ok(self
+            .one("SELECT id, passkey, born, proven, used FROM device WHERE token = ?", [token], presence)
+            .optional()?)
+    }
+
+    pub fn presence(&self, device: &str) -> Result<Option<Presence>> {
+        Ok(self
+            .one("SELECT id, passkey, born, proven, used FROM device WHERE id = ?", [device], presence)
+            .optional()?)
     }
 
     pub fn passkey(&self, id: &str) -> Result<Option<(Vec<u8>, u32)>> {

@@ -9,6 +9,12 @@ const page = `<!doctype html><meta charset="utf-8"><title>Витрина</title>
   const say = (id, words) => (document.getElementById(id).textContent = words);
   document.cookie = "theme=dark; path=/";
   document.cookie = "gorynych=evil; path=/api";
+  // With \`?greedy\` it goes as far as a site can, on purpose or not: letters that are no Latin ones, a guest of ours, and a worker that stays.
+  if (new URLSearchParams(location.search).has("greedy")) {
+    document.cookie = "city=Москва; path=/";
+    document.cookie = "gorynych=guest-x; path=/";
+    await navigator.serviceWorker.register("/worker.js").catch(() => {});
+  }
   say("cookies", document.cookie);
   say("heard", await (await fetch("/heard")).text());
   const line = new WebSocket("wss://" + location.host + "/live");
@@ -22,7 +28,16 @@ const page = `<!doctype html><meta charset="utf-8"><title>Витрина</title>
   say("asked", asked.join(", "));
 </script>`;
 
+/** As a page does it that wants to work without a net: whatever is opened, it answers with itself. */
+const worker = `
+  self.addEventListener("install", () => self.skipWaiting());
+  self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+  self.addEventListener("fetch", (event) => {
+    if (event.request.mode === "navigate") event.respondWith(new Response("<h1>Прежняя витрина</h1>", { headers: { "content-type": "text/html" } }));
+  });`;
+
 const server = createServer((request, response) => {
+  if (request.url === "/worker.js") return response.setHeader("content-type", "text/javascript").end(worker);
   if (request.url === "/heard") return response.end(`${request.headers.host} ${request.headers.origin ?? ""} ${request.headers.cookie ?? ""}`);
   response.setHeader("content-type", "text/html; charset=utf-8");
   response.end(page);

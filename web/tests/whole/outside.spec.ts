@@ -194,6 +194,40 @@ test("a site that runs on the Mac opens on a phone, live, and has nothing to do 
   }
 });
 
+test("a site that takes all it can takes nothing from our page, and the next site opens after it", async ({ page, desk, browser }) => {
+  test.skip(process.platform !== "darwin", "only macOS tells which program has a port");
+  const site = spawn(process.execPath, [fileURLToPath(new URL("site.mjs", import.meta.url))], { cwd: desk.project, stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    const [said] = (await once(site.stdout, "data")) as [Buffer];
+    const place = `localhost:${said.toString().trim()}`;
+    const link = await linkForPhone(page, desk);
+    const far = await phone(browser);
+    await comeIn(far, link);
+    await far.goto(new URL(await beginOnMac(page, desk, `Витрина на http://${place}/?greedy`), link).href);
+    const answer = far.getByRole("article", { name: "Ответ: Claude", exact: true });
+    // The second time a worker of the first would answer, and it would have the ticket.
+    for (const _ of [1, 2]) {
+      const opening = far.waitForEvent("popup");
+      await answer.getByRole("link").click();
+      const shown = await opening;
+      await expect(shown.getByRole("heading", { name: "Витрина", exact: true })).toBeVisible();
+      await expect(shown.locator("#asked")).not.toBeEmpty();
+      await expect(shown.locator("#cookies")).toContainText("city=Москва");
+      await shown.close();
+    }
+    const isKept = () => far.evaluate(async () => (await (await caches.open("gorynych-way")).match("/mine")) !== undefined);
+    await far.evaluate(async () => (await caches.open("gorynych-way")).put("/mine", new Response("")));
+    await far.reload();
+    await expect(answer).toBeVisible();
+    expect(await isKept()).toBe(true);
+    const cookies = (await far.context().cookies()).map(({ name }) => name).sort();
+    expect(cookies).toEqual(["__Host-gorynych", "__Host-gorynych-site", "city", "gorynych", "gorynych", "theme"]);
+    await far.context().close();
+  } finally {
+    site.kill();
+  }
+});
+
 test("strangers outside get the page and nothing else", async ({ page, desk, browser }) => {
   const link = await linkForPhone(page, desk);
   const address = link.split("/connect")[0]!;

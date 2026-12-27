@@ -6,7 +6,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use axum::body::Body;
 use axum::http::header::{self, HeaderName};
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, Uri};
@@ -15,6 +15,7 @@ use futures_util::StreamExt as _;
 use http_body_util::BodyExt as _;
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
 /// A server on this Mac answers at once, or nobody is there.
@@ -62,17 +63,18 @@ impl Names {
 
     /// Where the site leads, when that is the site itself: the same without a name, which is good on both sides.
     fn outwards(&self, address: &HeaderValue) -> Option<HeaderValue> {
-        let (_, rest) = address.to_str().ok()?.split_once("://")?;
+        let (_, rest) = std::str::from_utf8(address.as_bytes()).ok()?.split_once("://")?;
         let (name, way) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
         let (host, port) = name.rsplit_once(':')?;
         let is_here = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].contains(&host) && port == self.port.to_string();
         let way = if way.starts_with('/') { way.to_owned() } else { format!("/{way}") };
-        is_here.then(|| HeaderValue::from_str(&way).ok()).flatten()
+        is_here.then(|| HeaderValue::from_bytes(way.as_bytes()).ok()).flatten()
     }
 }
 
 /// Cookies of this app: those of our page under its names of all times, and that of the door itself.
-fn is_ours(cookie: &str) -> bool {
+fn is_ours(cookie: &[u8]) -> bool {
+    let cookie = String::from_utf8_lossy(cookie);
     let name = cookie.split('=').next().unwrap_or_default().trim();
     let name = name.strip_prefix("__Host-").or_else(|| name.strip_prefix("__Secure-")).unwrap_or(name);
     ["gorynych", "fugue"].iter().any(|ours| name.eq_ignore_ascii_case(ours)) || name.starts_with("gorynych-")
@@ -110,17 +112,12 @@ fn to_the_site(request: &mut Request<Body>, names: &Names, is_changing: bool) {
             headers.insert(name, address);
         }
     }
-    let theirs: Vec<String> = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|line| line.split(';'))
-        .map(str::trim)
-        .filter(|cookie| !cookie.is_empty() && !is_ours(cookie))
-        .map(str::to_owned)
-        .collect();
+    // As bytes: a cookie of a site may have any letters in it.
+    let lines: Vec<HeaderValue> = headers.get_all(header::COOKIE).iter().cloned().collect();
+    let all = lines.iter().flat_map(|line| line.as_bytes().split(|letter| *letter == b';')).map(<[u8]>::trim_ascii);
+    let theirs: Vec<&[u8]> = all.filter(|cookie| !cookie.is_empty() && !is_ours(cookie)).collect();
     headers.remove(header::COOKIE);
-    if let Ok(theirs) = HeaderValue::from_str(&theirs.join("; "))
+    if let Ok(theirs) = HeaderValue::from_bytes(&theirs.join(&b"; "[..]))
         && !theirs.is_empty()
     {
         headers.insert(header::COOKIE, theirs);
@@ -129,10 +126,10 @@ fn to_the_site(request: &mut Request<Body>, names: &Names, is_changing: bool) {
 
 /// A cookie for `localhost` would not be kept under another name, so that part is left out. One of ours is nobody's to give.
 fn cookie_outwards(said: &HeaderValue) -> Option<HeaderValue> {
-    let said = said.to_str().ok().filter(|said| !is_ours(said))?;
-    let is_about_a_name = |part: &&str| part.trim_start().to_ascii_lowercase().starts_with("domain=");
-    let kept: Vec<&str> = said.split(';').filter(|part| !is_about_a_name(part)).collect();
-    HeaderValue::from_str(&kept.join(";")).ok()
+    let said = Some(said.as_bytes()).filter(|said| !is_ours(said))?;
+    let is_about_a_name = |part: &&[u8]| part.trim_ascii_start().to_ascii_lowercase().starts_with(b"domain=");
+    let kept: Vec<&[u8]> = said.split(|letter| *letter == b';').filter(|part| !is_about_a_name(part)).collect();
+    HeaderValue::from_bytes(&kept.join(&b";"[..])).ok()
 }
 
 fn from_the_site(headers: &mut HeaderMap, names: &Names) {
@@ -148,8 +145,9 @@ fn from_the_site(headers: &mut HeaderMap, names: &Names) {
         headers.append(header::SET_COOKIE, cookie);
     }
     // The face is asked for by a name as well, and a site could ask for the key to our page.
+    // In the place of what the site says there: browsers read all of these headers as one, and a mistake in it would make ours void.
     let no_keys = "publickey-credentials-get=(), publickey-credentials-create=()";
-    headers.append("permissions-policy", HeaderValue::from_static(no_keys));
+    headers.insert("permissions-policy", HeaderValue::from_static(no_keys));
 }
 
 async fn reach(places: &[SocketAddr]) -> Result<TcpStream> {
@@ -191,8 +189,13 @@ pub async fn ask(
     if answer.status() == StatusCode::SWITCHING_PROTOCOLS && is_changing {
         let site = hyper::upgrade::on(&mut answer);
         tokio::spawn(async move {
+            let speaks = async {
+                if let Ok((browser, site)) = tokio::try_join!(browser, site) {
+                    speak(TokioIo::new(browser), TokioIo::new(site)).await;
+                }
+            };
             tokio::select! {
-                _ = speak(browser, site) => {}
+                () = speaks => {}
                 () = until => {}
             }
         });
@@ -205,10 +208,14 @@ pub async fn ask(
     Ok(answer.map(|body| Body::from_stream(body.into_data_stream().take_until(until))))
 }
 
-async fn speak(browser: hyper::upgrade::OnUpgrade, site: hyper::upgrade::OnUpgrade) -> Result<()> {
-    let (browser, site) = tokio::try_join!(browser, site).context("the line did not change")?;
-    tokio::io::copy_bidirectional(&mut TokioIo::new(browser), &mut TokioIo::new(site)).await?;
-    Ok(())
+/// Until one of the two has gone. A site that keeps its half open would hold the line of a phone that is not there any more.
+async fn speak(browser: impl AsyncRead + AsyncWrite, site: impl AsyncRead + AsyncWrite) {
+    let (mut from_browser, mut to_browser) = tokio::io::split(browser);
+    let (mut from_site, mut to_site) = tokio::io::split(site);
+    tokio::select! {
+        _ = tokio::io::copy(&mut from_browser, &mut to_site) => {}
+        _ = tokio::io::copy(&mut from_site, &mut to_browser) => {}
+    }
 }
 
 #[cfg(test)]
@@ -230,7 +237,7 @@ mod tests {
             .header("origin", "https://mac.example.ts.net:8443")
             .header("referer", "https://mac.example.ts.net:8443/shop")
             .header("cookie", "gorynych=secret; cart=3; __Host-gorynych-site=secret")
-            .header("cookie", "fugue=secret; theme=dark; __Host-Gorynych=secret")
+            .header("cookie", "fugue=secret; theme=dark; city=Москва; __Host-Gorynych=secret".as_bytes())
             .header("connection", "keep-alive, x-own")
             .header("x-own", "1")
             .header("upgrade", "h2c")
@@ -242,7 +249,7 @@ mod tests {
         assert_eq!(all(headers, "host"), ["localhost:5173"]);
         assert_eq!(all(headers, "origin"), ["http://localhost:5173"]);
         assert_eq!(all(headers, "referer"), ["http://localhost:5173/shop"]);
-        assert_eq!(all(headers, "cookie"), ["cart=3; theme=dark"]);
+        assert_eq!(headers["cookie"], "cart=3; theme=dark; city=Москва".as_bytes());
         assert_eq!(all(headers, "accept"), ["text/html"]);
         for name in ["connection", "x-own", "upgrade"] {
             assert!(!headers.contains_key(name), "{name}");
@@ -289,31 +296,51 @@ mod tests {
             ("strict-transport-security", "max-age=0"),
             ("alt-svc", "h3=\":443\""),
             ("content-type", "text/html"),
-            ("permissions-policy", "camera=()"),
+            // A mistake in it, and browsers would drop the whole of it with ours.
+            ("permissions-policy", "camera=("),
         ] {
             headers.append(name.parse::<HeaderName>().unwrap(), value.parse().unwrap());
         }
         from_the_site(&mut headers, &names());
         assert_eq!(all(&headers, "set-cookie"), ["session=1; Path=/; HttpOnly", "gorynych_theme=dark"]);
         assert_eq!(all(&headers, "content-type"), ["text/html"]);
-        assert_eq!(all(&headers, "permissions-policy").len(), 2);
+        assert_eq!(
+            all(&headers, "permissions-policy"),
+            ["publickey-credentials-get=(), publickey-credentials-create=()"]
+        );
         for name in ["clear-site-data", "strict-transport-security", "alt-svc"] {
             assert!(!headers.contains_key(name), "{name}");
         }
     }
 
     #[test]
+    fn a_site_may_give_a_cookie_with_any_letters_in_it() {
+        let said = HeaderValue::from_bytes("city=Москва; Domain=localhost; Path=/".as_bytes()).unwrap();
+        assert_eq!(cookie_outwards(&said).unwrap(), "city=Москва; Path=/".as_bytes());
+    }
+
+    #[tokio::test]
+    async fn a_live_line_ends_when_the_phone_is_gone_also_if_the_site_keeps_its_half() {
+        let ((phone, browser), (ours, _site)) = (tokio::io::duplex(64), tokio::io::duplex(64));
+        drop(phone);
+        let ends = tokio::time::timeout(Duration::from_secs(5), speak(browser, ours));
+        ends.await.expect("it is held for a phone that is not there");
+    }
+
+    #[test]
     fn a_site_that_leads_to_itself_does_so_from_far_away_too() {
         let led = |to: &str| {
-            let mut headers = HeaderMap::from_iter([(header::LOCATION, to.parse().unwrap())]);
+            let to = HeaderValue::from_bytes(to.as_bytes()).unwrap();
+            let mut headers = HeaderMap::from_iter([(header::LOCATION, to)]);
             from_the_site(&mut headers, &names());
-            headers[header::LOCATION].to_str().unwrap().to_owned()
+            String::from_utf8(headers[header::LOCATION].as_bytes().to_vec()).unwrap()
         };
         for (said, heard) in [
             ("http://localhost:5173/login?next=%2F", "/login?next=%2F"),
             ("http://127.0.0.1:5173", "/"),
             ("https://[::1]:5173?a=1", "/?a=1"),
             ("/shop", "/shop"),
+            ("http://localhost:5173/витрина", "/витрина"),
             ("http://localhost:51730/", "http://localhost:51730/"),
             ("http://localhost:3000/", "http://localhost:3000/"),
             ("https://github.com/login", "https://github.com/login"),

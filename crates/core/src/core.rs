@@ -2269,6 +2269,10 @@ impl Core {
         self.lock().store.device_of(token_hash)
     }
 
+    pub fn presence(&self, device: &str) -> Result<Option<Presence>> {
+        self.lock().store.presence(device)
+    }
+
     pub fn seen_device(&self, id: &str) -> Result<()> {
         self.lock().store.write(|to| to.seen_device(id))
     }

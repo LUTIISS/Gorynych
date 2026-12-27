@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{HeaderMap, Request, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use gorynych_core::{Core, Paths};
@@ -22,7 +22,6 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::test;
 use tower::util::ServiceExt as _;
 
-// It shows its face once here, and never signs.
 #[allow(dead_code)]
 #[path = "phone/mod.rs"]
 mod phone;
@@ -90,6 +89,11 @@ impl Said {
     }
 }
 
+/// As a browser sends it: a cookie may have any letters in it.
+fn brought(cookie: &str) -> HeaderValue {
+    HeaderValue::from_bytes(cookie.as_bytes()).unwrap()
+}
+
 async fn hear(answer: axum::response::Response) -> Said {
     let (parts, body) = answer.into_parts();
     let bytes = body.collect().await.unwrap().to_bytes();
@@ -110,7 +114,8 @@ impl Desk {
     }
 
     async fn post(&self, cookie: &str, path: &str, body: Value) -> Said {
-        let request = Request::post(path).header("host", OUTSIDE).header("origin", ORIGIN).header("cookie", cookie);
+        let request = Request::post(path).header("host", OUTSIDE).header("origin", ORIGIN);
+        let request = request.header("cookie", brought(cookie));
         let request = request.header("x-gorynych", "1").header("content-type", "application/json");
         hear(self.outside.clone().oneshot(request.body(Body::from(body.to_string())).unwrap()).await.unwrap()).await
     }
@@ -128,13 +133,31 @@ impl Desk {
         cookie
     }
 
+    /// It shows its face once more, and gets another cookie for it.
+    async fn shows_its_face(&self, cookie: &str, seed: u8) -> String {
+        let asked = self.post(cookie, "/api/face", json!({})).await.json();
+        let (phone, words) = (Phone::new(seed), client("webauthn.get", asked["challenge"].as_str().unwrap(), ORIGIN));
+        let (data, signature) = phone.sign(&words, OUTSIDE);
+        let [id, words, data, signature] = [&phone.id, &words, &data, &signature].map(|part| BASE64.encode(part));
+        let face = json!({ "id": id, "client": words, "data": data, "signature": signature, "name": "iPhone" });
+        self.post(cookie, "/api/face/done", face).await.cookie()
+    }
+
+    async fn is_taken_away(&self, cookie: &str) {
+        let device = self.core.devices("").unwrap()[0].id.clone();
+        let request =
+            Request::delete(format!("/api/devices/{device}")).header("host", OUTSIDE).header("origin", ORIGIN);
+        let request = request.header("cookie", cookie).header("x-gorynych", "1").body(Body::empty()).unwrap();
+        assert!(self.outside.clone().oneshot(request).await.unwrap().status().is_success());
+    }
+
     async fn wants(&self, cookie: &str, port: u16, way: &str) -> Said {
         self.post(cookie, "/api/sites", json!({ "project": self.project, "port": port, "way": way })).await
     }
 
     /// Something asked at the second port.
     async fn asks(&self, cookie: &str, way: &str) -> Said {
-        let request = Request::get(way).header("host", AT_THE_SITE).header("cookie", cookie);
+        let request = Request::get(way).header("host", AT_THE_SITE).header("cookie", brought(cookie));
         hear(sites::answer(self.server.clone(), request.body(Body::empty()).unwrap()).await).await
     }
 
@@ -200,7 +223,7 @@ async fn a_cookie_that_a_site_has_put_beside_ours_shuts_nobody_out() {
     let phone = desk.phone(1).await;
     let token = phone.strip_prefix("__Host-gorynych=").expect("under such a name nobody else can give one");
     let is_in = async |cookie: &str| {
-        let request = Request::get("/api/state").header("host", OUTSIDE).header("cookie", cookie);
+        let request = Request::get("/api/state").header("host", OUTSIDE).header("cookie", brought(cookie));
         let said = desk.outside.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
         said.status() == StatusCode::OK
     };
@@ -217,6 +240,97 @@ async fn a_cookie_that_a_site_has_put_beside_ours_shuts_nobody_out() {
     }
     // Phones that were connected before have it under the older name, until they show their face the next time.
     assert!(is_in(&format!("gorynych=evil; gorynych={token}; gorynych=evil")).await);
+    // All of them come in one line, and a site may use any letters.
+    assert!(is_in(&format!("city=Москва; {phone}")).await, "and the face would not help");
+    let site = Site::start(&desk.folder);
+    let sees = desk.opens(&phone, site.port).await;
+    let seen = desk.asks(&format!("city=Москва; {sees}"), "/").await;
+    assert_eq!((seen.status, seen.json()["headers"]["cookie"].as_str()), (StatusCode::OK, Some("city=Москва")));
+}
+
+/// Our own service throws something away in a browser when a guest has gone. A site must not be able to ask for that.
+#[test(flavor = "multi_thread")]
+async fn a_site_does_not_have_our_page_thrown_away_and_with_too_many_cookies_only_those_go() {
+    let desk = Desk::new();
+    let phone = desk.phone(1).await;
+    let hello = async |cookie: &str| {
+        let request = Request::get("/api/hello").header("host", OUTSIDE).header("cookie", cookie);
+        hear(desk.outside.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap()).await
+    };
+    let beside = hello(&format!("gorynych=guest-x; {phone}")).await;
+    assert_eq!((&beside.json()["connected"], beside.header("clear-site-data").len()), (&json!(true), 0));
+    // On the computer of somebody else nothing stays.
+    let gone = hello("__Host-gorynych=guest-x").await;
+    assert_eq!(gone.header("clear-site-data"), ["\"cache\", \"cookies\", \"storage\""]);
+
+    let many: String = (0..20).map(|number| format!("c{number}={}; ", "x".repeat(4000))).collect();
+    let said = hello(&format!("{many}{phone}")).await;
+    assert_eq!((said.status, said.header("clear-site-data")), (StatusCode::OK, vec!["\"cookies\""]));
+}
+
+/// The person looks at a site, says something in between that needs the face, and comes back to it.
+#[test(flavor = "multi_thread")]
+async fn a_site_stays_open_when_the_face_is_shown_once_more() {
+    let desk = Desk::new();
+    let site = Site::start(&desk.folder);
+    let phone = desk.phone(1).await;
+    let sees = desk.opens(&phone, site.port).await;
+    let anew = desk.shows_its_face(&phone, 1).await;
+    assert_ne!(anew, phone);
+    assert_eq!(desk.asks(&sees, "/").await.status, StatusCode::OK);
+    desk.is_taken_away(&anew).await;
+    assert_eq!(desk.asks(&sees, "/").await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[test(flavor = "multi_thread")]
+async fn no_line_outlives_the_phone_whether_the_site_was_still_thinking_or_a_face_is_due() {
+    let desk = Desk::new();
+    let site = Site::start(&desk.folder);
+    let (phone, door) = (desk.phone(1).await, desk.door());
+    let sees = desk.opens(&phone, site.port).await;
+    let (thinks, disk) = (desk.folder.join("thinks"), desk.dir.path().join("data/gorynych.db"));
+    let open = async |way: &str, more: &str| {
+        let mut line = UnixStream::connect(&door).await.unwrap();
+        let words = format!("GET {way} HTTP/1.1\r\nHost: {AT_THE_SITE}\r\nCookie: {sees}\r\n{more}\r\n");
+        line.write_all(words.as_bytes()).await.unwrap();
+        line
+    };
+    let ends = async |mut line: UnixStream| {
+        let mut heard = vec![0; 4096];
+        let end = async {
+            loop {
+                let read = line.read(&mut heard).await.unwrap_or(0);
+                if read == 0 || heard[..read].ends_with(b"\r\n0\r\n\r\n") {
+                    return;
+                }
+                // Whoever is still there gives back what comes.
+                let _ = line.write_all(b"are you there?").await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), end).await.expect("it hears the site still");
+    };
+    // Nobody is disconnected when a day is over. It is only not the same day any more.
+    let socket = open("/socket", "Connection: Upgrade\r\nUpgrade: websocket\r\n").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let later = |seconds: i64| {
+        let store = rusqlite::Connection::open(&disk).unwrap();
+        store.busy_timeout(Duration::from_secs(5)).unwrap();
+        store.execute("UPDATE device SET proven = proven - ?1, used = used - ?1", [seconds]).unwrap();
+    };
+    later(25 * 3600);
+    ends(socket).await;
+    later(-25 * 3600);
+
+    let sees_again = desk.opens(&phone, site.port).await;
+    assert_eq!(desk.asks(&sees_again, "/").await.status, StatusCode::OK);
+    std::fs::write(&thinks, "").unwrap();
+    let mut line = UnixStream::connect(&door).await.unwrap();
+    let words = format!("GET /forever HTTP/1.1\r\nHost: {AT_THE_SITE}\r\nCookie: {sees_again}\r\n\r\n");
+    line.write_all(words.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    desk.is_taken_away(&phone).await;
+    std::fs::remove_file(&thinks).unwrap();
+    ends(line).await;
 }
 
 #[test(flavor = "multi_thread")]
@@ -297,10 +411,7 @@ async fn a_live_page_speaks_both_ways_and_falls_silent_when_the_device_is_taken_
     endless.write_all(&speak("/forever", "")).await.unwrap();
     assert!(endless.read(&mut heard).await.unwrap() > 0);
 
-    let device = desk.core.devices("").unwrap()[0].id.clone();
-    let request = Request::delete(format!("/api/devices/{device}")).header("host", OUTSIDE).header("origin", ORIGIN);
-    let request = request.header("cookie", &phone).header("x-gorynych", "1").body(Body::empty()).unwrap();
-    assert!(desk.outside.clone().oneshot(request).await.unwrap().status().is_success());
+    desk.is_taken_away(&phone).await;
     let ends = async {
         while line.read(&mut heard).await.is_ok_and(|read| read > 0) {}
         // The line itself may stay, and what was endless has an end.
@@ -390,6 +501,13 @@ async fn the_second_port_is_open_only_while_somebody_looks() {
     std::fs::write(node.join("one-port-only"), "").unwrap();
     let refused = far(phone.clone(), "/api/sites", wanted.clone()).await;
     assert!(refused.text.contains("port 8443 is not allowed"), "{}", refused.text);
+    // It may still open when nobody waits for it any more, so somebody sees to it that it is closed.
+    let is_closed = async {
+        while said() != "no sites" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), is_closed).await.expect("nobody would ever close it");
     std::fs::remove_file(node.join("one-port-only")).unwrap();
     let said_url = far(phone.clone(), "/api/sites", wanted).await.json();
     assert!(
