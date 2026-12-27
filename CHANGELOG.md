@@ -3,7 +3,7 @@
 The app shows the same after an update, and keeps all of it in the settings under “What’s New”. The whole notes of a version, with everything that was
 mended, are at its release.
 
-## 0.17.0, not released yet
+## [0.17.0](https://github.com/LUTIISS/Gorynych/releases/tag/v0.17.0), December 27, 2026
 
 - **Max can be your usual.** Beside the field you see which model will answer and how hard it will think. Choose once, and all chats do so. Claude Code itself keeps Max only until the session ends.
 - **Kill switch: red light, green light.** Your VPN drops, and the agents stop in the middle of a word. It is back, and they finish the sentence. Stricter: without it macOS keeps the sites of Anthropic and OpenAI closed, or the whole internet.

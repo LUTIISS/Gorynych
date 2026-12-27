@@ -59,6 +59,7 @@ export interface Version {
 export const versions: Version[] = [
   {
     version: "0.17.0",
+    day: "2026-12-27",
     pieces: [
       {
         icon: "gauge",
