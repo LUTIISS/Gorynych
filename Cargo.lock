@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "gorynych"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "gorynych-core"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1439,7 +1439,7 @@ dependencies = [
 
 [[package]]
 name = "gorynych-draw"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "block2",
  "calamine",
@@ -1459,7 +1459,7 @@ dependencies = [
 
 [[package]]
 name = "gorynych-mac"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "block2",
@@ -1487,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "gorynych-stand-in"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
