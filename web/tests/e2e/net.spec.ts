@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./setup.ts";
 import { lanes, messageBox } from "./steps.ts";
 
@@ -37,32 +38,90 @@ test("the keys pause everybody from anywhere, and the search knows it as a kill 
   test.skip(isMobile, "a phone has no such keys");
   await page.goto(`${core.url}/chat/safari`);
   await messageBox(page).click();
-  await page.keyboard.press("Meta+Alt+Shift+KeyK");
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyK");
   await expect.poll(() => core.sent("/net").at(-1)?.body).toEqual({ cut: true });
   await page.goto(`${core.url}/settings`);
   await page.getByRole("main").getByLabel("Найти настройку").first().fill("kill switch");
   await expect(page.getByRole("listbox", { name: "Найти настройку" }).getByRole("option").first()).toContainText("Kill switch");
 });
 
+const without = (page: Page, name: string) =>
+  page.getByRole("radiogroup", { name: "Если отключился VPN, остановить" }).getByRole("radio", { name, exact: true });
+
 test("the VPN is looked for first, and when it goes off the page says why everybody is paused", async ({ page, core }) => {
   await page.goto(`${core.url}/settings/bounds#net`);
-  const hold = page.getByRole("switch", { name: /Ставить агентов на паузу, если отключился VPN/ });
-  await expect(hold).toContainText("Сейчас VPN выключен. Сначала включи его.");
-  await hold.click();
+  const card = page.getByRole("group", { name: "Kill switch" });
+  await expect(without(page, "Ничего")).toBeChecked();
+  await expect(card).toContainText("Сейчас VPN выключен. Сначала включи его.");
+  await without(page, "Агентов").click();
   await expect(page.getByText("Сейчас VPN выключен. Включи его и попробуй ещё раз")).toBeVisible();
-  await expect(hold).not.toBeChecked();
+  await expect(without(page, "Ничего")).toBeChecked();
 
   core.sees = "whole";
   await page.reload();
-  await expect(hold).toContainText("Сейчас VPN включён.");
-  await hold.click();
-  await expect(hold).toBeChecked();
-  await expect(hold).toContainText("Работает. VPN включён.");
+  await expect(card).toContainText("Сейчас VPN включён.");
+  await without(page, "Агентов").click();
+  await expect(without(page, "Агентов")).toBeChecked();
+  expect(core.sent("PUT /api/net/vpn").at(-1)!.body).toEqual({ stops: "agents" });
 
   core.setNet({ cut: { since: SINCE, by: "vpn" }, vpn: { kind: "whole", isThere: false } });
   const line = page.getByRole("status").filter({ hasText: "VPN отключился, агенты на паузе. Включится, и они продолжат сами." });
   await expect(line.getByRole("button", { name: "Продолжить без VPN" })).toBeVisible();
-  await expect(hold).toContainText("VPN отключился, агенты на паузе.");
   core.setNet({ vpn: { kind: "whole", isThere: true } });
   await expect(line).toHaveCount(0);
+});
+
+test("macOS keeps the sites closed when it has the password, and without it all stays as it was", async ({ page, core }) => {
+  core.sees = "whole";
+  await page.goto(`${core.url}/settings/bounds#net`);
+  const card = page.getByRole("group", { name: "Kill switch" });
+  core.password = "refused";
+  await without(page, "Агентов и сайты Anthropic и OpenAI").click();
+  await expect.poll(() => core.sent("PUT /api/net/vpn").length).toBe(1);
+  await expect(without(page, "Ничего")).toBeChecked();
+
+  let decide = (_: "given") => {};
+  core.password = new Promise((resolve) => (decide = resolve));
+  await without(page, "Агентов и сайты Anthropic и OpenAI").click();
+  await expect(card).toContainText("Жду пароль в окне macOS.");
+  // Whoever presses something else meanwhile does not get a second window.
+  await without(page, "Весь интернет").click();
+  expect(core.sent("PUT /api/net/vpn")).toHaveLength(2);
+  decide("given");
+  await expect(without(page, "Агентов и сайты Anthropic и OpenAI")).toBeChecked();
+  await expect(card).toContainText("Работает: мимо VPN не выйти.");
+  await expect(page.getByText("Готово. Без VPN claude.ai и chatgpt.com теперь не откроются.")).toBeVisible();
+
+  // Behind the lock nobody gets anywhere, so nobody is let go. The way out is the settings.
+  core.setNet({ ...core.state.net, cut: { since: SINCE, by: "vpn" }, vpn: { kind: "whole", isThere: false } });
+  const line = page.getByRole("status").filter({ hasText: "VPN отключился, агенты на паузе." }).first();
+  await expect(line).toBeVisible();
+  await expect(page.getByRole("button", { name: "Продолжить без VPN" })).toHaveCount(0);
+  await page.goto(`${core.url}/board`);
+  await line.getByRole("link", { name: "Настройки" }).click();
+  await expect(page).toHaveURL(/settings\/bounds#net$/);
+});
+
+test("a closed internet says how one gets out when the VPN does not come up, and a broken lock is told over every page", async ({ page, core }) => {
+  core.state.net = { cut: { since: SINCE, by: "vpn" }, vpn: { kind: "whole", isThere: false }, lock: { closes: "all", holds: true } };
+  await page.goto(`${core.url}/settings/bounds#net`);
+  await expect(without(page, "Весь интернет")).toBeChecked();
+  await expect(page.getByRole("status").filter({ hasText: "VPN отключился, интернет закрыт. Включится, и агенты продолжат сами." })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Kill switch" })).toContainText("Если VPN не поднимается, выбери «Агентов»");
+  await page.goto(`${core.url}/chats`);
+  core.setNet({ vpn: { kind: "whole", isThere: true }, lock: { closes: "all", holds: false } });
+  await expect(page.getByRole("status").filter({ hasText: "Замок не держит: мимо VPN можно выйти." })).toBeVisible();
+});
+
+test("from a phone the lock is only seen, because nobody there can type the password of the Mac", async ({ page, core, context }) => {
+  await context.addCookies([core.phoneCookie()]);
+  core.sees = "whole";
+  await page.goto(`${core.phoneUrl}/settings/bounds#net`);
+  await expect(without(page, "Весь интернет")).toBeDisabled();
+  await expect(page.getByRole("group", { name: "Kill switch" })).toContainText("только на самом Mac");
+  await without(page, "Агентов").click();
+  await expect(without(page, "Агентов")).toBeChecked();
+  core.setNet({ vpn: { kind: "whole", isThere: true }, lock: { closes: "agents", holds: true } });
+  await expect(without(page, "Агентов и сайты Anthropic и OpenAI")).toBeChecked();
+  for (const name of ["Ничего", "Агентов", "Весь интернет"]) await expect(without(page, name)).toBeDisabled();
 });

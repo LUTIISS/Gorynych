@@ -40,6 +40,7 @@ import type {
   SlateWish,
   State,
   Trial,
+  Stops,
   Tunnel,
   Update,
   Voice,
@@ -488,10 +489,19 @@ export class MockCore {
     return {};
   }
 
-  private holdToVpn(hold: boolean) {
-    if (hold && !this.sees) throw new Refusal(word("Сейчас VPN выключен. Включи его и попробуй ещё раз", "The VPN is off right now. Switch it on and try again"));
-    this.setNet({ ...this.state.net, vpn: hold ? { kind: this.sees!, isThere: true } : undefined });
-    return {};
+  /** What the person does with the window of macOS that asks for the password. A promise: they have not made up their mind. */
+  password: "given" | "refused" | Promise<"given" | "refused"> = "given";
+
+  private async stopWithoutVpn(stops: Stops) {
+    const { net } = this.state;
+    const closes = stops === "everything" ? "all" : stops === "sites" ? "agents" : undefined;
+    if (stops !== "nobody" && !this.sees && !net?.vpn) {
+      throw new Refusal(word("Сейчас VPN выключен. Включи его и попробуй ещё раз", "The VPN is off right now. Switch it on and try again"));
+    }
+    if (closes !== net?.lock?.closes && (await this.password) === "refused") return { done: false };
+    const vpn = stops === "nobody" ? undefined : (net?.vpn ?? { kind: this.sees!, isThere: true });
+    this.setNet({ ...this.state.net, vpn, lock: closes && { closes, holds: true } });
+    return { done: true };
   }
 
   /** `undefined`: there is enough on the disk again. */
@@ -973,7 +983,7 @@ export class MockCore {
       case "GET net/:id":
         return { sees: this.sees };
       case "PUT net/:id":
-        return this.holdToVpn(body.hold);
+        return this.stopWithoutVpn(body.stops);
       case "GET chronicle":
         return this.state.settings.chronicle === "off" ? { done: [], near: [] } : this.chronicle;
       case "GET chats/:id/events": {

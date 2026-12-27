@@ -112,12 +112,17 @@ impl Core {
         self.agents.pids()
     }
 
+    /// To whoever talks, with all that is still in the group that was made for them.
+    fn signal_the_agents(&self, what: i32) {
+        for pid in self.agents.pids() {
+            // SAFETY: plain numbers. The program is a child of ours that runs, and the first of its group.
+            unsafe { libc::kill(-pid, what) };
+        }
+    }
+
     fn hold_everybody(&self) -> usize {
         // To look through everybody takes some hundredths of a second, and those who talk are known already.
-        for pid in self.agents.pids() {
-            // SAFETY: plain numbers. The program is a child of ours that runs, and the first of a group that was made for it.
-            unsafe { libc::kill(-pid, libc::SIGSTOP) };
-        }
+        self.signal_the_agents(libc::SIGSTOP);
         let everybody = processes::all();
         let all = workers(&everybody, &self.agents);
         signal(&all, libc::SIGSTOP);
@@ -163,6 +168,7 @@ impl Core {
             return Ok(());
         }
         *OPEN_SINCE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
+        self.signal_the_agents(libc::SIGCONT);
         let everybody = processes::all();
         let all = workers(&everybody, &self.agents);
         signal(&all, libc::SIGCONT);

@@ -1111,6 +1111,8 @@ export interface Net {
   /** Nobody may: every program is held where it is, and whatever is said to one waits. */
   cut?: Cut;
   vpn?: Vpn;
+  /** macOS itself lets nobody on this Mac past the VPN. */
+  lock?: Lock;
 }
 
 export interface Cut {
@@ -1127,6 +1129,18 @@ export interface Vpn {
 
 /** Everything goes through it, or only what is meant for one network. */
 export type Tunnel = "whole" | "beside";
+
+export interface Lock {
+  closes: Closes;
+  /** It was tried a moment ago, and there is no way past. */
+  holds: boolean;
+}
+
+/** Anthropic and OpenAI, or everything. */
+export type Closes = "agents" | "all";
+
+/** What stands still while the VPN is gone. Each of them includes the one before, and the last two are kept by macOS. */
+export type Stops = "nobody" | "agents" | "sites" | "everything";
 
 /** A program that an agent has started and that has outlived it: a server, a build that watches the files. */
 export interface Left {

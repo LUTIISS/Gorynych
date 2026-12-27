@@ -75,7 +75,7 @@ export const places: readonly Place[] = [
     says: ({ before }) => both(before.settings.title, before.settings.keepHint),
   },
   page("bounds"),
-  { section: "bounds", line: "net", name: ({ net }) => net.title, says: ({ net }) => both(net.vpnTitle, net.vpnHint), find: ({ net }) => net.find },
+  { section: "bounds", line: "net", name: ({ net }) => net.title, says: ({ net }) => both(net.question, ...Object.values(net.stops).map(([name]) => name)), find: ({ net }) => net.find },
   { section: "bounds", line: "pause", name: ({ net }) => net.pauseTitle, says: ({ net }) => net.pauseHint, find: ({ net }) => net.find },
   { section: "bounds", line: "allowed", name: ({ setup }) => setup.allowed, says: ({ setup }) => setup.allowedText },
   { section: "bounds", line: "starts", name: ({ trust }) => trust.title, says: ({ trust }) => both(trust.hint, trust.find) },

@@ -9,7 +9,7 @@ use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::core::Core;
@@ -172,7 +172,11 @@ impl Core {
             let _inside = runtime.enter();
             let mut changes = Changes::listen();
             while let Some(core) = core.upgrade() {
-                core.look_at_the_vpn(&Ways::now());
+                // First whether everybody has to be held: that cannot wait for anything.
+                let ways = Ways::now();
+                core.look_at_the_vpn(&ways);
+                core.look_at_the_lock();
+                core.hold_as_the_lock_does(&ways);
                 drop(core);
                 changes.next();
             }
@@ -185,10 +189,25 @@ impl Core {
     pub(crate) fn watch_as_before(self: &Arc<Self>) -> Result<()> {
         let kept = self.lock().store.own(KEPT)?;
         self.lock().sign = kept.and_then(|kept| serde_json::from_slice(&kept).ok());
+        self.look_at_the_lock();
         if self.lock().sign.is_some() {
             self.look_at_the_vpn(&Ways::now());
         }
         Ok(())
+    }
+
+    /// Where macOS lets nobody past the VPN, an agent that goes on would only hear that nobody answers. The lock belongs to the whole Mac, and may have been
+    /// put up from another account.
+    fn hold_as_the_lock_does(self: &Arc<Self>, ways: &Ways) {
+        let is_new = {
+            let inner = self.lock();
+            inner.lock.is_some() && inner.sign.is_none()
+        };
+        if let Some(sign) = ways.sign().filter(|_| is_new)
+            && let Err(problem) = self.keep_sign(Some(sign))
+        {
+            note!("nobody is held with the lock: {problem:#}");
+        }
     }
 
     /// Cuts the net when the VPN is gone, and opens it when it is back, unless the person has cut it.
@@ -261,7 +280,15 @@ impl Core {
         }
         {
             let mut inner = self.lock();
-            inner.goes_without = inner.sign.is_some() && !inner.vpn_is_there;
+            let is_gone = inner.sign.is_some() && !inner.vpn_is_there;
+            ensure!(
+                !is_gone || inner.lock.is_none(),
+                word!(
+                    "Без VPN агентов не выпустит замок. Включи VPN или сними замок в настройках",
+                    "Without the VPN the lock lets no agent out. Switch the VPN on or take the lock off in the settings"
+                )
+            );
+            inner.goes_without = is_gone;
         }
         if is_cut() { self.join_net() } else { Ok(()) }
     }
@@ -279,7 +306,7 @@ impl From<&Likeness> for Tunnel {
 impl crate::core::Inner {
     pub(crate) fn net(&self) -> crate::model::Net {
         let vpn = self.sign.as_ref().map(|sign| Vpn { kind: sign.into(), is_there: self.vpn_is_there });
-        crate::model::Net { cut: self.cut.clone(), vpn }
+        crate::model::Net { cut: self.cut.clone(), vpn, lock: self.lock }
     }
 }
 

@@ -30,7 +30,7 @@ For whoever opens this repository for the first time. The rules stand in [AGENTS
 | `helpers/ear` | `gorynych-ear`: turns speech into text | C++, whisper.cpp |
 | `crates/stand-in` | One program that plays `claude`, `codex`, `agy`, `gh` and our helpers in tests | Rust |
 | `packaging` | The bundle, the signature, the icons, the sounds, the words of macOS for permissions | zsh, Node |
-| `scripts` | The service without a window, the test of these documents, and the film on a real desktop (`scripts/desktop`) | sh, Node, Swift |
+| `scripts` | The service without a window, the test of these documents, the film on a real desktop (`scripts/desktop`), and the trial of the lock with a real firewall (`scripts/lock`) | sh, Node, Python, Swift |
 | `site` | The page at gorynych.dev. It borrows `web/src` and its pretended Mac for the pictures of the app | TypeScript without a framework |
 
 ## You want to change something
@@ -90,6 +90,7 @@ and `web/src/text`.
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |
 | how Gorynych itself is, and the page for when the page does not open | `health.rs`, `processes.rs`, `room.rs`, `apps/server/src/plain.rs` | `web/src/health` | `--test health`, the tests in `plain.rs`, `health.spec.ts` |
 | the kill switch: the pause of all agents, and the VPN that presses it | `cut.rs`, `tunnel.rs`, `apps/mac/src/menus.rs` | `web/src/net` | `--test cut`, the tests in `tunnel.rs`, `net.spec.ts` |
+| the lock: past the VPN nobody on this Mac gets to Anthropic and OpenAI, or anywhere | `lock.rs`, `lock.sh` | `web/src/net` | `--test cut`, and `scripts/lock/try.sh` on a Mac of GitHub |
 | what runs for a project: servers and containers | `servers.rs`, `containers.rs`, `left.rs`, `processes.rs` | `web/src/servers`, `web/src/thread/left-running.tsx` | `--test servers`, `servers.spec.ts`, `left.spec.ts` |
 | a site of this Mac on a phone | `sites.rs`, `passing.rs` in `apps/server/src`; `places_of_site` in `servers.rs`; `helpers/tunnel/sites.go` | `web/src/servers/site.ts` | `cargo test -p gorynych --test sites`, `site.spec.ts`, `outside.spec.ts` of `pnpm whole` |
 | the landing page | | `site/src`, `site/scenes` | `pnpm test` in `site` |

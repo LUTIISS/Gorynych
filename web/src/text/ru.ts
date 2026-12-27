@@ -2,6 +2,7 @@ import type { ListName } from "@/api/calls";
 import type {
   AccountStatus,
   Act,
+  Closes,
   Door,
   Ending,
   FileState,
@@ -17,6 +18,7 @@ import type {
   Session,
   Sign,
   Skill,
+  Stops,
   Task,
   TaskComment,
   WayEnds,
@@ -594,17 +596,34 @@ const text = {
    */
   net: {
     title: "Kill switch",
-    find: ["kill switch", "рубильник", "отключить интернет", "выключить сеть", "vpn", "впн", "пауза", "остановить всех", "заморозить"],
-    vpnTitle: "Ставить агентов на паузу, если отключился VPN",
-    /** What is there before anybody presses, and how it is afterwards. */
+    find: ["kill switch", "рубильник", "замок", "отключить интернет", "закрыть сайты", "файрвол", "firewall", "vpn", "впн", "claude.ai", "chatgpt.com", "пауза", "остановить всех", "заморозить"],
+    question: "Если отключился VPN, остановить:",
+    /** Each of them includes the one before. */
+    stops: {
+      nobody: ["Ничего", "Всё продолжит работать без VPN."],
+      agents: ["Агентов", "Claude, Codex и Antigravity встанут на паузу. Включишь VPN, и они продолжат с того же места."],
+      sites: ["Агентов и сайты Anthropic и OpenAI", "claude.ai, chatgpt.com и их программы не откроются нигде на этом Mac."],
+      everything: ["Весь интернет", "Без VPN не откроется ничего: ни сайты, ни почта, ни программы. Домашняя сеть останется."],
+    } satisfies Record<Stops, [string, string]>,
+    /** Under the list: what the last two want, and how it is at this moment. */
+    password: "Два последних держит сам macOS, поэтому он спросит пароль от Mac: когда ставишь и когда снимаешь.",
+    onMac: "Два последних ставятся и снимаются только на самом Mac: macOS спросит пароль.",
+    waitsForPassword: "Жду пароль в окне macOS.",
+    closed: {
+      agents: "Готово. Без VPN claude.ai и chatgpt.com теперь не откроются.",
+      all: "Готово. Без VPN с этого Mac теперь ничего не уйдёт.",
+    } satisfies Record<Closes, string>,
     vpnSeen: {
       whole: "Сейчас VPN включён.",
       beside: "Сейчас VPN включён, но через него идёт только часть трафика.",
       none: "Сейчас VPN выключен. Сначала включи его.",
     },
-    vpnHint: "Чтобы ничего не ушло мимо VPN. Включится снова, и агенты продолжат сами.",
-    vpnThere: "Работает. VPN включён.",
+    vpnThere: "Сейчас VPN включён.",
     vpnGone: "VPN отключился, агенты на паузе. Включится, и они продолжат сами.",
+    lockHolds: "Работает: мимо VPN не выйти. macOS проверяет это каждую минуту. Чтобы снять замок, понадобится пароль от Mac.",
+    lockFails: "Замок не держит: мимо VPN можно выйти. Выбери «Агентов», а потом этот вариант ещё раз.",
+    /** The VPN may have another server now, or look for it by its name. */
+    stuck: "VPN отключился, интернет закрыт. Если VPN не поднимается, выбери «Агентов», подключись и закрой интернет снова.",
     pauseTitle: "Поставить всех агентов на паузу",
     pauseHint: "Остановятся сразу и ничего не отправят. Потом продолжат с того же места.",
     pausedNow: "Все агенты на паузе.",
@@ -616,6 +635,11 @@ const text = {
     lineMore: "Новые сообщения отправятся, когда продолжишь.",
     lineVpn: "VPN отключился, агенты на паузе.",
     lineVpnMore: "Включится, и они продолжат сами.",
+    lineAll: "VPN отключился, интернет закрыт.",
+    lineAllMore: "Включится, и агенты продолжат сами.",
+    lineLock: "Замок не держит: мимо VPN можно выйти.",
+    lineLockMore: "Поставь его заново в настройках.",
+    settings: "Настройки",
     /** At an answer that was held, and at a message that waits. */
     held: "На паузе",
     waits: "Отправится после паузы",

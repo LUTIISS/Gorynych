@@ -3,10 +3,12 @@
 #
 # A VPN leads everything into a tunnel, and for macOS a tunnel is an interface of its own. So one rule in the firewall that every Mac has is
 # enough: whoever wants to go to these addresses past the tunnel, over the Wi-Fi or a cable itself, is refused, whichever program and whichever
-# account it is. Nobody has to notice that the VPN has fallen, so nothing comes too late.
+# account it is. Nobody has to notice that the VPN has fallen, so nothing comes too late. The rule only forbids and never allows, so it takes
+# nothing away from the rules of a VPN.
 #
 #   sh lock.sh close agents APP   Anthropic and OpenAI. All the rest of the net stays as it was
 #   sh lock.sh close all APP      everything but the devices around and the server of the VPN itself, also the question where a name lives
+#   sh lock.sh can agents         whether it could be closed now. Changes nothing, and needs no rights
 #   sh lock.sh keep               what macOS does every minute: puts back what somebody else has taken away
 #   sh lock.sh open               takes it away, with everything that was written for it
 #
@@ -84,16 +86,34 @@ write_addresses() {
   mv "$here/addresses.new" "$here/addresses"
 }
 
-# Everything that leads out of a Mac and is no tunnel. What only leads to a phone or a watch beside it is not among them.
+# Everything that leads out of a Mac and is no tunnel, by its name: this firewall knows no "all of this kind". Also some that are not there yet, as
+# a cable that is plugged in gets the next number. What only leads to a phone or a watch beside this Mac is not among them.
+lines_out() {
+  ifconfig -l | tr ' ' '\n' | awk '
+    /^(en|bridge|vlan|bond|ap)[0-9]+$/ {
+      kind = $0; sub(/[0-9]+$/, "", kind); number = substr($0, length(kind) + 1) + 0
+      print; if (!(kind in last) || number > last[kind]) last[kind] = number
+    }
+    END {
+      for (n = 0; n <= last["en"] + 8; n++) print "en" n
+      for (kind in last) if (kind != "en") print kind (last[kind] + 1)
+      print "bridge0"; print "vlan0"; print "bond0"
+    }' | sort -u | paste -sd ' ' -
+}
+
+# Succeeds when they are others than before.
 write_rules() {
-  out='{ en, bridge, vlan, bond, ap }'
+  out=$(lines_out)
   {
     echo "# Gorynych: to these addresses only through a VPN. What this is: \"$here/lock.sh\""
     echo "table <closed> persist file \"$here/addresses\""
     # Whoever is asked for a name stands beside this Mac, and asks others in the open.
-    [ "$(cat "$here/scope")" != all ] || echo "block return out quick on $out proto { tcp, udp } from any to any port { 53, 853 }"
-    echo "block return out quick on $out from any to <closed>"
-  } > "$rules"
+    [ "$(cat "$here/scope")" != all ] || echo "block return out quick on { $out } proto { tcp, udp } from any to any port { 53, 853 }"
+    echo "block return out quick on { $out } from any to <closed>"
+  } > "$here/rules"
+  if cmp -s "$here/rules" "$rules"; then rm -f "$here/rules"; return 1; fi
+  cat "$here/rules" > "$rules"
+  rm -f "$here/rules"
 }
 
 # Whoever loads the usual rules anew, as some VPNs do when they are switched off, loads the lock with them.
@@ -135,11 +155,17 @@ holds() {
 
 # --- what can be asked of it ---
 
-close() {
+can() {
   # Without the VPN nobody could tell whether it goes on working, and the addresses would be asked for past it.
   is_there_a_tunnel || { echo 'no vpn'; return 3; }
   # A VPN whose server nobody can see could not come back through a closed door.
   [ "$1" != all ] || [ -n "$(servers_now)" ] || { echo 'no server'; return 6; }
+}
+
+close() {
+  can "$1" || return $?
+  # Nobody else is at it meanwhile.
+  launchctl bootout "system/$name.lock" 2>/dev/null
   echo "$1" > "$here/scope"
   printf '%s\n' "$2" > "$here/app"
   servers_now | remember "$here/servers"
@@ -150,8 +176,8 @@ close() {
   put_up
   load
   # It has to hold, and the way through the VPN has to be as open as before. Otherwise all of it goes again.
-  if ! holds; then open; echo 'does not hold'; return 4; fi
-  if ! nc -z -G 8 "$sample" 443 > /dev/null 2>&1; then open; echo 'the vpn does not get through'; return 5; fi
+  if ! holds; then take_away; echo 'does not hold'; return 4; fi
+  if ! nc -z -G 8 "$sample" 443 > /dev/null 2>&1; then take_away; echo 'the vpn does not get through'; return 5; fi
   date +%s > "$here/holds"
   cat > "$daemon" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -166,7 +192,6 @@ close() {
 </dict>
 </plist>
 EOF
-  launchctl bootout "system/$name.lock" 2>/dev/null
   launchctl bootstrap system "$daemon"
 }
 
@@ -180,19 +205,19 @@ keep() {
     rm -f "$here/gone"
   fi
   put_up
-  before=$(cksum < "$here/addresses" 2>/dev/null)
   servers_now | remember "$here/servers"
   # An hour is soon enough: whoever changes an address lets the old one live on for a while.
   if [ -z "$(find "$here/looked" -mmin -60 2>/dev/null)" ]; then
     agents_now | remember "$here/agents"
     touch "$here/looked"
   fi
+  before=$(cksum < "$here/addresses" 2>/dev/null)
   write_addresses
-  [ "$before" = "$(cksum < "$here/addresses")" ] || load
+  if write_rules || [ "$before" != "$(cksum < "$here/addresses")" ]; then load; fi
   if holds; then date +%s > "$here/holds"; else rm -f "$here/holds"; fi
 }
 
-open() {
+take_away() {
   if grep -q "$name" "$conf" 2>/dev/null; then
     grep -v "$name" "$conf" > "$here/pf.conf" && cat "$here/pf.conf" > "$conf"
   fi
@@ -204,15 +229,21 @@ open() {
   [ -z "$mark" ] || pfctl -q -X "$mark" 2>/dev/null
   rm -f "$rules" "$daemon" "$token"
   rm -rf '/Library/Application Support/Gorynych'
-  # The last word: it ends this very script when macOS has started it.
+}
+
+open() {
+  # When macOS has started this very script, that would be the end of it before its time.
+  [ "${1:-}" = 'by hand' ] && launchctl bootout "system/$name.lock" 2>/dev/null
+  take_away
   launchctl bootout "system/$name.lock" 2>/dev/null
   return 0
 }
 
+if [ "${1:-}" = can ]; then can "${2:-}"; exit $?; fi
 [ "$(id -u)" = 0 ] || { echo 'this needs the rights of an administrator' >&2; exit 1; }
 case "${1:-} ${2:-}" in
   'close agents' | 'close all') close "$2" "${3:?the path of the app}" ;;
   'keep ') keep ;;
-  'open ') open ;;
-  *) echo 'close agents APP, close all APP, keep or open' >&2; exit 1 ;;
+  'open ') open 'by hand' ;;
+  *) echo 'can, close agents APP, close all APP, keep or open' >&2; exit 1 ;;
 esac

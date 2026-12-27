@@ -91,6 +91,7 @@ import type {
   Tree,
   Trial,
   Trusted,
+  Stops,
   Tunnel,
   Version,
   View,
@@ -685,8 +686,8 @@ export const switchNet = (cut: boolean) => request("POST", "/api/net", { body: {
 /** The VPN that is there at this moment, if there is one. */
 export const lookForVpn = () => request<{ sees?: Tunnel }>("GET", "/api/net/vpn");
 
-/** From now on nobody goes out without the one that is there. */
-export const holdToVpn = (hold: boolean) => request("PUT", "/api/net/vpn", { body: { hold } });
+/** The answer comes when macOS has the password, and `done` is false when the person has not given it. */
+export const stopWithoutVpn = (stops: Stops) => request<{ done: boolean }>("PUT", "/api/net/vpn", { body: { stops }, timeout: 600_000 });
 
 export const refreshAccount = (accountId: string) => request("POST", `/api/accounts/${id(accountId)}/refresh`);
 

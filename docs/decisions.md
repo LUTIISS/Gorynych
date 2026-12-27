@@ -102,6 +102,9 @@ and a gigabyte at most (`drawer.rs`). When it breaks, one page is missing. The c
 like to be. Office is read by macOS itself, Quick Look and a WebKit without a window (`office.rs`), once for every version of a file. *Not:*
 libraries for each format inside of the core, and asking for Office.
 
+**The kill switch holds the agents and closes the way for everybody else.** Whoever is held goes on later, and whoever is cut off loses the work. A
+browser is not ours to hold, so there macOS closes the way (`lock.rs` says why like this).
+
 ## The page
 
 **The window of the app is a browser window.** It shows the same page that a phone gets, so there is one interface to build and to test. The

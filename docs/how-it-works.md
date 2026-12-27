@@ -34,16 +34,34 @@ and a button to stop it, and the app asks about it when it is closed. It never e
 
 ## The kill switch
 
-You work behind a VPN, and it drops. An agent does not notice and goes on, from another address. With “Pause the agents when the VPN is off” in
-“Boundaries and permissions” it stops at once instead, in the middle of a word, together with the commands and servers that it has started. When the VPN is on
-again it goes on with the same answer. What you write meanwhile is sent then.
+You work behind a VPN, and it drops. Until you notice, everything goes on from another address. In “Boundaries and permissions” you choose what stops
+instead. Each answer includes the one before:
 
-The same pause can be pressed by hand: there, in both menus of the app, in the search, and with ⌥⇧⌘K. It outlives the app: opened again, everybody
-is still paused.
+1. **Nothing.**
+2. **The agents.** Claude, Codex and Antigravity stop at once, in the middle of a word, together with the commands and servers that they have started.
+   When the VPN is on again they go on with the same answer. What you write meanwhile is sent then.
+3. **The agents and the sites of Anthropic and OpenAI.** claude.ai, chatgpt.com and their apps do not open in any program of this Mac.
+4. **The whole internet.** Nothing leaves this Mac without the VPN. What stands beside it stays: a printer, a phone in the same Wi-Fi.
 
-It does not matter whose VPN it is, and nobody touches it: macOS is asked whether everything goes out through a tunnel. Not paused are the way to
-your phone, the containers of Docker, and whatever you have started yourself in a terminal. A VPN with a kill switch of its own cuts off the whole
-Mac, and the two get along.
+The last two are kept by macOS itself, and it asks for the password of the Mac: once when you choose one of them and once when you go back. Then
+it does not matter who notices what: the firewall of macOS lets nobody go there but through a tunnel, also after a restart, before the VPN is up, and
+when Gorynych is closed. It is tried every minute, and if it should not hold, every page says so. When you throw the app away, the lock goes with it
+some minutes later.
+
+What it cannot do. The sites are closed by their addresses. OpenAI shares some of its own with other sites, so once in a while one of those does not
+open either without the VPN. Google has everything at the same addresses, from the search to Antigravity, so there only the fourth answer helps. The
+private relay of iCloud leads Safari around the third answer, but not around the fourth. If a VPN looks for its server by name, or has got another
+server, it does not come up behind the fourth answer: choose the second one, connect, and choose the fourth again.
+
+All agents can also be paused by hand: there, in both menus of the app, in the search, and with ⌥⇧⌘K. That outlives the app: opened again, everybody
+is still paused. Not paused are the way to your phone, the containers of Docker, and whatever you have started yourself in a terminal.
+
+It does not matter whose VPN it is, and nobody touches it: macOS is asked whether everything goes out through a tunnel. Many a VPN has a kill switch
+of its own. Often it works only when the connection breaks by itself, and not when you switch the VPN off or have not switched it on yet. The two
+get along.
+
+**By hand.** Should the lock ever be in your way and the app not open, this takes it away:
+`sudo sh "/Library/Application Support/Gorynych/lock.sh" open`. The same file says at its top what is written where.
 
 ## What lies where
 

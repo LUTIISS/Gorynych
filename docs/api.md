@@ -132,7 +132,12 @@ With `always` the boundaries of the chat are moved so far that it fits, which is
 - `vpn` is `{ kind, isThere }`: nobody goes out without that VPN. It is known again by its tunnel: `whole`, everything goes through it, or
   `beside`, it leads into one network. When it is gone the net is cut by itself, and opened when it is back. What the person has cut stays so.
 
-Every change comes as `{ type: "net", net }`. The way to a phone, the containers of Docker and whatever was not started from here are not held.
+- `lock` is `{ closes, holds }`: macOS itself lets nobody on this Mac past the VPN (`lock.rs`, `lock.sh`). `closes` is `agents`, which are Anthropic and
+  OpenAI, or `all`. `holds` is false when nobody has tried it for minutes, or somebody got past. The core only sees it: it belongs to the whole
+  Mac, and may have been put up from another account.
+
+Every change comes as `{ type: "net", net }`. The way to a phone, the containers of Docker and whatever was not started from here are not held by
+a cut. The lock is in the way of everybody.
 
 ### What a folder brings
 
@@ -459,9 +464,9 @@ here either. When the core does not answer within four seconds the page comes wi
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
 | `PUT /api/bounds` | `Bounds` | `{}`; how far agents go in every project, see "How far an agent goes". What is left out is not set any more |
-| `POST /api/net` | `{ cut }` | `{}`; cuts the net off or opens it, see "The switch that cuts the net off". Opened while the VPN is gone it stays open until that has been back |
+| `POST /api/net` | `{ cut }` | `{}`; cuts the net off or opens it, see "The switch that cuts the net off". Opened while the VPN is gone it stays open until that has been back. Refused while the VPN is gone and there is a lock |
 | `GET /api/net/vpn` | | `{ sees? }`: the kind of the VPN that is there at this moment |
-| `PUT /api/net/vpn` | `{ hold }` | `{}`; from now on nobody goes out without the VPN that is there, or everybody does. Refused when there is none |
+| `PUT /api/net/vpn` | `{ stops }` | `{ done }`; what stands still from now on while the VPN is gone: `nobody`, `agents`, `sites` (also those of Anthropic and OpenAI, for everybody on this Mac) or `everything`. The last two are a lock. To put it up or take it away macOS asks for the password in a window of its own, so that is only possible on the Mac itself, and the answer waits for it. `done` is false when nobody has given it. Refused when there is no VPN, with the reason |
 | `PUT /api/projects/:id/bounds` | `Bounds` | `{}`; the same for one project |
 | `PUT /api/chats/:id/bounds` | `Bounds` | `{}`; the same for one chat |
 | `POST /api/chats/:id/trust` | `{ version, allow }` | `Brought` as it is now, see "What a folder brings" |

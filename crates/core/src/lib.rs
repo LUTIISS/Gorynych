@@ -49,6 +49,7 @@ mod left;
 mod let_in;
 pub mod library;
 pub mod line;
+pub mod lock;
 pub mod log;
 mod login;
 pub mod made;

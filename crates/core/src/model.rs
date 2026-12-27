@@ -645,6 +645,8 @@ pub struct Net {
     pub cut: Option<Cut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vpn: Option<Vpn>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock: Option<Lock>,
 }
 
 impl Net {
@@ -673,6 +675,33 @@ pub enum By {
 pub struct Vpn {
     pub kind: Tunnel,
     pub is_there: bool,
+}
+
+/// macOS itself lets nobody on this Mac past the VPN (lock.rs).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub struct Lock {
+    pub closes: Closes,
+    /// It was tried a moment ago, and there is no way past.
+    pub holds: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Closes {
+    /// Anthropic and OpenAI.
+    Agents,
+    All,
+}
+
+/// What stands still while the VPN is gone. Each of them includes the one before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stops {
+    Nobody,
+    Agents,
+    /// Those of the agents, for everybody on this Mac.
+    Sites,
+    Everything,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]

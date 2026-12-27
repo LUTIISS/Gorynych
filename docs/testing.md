@@ -117,6 +117,11 @@ signature: `gh run download NUMBER --name Gorynych-macOS-unsigned`. When GitHub 
 night. `.github/workflows/windows.yml` tries the core on Microsoft Windows, by hand or with the label `windows`, and may be red. All of them can
 be started by hand for any branch: `gh workflow run Tests --ref BRANCH`, with `--repo LUTIISS/Gorynych` when the clone comes from somewhere else.
 
+**The firewall of a real Mac.** `.github/workflows/lock.yml` runs `scripts/lock/try.sh` whenever the lock changes, and every Monday: a tunnel that falls
+(`scripts/lock/tunnel.py`), then curl, Safari, Chrome, ping and the network of macOS itself (`scripts/lock/visit.swift`) that want to go to Anthropic
+and OpenAI, and `tcpdump` at the interface, which may not see one packet. Then somebody else empties the firewall, switches it off or writes its file
+anew. It never runs on a Mac that somebody has. To look at something there, send a script along: `gh workflow run Lock -f instead="$(base64 < look.sh)"`.
+
 **What changes elsewhere** is looked at every Monday, because nobody here pushes anything when it does: `.github/workflows/weekly.yml` with
 `scripts/weekly.ts`. It fetches the newest programs of the agents for the tests that start them, and asks what is known by now against our
 crates, the packages of the page, the helper for the way from outside and whisper.cpp. What is red stands over the page of the run, with its

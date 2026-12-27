@@ -298,6 +298,9 @@ pub(crate) struct Inner {
     pub vpn_is_there: bool,
     /// The person has let everybody go on without it, until it is back.
     pub goes_without: bool,
+    /// What macOS itself lets nobody past the VPN to.
+    pub lock: Option<crate::model::Lock>,
+    pub lock_tried: crate::lock::Tried,
     /// What the last page got, how much had been told by then, and when that was.
     pictured: RefCell<Option<(State, u64, Instant)>>,
     rev: AtomicU64,
@@ -469,6 +472,8 @@ impl Core {
             sign: None,
             vpn_is_there: true,
             goes_without: false,
+            lock: None,
+            lock_tried: crate::lock::Tried::default(),
             pictured: RefCell::default(),
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),

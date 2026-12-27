@@ -31,7 +31,7 @@ use gorynych_core::line::LineChange;
 use gorynych_core::log;
 use gorynych_core::model::{
     Answers, Begun, Chat, ChatChange, Device, Found, Login, Mode, NewMember, NewMessage, Passage, Project, Repeat,
-    Role, Rule, Spent, Tunnel, View,
+    Role, Rule, Spent, Stops, Tunnel, View,
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
@@ -185,7 +185,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/sources", put(set_shared_sources))
         .route("/bounds", put(set_bounds))
         .route("/net", post(switch_net))
-        .route("/net/vpn", get(vpn_in_sight).put(hold_to_the_vpn))
+        .route("/net/vpn", get(vpn_in_sight).put(stop_without_the_vpn))
         .route("/projects/{id}/bounds", put(set_bounds_of_project))
         .route("/chats/{id}/bounds", put(set_bounds_of_chat))
         .route("/context", get(context))
@@ -820,13 +820,24 @@ async fn vpn_in_sight(State(server): Shared) -> Json<InSight> {
 }
 
 #[derive(Deserialize)]
-struct Holds {
-    hold: bool,
+struct WithoutVpn {
+    stops: Stops,
 }
 
-async fn hold_to_the_vpn(State(server): Shared, Json(Holds { hold }): Json<Holds>) -> Answer<Value> {
-    server.core.hold_to_the_vpn(hold)?;
-    Ok(done())
+/// What macOS itself keeps wants the password of this Mac, and only whoever sits there sees the window that asks for it.
+async fn stop_without_the_vpn(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(WithoutVpn { stops }): Json<WithoutVpn>,
+) -> Answer<Value> {
+    let is_locked = server.core.has_a_lock();
+    if is_locked || matches!(stops, Stops::Sites | Stops::Everything) {
+        on_this_mac(&visitor)?;
+    }
+    // It goes on when the page is gone: whoever has given the password means it.
+    let core = server.core.clone();
+    let is_done = tokio::spawn(async move { core.stop_without_the_vpn(stops).await }).await??;
+    Ok(Json(json!({ "done": is_done })))
 }
 
 async fn set_bounds(

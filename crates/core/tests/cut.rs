@@ -3,13 +3,14 @@
 mod common;
 
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use common::Desk;
-use gorynych_core::cut;
 use gorynych_core::model::*;
 use gorynych_core::tunnel::{self, Ways};
+use gorynych_core::{cut, lock};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::test;
 
@@ -30,6 +31,7 @@ impl Alone {
 impl Drop for Alone {
     fn drop(&mut self) {
         tunnel::pretend(None);
+        lock::pretend(None);
         let _ = self.core.take().map(|core| core.join_net());
     }
 }
@@ -177,7 +179,7 @@ async fn without_the_vpn_nobody_goes_out_and_with_it_they_go_on() {
     assert_eq!(desk.core.sees_a_vpn(), Some(Tunnel::Whole));
     desk.core.hold_to_the_vpn(true).unwrap();
     desk.core.watch_the_vpn().unwrap();
-    assert_eq!(net(&desk), Net { cut: None, vpn: Some(Vpn { kind: Tunnel::Whole, is_there: true }) });
+    assert_eq!(net(&desk), Net { cut: None, vpn: Some(Vpn { kind: Tunnel::Whole, is_there: true }), lock: None });
 
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
@@ -212,4 +214,99 @@ async fn without_the_vpn_nobody_goes_out_and_with_it_they_go_on() {
     desk.core.hold_to_the_vpn(false).unwrap();
     desk.core.switch_net(false).unwrap();
     assert_eq!(net(&desk), Net::default());
+}
+
+/// Where the lock of these tests lies. What macOS says before the password, and what comes of it afterwards, are the numbers that the script ends with.
+static PLACE: LazyLock<tempfile::TempDir> = LazyLock::new(|| tempfile::tempdir().unwrap());
+static CAN: AtomicI32 = AtomicI32::new(0);
+static DOES: AtomicI32 = AtomicI32::new(0);
+
+/// In place of macOS and its window for the password.
+fn hands(order: &str) -> tokio::process::Command {
+    let here = PLACE.path().display();
+    let wanted = order.trim_end().lines().last().unwrap();
+    let does = DOES.load(Ordering::Relaxed);
+    let what = if wanted.starts_with("can ") {
+        format!("exit {}", CAN.load(Ordering::Relaxed))
+    } else if does != 0 {
+        format!("echo '0:1: execution error: no ({does})' >&2; exit 1")
+    } else if let Some((_, closes)) = wanted.split_once(" close ") {
+        format!("echo {} > '{here}/scope'; date > '{here}/holds'", closes.split(' ').next().unwrap())
+    } else {
+        assert!(wanted.ends_with(" open"), "{wanted}");
+        format!("rm '{here}/scope' '{here}/holds'")
+    };
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command.args(["-c", &what]);
+    command
+}
+
+fn locked(desk: &Desk) -> Option<Lock> {
+    net(desk).lock
+}
+
+#[test(flavor = "multi_thread")]
+async fn macos_closes_the_way_past_the_vpn_when_the_person_gives_the_password_and_says_why_not() {
+    let mut desk = Desk::new().await;
+    let _alone = Alone::with(&desk).await;
+    lock::pretend(Some((PLACE.path().to_owned(), hands)));
+    tunnel::pretend(Some(through([10, 8, 0, 2])));
+
+    // Whatever can be known beforehand is said before anybody has to type a password.
+    CAN.store(3, Ordering::Relaxed);
+    let refused = desk.core.stop_without_the_vpn(Stops::Sites).await.unwrap_err();
+    assert!(refused.to_string().contains("доступен мимо VPN"), "{refused}");
+    CAN.store(0, Ordering::Relaxed);
+    DOES.store(-128, Ordering::Relaxed);
+    assert!(!desk.core.stop_without_the_vpn(Stops::Sites).await.unwrap(), "the person has thought better of it");
+    DOES.store(4, Ordering::Relaxed);
+    let refused = desk.core.stop_without_the_vpn(Stops::Sites).await.unwrap_err();
+    assert!(refused.to_string().contains("Всё возвращено, как было"), "{refused}");
+    assert_eq!(net(&desk), Net::default(), "nothing has come of it, and nobody is held either");
+
+    DOES.store(0, Ordering::Relaxed);
+    desk.core.watch_the_vpn().unwrap();
+    assert!(desk.core.stop_without_the_vpn(Stops::Sites).await.unwrap());
+    assert_eq!(locked(&desk), Some(Lock { closes: Closes::Agents, holds: true }));
+    assert!(net(&desk).vpn.is_some(), "whoever is closed out is held as well");
+    let told = desk.until("the lock", |push| match push {
+        Push::Net { net } => net.lock,
+        _ => None,
+    });
+    assert_eq!(told.await.closes, Closes::Agents);
+    assert!(desk.core.stop_without_the_vpn(Stops::Everything).await.unwrap());
+    assert_eq!(locked(&desk).unwrap().closes, Closes::All);
+
+    // Without the VPN nobody would get anywhere, so nobody is let go.
+    tunnel::pretend(Some(past()));
+    becomes(&desk, Some(By::Vpn)).await;
+    let refused = desk.core.switch_net(false).unwrap_err();
+    assert!(refused.to_string().contains("не выпустит замок"), "{refused}");
+
+    // Whoever takes it away because the VPN does not come up keeps the pause.
+    assert!(desk.core.stop_without_the_vpn(Stops::Agents).await.unwrap());
+    assert_eq!((locked(&desk), net(&desk).cut.map(|cut| cut.by)), (None, Some(By::Vpn)));
+    assert!(net(&desk).vpn.is_some());
+    assert!(desk.core.stop_without_the_vpn(Stops::Nobody).await.unwrap());
+    assert_eq!(net(&desk), Net::default());
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_lock_that_was_put_up_from_another_account_holds_the_agents_here_as_well() {
+    let desk = Desk::new().await;
+    let _alone = Alone::with(&desk).await;
+    lock::pretend(Some((PLACE.path().to_owned(), hands)));
+    tunnel::pretend(Some(through([10, 8, 0, 2])));
+    std::fs::write(PLACE.path().join("scope"), "agents\n").unwrap();
+    desk.core.watch_the_vpn().unwrap();
+    let is_so = async {
+        while net(&desk).vpn.is_none() {
+            quiet(20).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(8), is_so).await.unwrap();
+    assert_eq!(locked(&desk), Some(Lock { closes: Closes::Agents, holds: false }), "nobody has tried it yet");
+    tunnel::pretend(Some(past()));
+    becomes(&desk, Some(By::Vpn)).await;
+    std::fs::remove_file(PLACE.path().join("scope")).unwrap();
 }

@@ -14,6 +14,12 @@ function awayForHours(core: MockCore) {
   core.chat("safari").unread = true;
 }
 
+/** Somebody is at the Mac. A page that was opened a moment ago does not listen yet, and says so by showing nothing. */
+async function moveAbout(page: Page, to: number) {
+  await expect(page.getByRole("main").getByRole("link", { name: "Уведомление после" })).toBeVisible();
+  await page.mouse.move(to, to, { steps: 3 });
+}
+
 /** Which of its two names it has depends on the hour, and that has a test of its own. */
 const meanwhile = (page: Page, place: "main" | "complementary" = "main") =>
   page.getByRole(place).getByRole("list", { name: /^(За ночь|Пока тебя не было)$/ });
@@ -130,7 +136,7 @@ test("messages that do not go on by themselves are told before everything else",
 test("the first time it is asked whether a line may be written about each of them, and a no is for good", async ({ page, core }) => {
   awayForHours(core);
   await page.goto(`${core.url}/chats`);
-  await page.mouse.move(300, 300, { steps: 3 });
+  await moveAbout(page, 300);
   const offer = page.getByText(/^Claude Haiku \S+ может написать о каждом чате по строке/);
   await expect(offer).toBeVisible();
   await expect(meanwhile(page).getByRole("listitem")).toHaveCount(2);
@@ -138,7 +144,7 @@ test("the first time it is asked whether a line may be written about each of the
   await expect(offer).toHaveCount(0);
   await expect.poll(() => core.state.settings.briefs).toBe(false);
   await page.reload();
-  await page.mouse.move(310, 310, { steps: 3 });
+  await moveAbout(page, 310);
   await expect(meanwhile(page).getByRole("listitem")).toHaveCount(2);
   await expect(offer).toHaveCount(0);
   expect(core.sent("POST /api/briefs")).toHaveLength(0);

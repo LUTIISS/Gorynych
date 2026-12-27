@@ -577,7 +577,7 @@ mod tests {
         let mut watch = Watch::default();
         let net = |by: Option<By>| {
             let cut = by.map(|by| gorynych_core::model::Cut { since: String::new(), by });
-            Push::Net { net: Net { cut, vpn: None } }
+            Push::Net { net: Net { cut, vpn: None, lock: None } }
         };
         assert_eq!(told(&mut watch, &[net(Some(By::Person)), net(None)]), [], "whoever presses the switch knows of it");
         let news = told(&mut watch, &[net(Some(By::Vpn)), net(Some(By::Vpn))]);
