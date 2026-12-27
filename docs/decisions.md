@@ -86,9 +86,8 @@ before the first word, trust by the path, and writing into the settings of the p
 
 **What an agent hears of the others is quoted line by line**, so nobody's words can pass for those of the person (`talk.rs`).
 
-**What agents leave running is told, and ended only by the person.** Somebody may be looking at that very server. It is known by a mark in
-its environment (`left.rs`), so also after a restart. macOS hides the environment of its own programs: a bare `ruby` of the system is not
-seen.
+**What agents leave running is told, and ended only by the person.** Somebody may be looking at that very server. It is known by a mark in its
+environment (`left.rs`), also after a restart. macOS hides the environment of its own programs: a bare `ruby` of the system is not seen.
 
 **From the page only that is started which has run here before** (`servers.rs`). macOS tells its program, its words and its folder, and the person sees
 all of it once: the yes is for exactly that, because a program can call itself as it likes. *Not:* a field for a command, which would make a shell out of every phone, or a command out of a chat or out of the scripts of a
@@ -131,9 +130,8 @@ the first screen and the first chat (`web/vite.config.ts`). *Not:* a file for ea
 **The interface has no colour of its own.** Colour means something: a program, a warning, a mistake, a success. Themes are to be played with and
 still have to be readable, and a test measures that.
 
-**Russian and English stand beside each other**, and neither is the translation of the other (`word!`, `say!`, `ru.ts` with `en.ts`).
-Whoever changes one sees the other. A sentence that is missing in one of them does not compile. *Not:* files of a translator, which rot in
-silence.
+**Russian and English stand beside each other**, and neither is the translation of the other (`word!`, `say!`, `ru.ts` with `en.ts`). Whoever changes
+one sees the other. A sentence that is missing in one of them does not compile. *Not:* files of a translator, which rot in silence.
 
 **Nothing is animated for its own sake**, and what moves stands still for whoever has asked macOS for that.
 
