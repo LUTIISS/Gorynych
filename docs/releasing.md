@@ -33,6 +33,8 @@ A Mac on which somebody has put a build of `main` with a higher number does not 
 - Words for the person, in English: what they get, and what was wrong before. They are the text of the release, with how to install at the
   end.
 - `README.md`, `docs/api.md` and the landing page speak of what is new, and `THIRD-PARTY.md` of what was taken from others.
+  `node scripts/seen.ts` lists what has come and is red when the windows on the landing page are older than the page of the app
+  ([how-to/seen.md](how-to/seen.md)).
 - When the tables have changed: a copy of data that the last release has made opens with this one, and nothing is missing.
 
 ## The build

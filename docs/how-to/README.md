@@ -19,6 +19,7 @@ history has other numbers than the private one.
 | a companion | [companion.md](companion.md) |
 | an icon to choose | [icon.md](icon.md) |
 | a fourth agent beside Claude Code, Codex and Antigravity | [provider.md](provider.md) |
+| what you have made to be seen on the landing page as well | [seen.md](seen.md) |
 
 ## The order that works for all of them
 
@@ -39,4 +40,4 @@ history has other numbers than the private one.
   that nobody knows is passed over (`applyPush`).
 - `tests/mock` is a second core. When it does not know the request, every test of the screens that touches it fails.
 - Whatever has an id with a slash in it, like `claude/own`, goes through `encodeURIComponent` in `web/src/api/calls.ts`.
-- `README.md` tells people what the app can do. When that changes, it changes too.
+- `README.md` and the landing page tell people what the app can do. When that changes, they change too: [seen.md](seen.md).

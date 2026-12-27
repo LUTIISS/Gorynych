@@ -55,6 +55,9 @@ phone comes in over a link. A Rust core does the work, a React page shows it, an
 - **A change comes with its test.** Break the code once to see the test fail: one that cannot fail protects nothing.
 - **No new library without a word about it.** What comes from others is named in `THIRD-PARTY.md`.
 - **The documents change with the code.** `node scripts/docs.ts` finds names that are gone and links that lead nowhere.
+- **What people can see changes everywhere they see it**, in the same piece of work and without being asked: `README.md`, the words of the
+  landing page in `site`, and its windows, which are taken down from the app anew ([how](docs/how-to/seen.md)). `node scripts/seen.ts` is red when
+  they show an older app.
 
 ## Where to read what
 
