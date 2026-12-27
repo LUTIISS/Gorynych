@@ -32,6 +32,8 @@ this app is about.
   to an agent without opening the window. He is off until you let him out.
 - **What they make opens in the chat.** Point at the name of a deck, a PDF, a picture, a table or a text in an answer and leaf
   through it, press it and it opens beside the conversation, on the phone as well. When an agent writes it anew, you see it anew.
+- **The servers of a project beside the chat.** Their addresses, their memory, the Docker containers, and which chat each is from. Stop one
+  and start it again with a press. On your phone an address like `localhost:5173` opens the site itself, straight from your Mac.
 - **What is done, what is next.** An overview of each chat and each project, a board of all chats, issues and pull requests,
   working copies.
 - **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
@@ -41,7 +43,8 @@ this app is about.
   their own, and a button runs one without waiting for the clock.
 - **The limits of all subscriptions** in sight, and how they were used over time.
 - **Speaking instead of typing.** Whisper writes it down on your Mac.
-- **A chronicle of what you have done together**, as gingerbreads that you can take into your hand and turn.
+- **A chronicle of what you have done together**, as gingerbreads that you can take into your hand and turn. An icon or a theme comes with
+  each of them.
 
 The interface speaks English and Russian, and follows the language of your Mac.
 
