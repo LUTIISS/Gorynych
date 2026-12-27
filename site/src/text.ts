@@ -144,18 +144,19 @@ const ru = {
   },
   /** Around the companion on the desktop. What he says and what stands on his keys are the words of the app. */
   desk: {
-    menu: ["Макет", "Файл", "Правка", "Объект", "Вид", "Окно"],
-    /** Those of the app, after its name (apps/mac/src/menus.rs). */
+    /** Those of Safari, and those of the app after its name (apps/mac/src/menus.rs). */
+    menu: ["Safari", "Файл", "Правка", "Вид", "История", "Закладки", "Окно", "Справка"],
     ours: ["Чат", "Правка", "Вид", "Окно", "Справка"],
-    time: "Чт 24 дек. 14:39",
-    program: "Магазин, главная",
-    layers: "Слои",
-    layer: ["Главная", "Шапка", "Логотип", "Корзина", "Кружка недели", "Фото", "Название", "Каталог"],
+    /** The day and the time in the menu bar, and the day on the calendar in the Dock. */
+    time: ["Чт 24 дек.", "14:39"],
+    day: "Чт",
+    /** The shop that the agents work on, as it stands in Safari. It is the same in scripts/desktop/shop. */
     shop: "Глина и дым",
     ways: ["Каталог", "Доставка"],
     mug: "Кружка, которая помнит печь",
-    more: "Обжигаем дровами, поэтому двух одинаковых нет.",
+    more: "Обжигаем на дровах, поэтому двух одинаковых нет.",
     choose: "Выбрать кружку",
+    shelf: [["Дым", "2 900 ₽"], ["Пепел", "2 600 ₽"], ["Уголь", "3 200 ₽"]],
     chat: "Корзина теряет товары",
     asks: "Claude просит разрешения",
     command: "git push -u origin guest-cart",
@@ -464,17 +465,16 @@ const en: Words = {
     all: "All releases on GitHub",
   },
   desk: {
-    menu: ["Draft", "File", "Edit", "Object", "View", "Window"],
+    menu: ["Safari", "File", "Edit", "View", "History", "Bookmarks", "Window", "Help"],
     ours: ["Chat", "Edit", "View", "Window", "Help"],
-    time: "Thu Dec 24 2:39 PM",
-    program: "Shop, home page",
-    layers: "Layers",
-    layer: ["Home", "Header", "Logo", "Cart", "Weekly mug", "Photo", "Title", "Catalog"],
+    time: ["Thu Dec 24", "2:39\u202fPM"],
+    day: "Thu",
     shop: "Clay & Smoke",
     ways: ["Catalog", "Delivery"],
     mug: "A mug that remembers its kiln",
     more: "We fire with wood, so no two are alike.",
     choose: "Choose a mug",
+    shelf: [["Smoke", "$38"], ["Ash", "$34"], ["Coal", "$42"]],
     chat: "The cart loses items",
     asks: "Claude asks for permission",
     command: "git push -u origin guest-cart",

@@ -344,7 +344,7 @@
 
 /* What is new: beside each other on a phone, one window for all of them where there is room */
 
-/* The desktop around the companion in the evening (desk.css). Nothing on these hills is anybody's picture */
+/* The desktop of a Mac in the evening (desk.css): our hills, what macOS draws over them, and the shop in Safari */
 .fresh {
   --dawn: #20201f;
   --mist: #35302b;
@@ -352,12 +352,19 @@
   --hill-2: #262b26;
   --hill-3: #1d231f;
   --hill-4: #161b18;
-  --dock: rgb(22 22 22 / 0.62);
-  --edge: rgb(255 255 255 / 0.13);
-  --chrome: #232221;
-  --canvas: #1b1a19;
-  --paper: #2a2826;
-  --pen: #e8e2d8;
+  --menus: #fff;
+  --glass: rgb(255 255 255 / 0.137);
+  --rim: rgb(255 255 255 / 0.14);
+  --rim-inside: rgb(255 255 255 / 0.24);
+  --rule: rgb(255 255 255 / 0.24);
+  --point: rgb(255 255 255 / 0.88);
+  --tool: #e9e6e1;
+  --pill: rgb(255 255 255 / 0.09);
+  --shop-ground: #26221f;
+  --shop-ink: #f3ece1;
+  --shop-soft: #b9ae9f;
+  --shop-card: #2f2a26;
+  --shop-rule: #3d3731;
 }
 
 .fresh[data-time="day"] {
@@ -367,12 +374,19 @@
   --hill-2: #a3b09a;
   --hill-3: #82967f;
   --hill-4: #667d69;
-  --dock: rgb(255 255 255 / 0.55);
-  --edge: rgb(40 34 26 / 0.14);
-  --chrome: #f6f3ee;
-  --canvas: #e6e2da;
-  --paper: #fbf8f2;
-  --pen: #33302b;
+  --menus: #000;
+  --glass: rgb(255 255 255 / 0.137);
+  --rim: rgb(255 255 255 / 0.19);
+  --rim-inside: transparent;
+  --rule: rgb(0 0 0 / 0.46);
+  --point: #000;
+  --tool: #48474a;
+  --pill: #fffdf7;
+  --shop-ground: #fbf8f2;
+  --shop-ink: #2b2622;
+  --shop-soft: #6f675f;
+  --shop-card: #fff;
+  --shop-rule: #e6ded2;
 }
 
 .fresh {

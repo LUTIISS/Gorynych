@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import type { MockCore } from "../../web/tests/mock/core.ts";
 import { type Language, speak, word } from "../../web/tests/mock/language.ts";
-import { heroes, signs } from "../src/looks.ts";
+import { heroes } from "../src/looks.ts";
 import { both, drawAgain, faces, nameIn, openApp, type View } from "./camera.ts";
 import { cut, type Part } from "../build/html.ts";
-import { branchesOf, figuresOf, signsOf, stylesOfFigures } from "./figures.ts";
+import { branchesOf, figuresOf, stylesOfFigures } from "./figures.ts";
 import { installFreezer, type Kept, type Wish } from "./in-page.ts";
 import { loseTheVpn, onlyOnFridays, onTheBoard, pastOfTheShop, runOut, work, writeLetters } from "./later.ts";
 import { keepDrawings, palettes, stylesOfPalettes } from "./palettes.ts";
@@ -139,7 +139,7 @@ const scenes = (): Scene[] => [
     const [view, isWide] = [size === "wide" ? wide : phone, size === "wide"];
     const usual = { size, moment: "allowed", view: { path: chat, ...view }, parts: {} } as const;
     const field = `[role=combobox][aria-label="${word("Задача", "Task")}"]`;
-    const form: Scene = { ...usual, name: "task", view: { path: "/new?project=shop", ...view, ...(isWide && { width: 1000, height: 671 }) }, root: "body", before: onTheBoard };
+    const form: Scene = { ...usual, name: "task", view: { path: "/new?project=shop", ...view, ...(isWide && desktop) }, root: "body", before: onTheBoard };
     return [
       { ...form, parts: { field, option: "[role=option]" }, act: openTasks },
       { ...form, name: "task-taken", parts: { field, start: "button[type=submit]" }, act: takeTask },
@@ -261,7 +261,6 @@ if (only.length === 0) await rm(MEMORY, { recursive: true }).then(() => mkdir(ME
 const figures = await figuresOf(heroes);
 await writeFile(join(OUT, "figures.json"), JSON.stringify(figures));
 await writeFile(join(OUT, "figures.css"), await stylesOfFigures(figures));
-await writeFile(join(OUT, "signs.json"), JSON.stringify(await signsOf(signs)));
 const colours = await stylesOfPalettes();
 await writeFile(join(OUT, "palettes.css"), colours);
 await rm(join(OUT, "drawings"), { recursive: true, force: true });

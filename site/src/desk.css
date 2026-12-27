@@ -1,20 +1,25 @@
-/* The desktop of a Mac, with the companion or with a window of the app. Its colours by day and by night come from outside (rooms.css) */
+/*
+ * The desktop of a Mac, with the companion or with a window of the app. Every number is one of macOS itself, in points of the screen and measured on
+ * a picture of it. Its colours by day and by night come from outside (rooms.css).
+ */
 
 .desk {
+  /* Chrome has a name of its own for it */
+  --system: -apple-system, BlinkMacSystemFont, "Geist Variable", system-ui, sans-serif;
+  /* What a window throws below itself, and the thin dark line around it */
+  --floats: 0 16px 39px rgb(0 0 0 / 0.42), 0 0 0 0.5px rgb(0 0 0 / 0.34);
+
   position: absolute;
   inset: 0;
   overflow: hidden;
   background: var(--hill-4);
-  color: var(--pen);
-  font: 400 13px/1.4 "Geist Variable", system-ui, sans-serif;
+  font: 400 13px/1 var(--system);
 }
 
-.program :is(p, h4) {
-  margin: 0;
-}
-
-:is(.bar, .program, .dock) svg {
+:is(.bar, .dock, .tools, .head) svg {
   display: block;
+  flex: none;
+  fill: currentColor;
 }
 
 .hills {
@@ -24,32 +29,60 @@
   height: 100%;
 }
 
+/* The menu bar has no ground of its own */
+
 .bar {
   position: absolute;
   inset: 0 0 auto;
   display: flex;
-  gap: 20px;
+  gap: 21px;
   align-items: center;
-  height: 28px;
-  padding: 0 16px;
-  background: var(--dock);
+  height: 30px;
+  padding: 0 19px 1px 20px;
+  color: var(--menus);
+  letter-spacing: -0.045px;
   white-space: nowrap;
 }
 
-.bar b {
-  font-weight: 600;
+.bar > b {
+  font-weight: 700;
 }
 
 .signs {
   display: flex;
-  gap: 14px;
+  gap: 21px;
   align-items: center;
   margin-left: auto;
 }
 
-.signs svg {
-  width: 16px;
-  height: 16px;
+/* macOS writes them a little lighter than the menus. What can be pressed here stands out */
+.signs > :not(.shield) {
+  opacity: 0.86;
+}
+
+.signs > i svg {
+  width: 18px;
+  height: 18px;
+}
+
+.time b {
+  margin-left: 8.5px;
+  font-weight: 400;
+}
+
+/* When there are many menus macOS leaves out some of the signs. A Mac on a table has no battery anyway */
+[data-shows] .bar :is(.battery, .wifi) {
+  display: none;
+}
+
+/* He has a letter, and up there one sees it as well */
+.needed,
+[data-shows="asks"] .calm {
+  display: none;
+}
+
+[data-shows="asks"] .needed {
+  display: block;
 }
 
 /* A VPN that can be switched off here. Without it the shield has the colour that the line in the app has as well */
@@ -60,14 +93,12 @@
   gap: 5px;
   align-items: center;
   height: 22px;
-  padding: 0 10px 0 7px;
+  padding: 0 10px 0 8px;
   background: #3b745a;
   border: 0;
   border-radius: 11px;
   color: #fffaf2;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font: 600 12px/1 var(--system);
   cursor: pointer;
 }
 
@@ -126,277 +157,350 @@
   animation: none !important;
 }
 
-/* The other program */
+/* The window of the app. It is as wide as when it was taken down, and as high as there is room */
 
-.program {
+.window {
   position: absolute;
-  top: 58px;
-  left: 44px;
-  display: grid;
-  grid-template: 40px 1fr / 168px 1fr;
-  width: 700px;
-  height: 456px;
+  inset: 44px 20px 89px;
   overflow: hidden;
-  background: var(--chrome);
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  box-shadow: 0 30px 80px rgb(0 0 0 / 0.27);
+  background: var(--window);
+  border-radius: 18px;
+  box-shadow: var(--floats);
 }
 
-.title {
-  grid-column: 1 / -1;
+/* What stands in it by its place in a window has to find this one. Safari forgets the round corners of a window over parts that it paints apart */
+.app {
+  --app-height: calc(var(--high) - 133px);
+  --spacing-app: var(--app-height);
+
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 round 18px);
+  contain: layout;
+  color: var(--foreground);
+  font: 400 1rem/1.5 "Geist Variable", system-ui, sans-serif;
+}
+
+/* In the dark a light line runs along the inside of every window */
+:is(.window, .safari)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.5px var(--rim-inside);
+  pointer-events: none;
+}
+
+/* Their centres are 16 from both edges, and 23 apart */
+.buttons {
+  position: absolute;
+  top: 9px;
+  left: 9px;
   display: flex;
   gap: 9px;
-  align-items: center;
-  padding: 0 13px;
-  border-bottom: 1px solid var(--edge);
 }
 
-/* As large and as far apart as macOS 27 has them */
-:is(.title, .buttons) i {
+.buttons i {
   width: 14px;
   height: 14px;
-  background: #d9695a;
+  background: #ff5c5f;
   border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px #fe292d;
 }
 
-:is(.title, .buttons) i + i {
-  background: #c9a07a;
+.buttons i + i {
+  background: #fac800;
+  box-shadow: inset 0 0 0 0.5px #f8b700;
 }
 
-:is(.title, .buttons) i + i + i {
-  background: #7f9d78;
+.buttons i + i + i {
+  background: #34c759;
+  box-shadow: inset 0 0 0 0.5px #00b626;
 }
 
-.title b {
-  flex: 1;
-  margin-right: 69px;
-  font-weight: 500;
-  text-align: center;
+/* Safari, and the shop in it (scripts/desktop/shop) */
+
+.safari {
+  --serif: ui-serif, "New York", Georgia, serif;
+
+  position: absolute;
+  top: 48px;
+  left: 34px;
+  width: 720px;
+  height: calc(var(--high) - 166px);
+  overflow: hidden;
+  background: var(--shop-ground);
+  border-radius: 26px;
+  box-shadow: var(--floats);
+  color: var(--shop-ink);
+  font: 400 17px/1.5 var(--system);
 }
 
-.layers {
-  padding: 8px;
-  border-right: 1px solid var(--edge);
+.safari .buttons {
+  top: 19px;
+  left: 19px;
 }
 
-.layers p {
+.safari :is(p, h4) {
+  margin: 0;
+}
+
+.tools {
+  position: absolute;
+  inset: 8px 10px auto 95px;
   display: flex;
   gap: 8px;
+  color: var(--tool);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.tools > span {
+  display: flex;
+  gap: 15px;
   align-items: center;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
+  height: 36px;
+  padding: 0 13px 0 10px;
+  background: var(--pill);
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.07), 0 0 1px rgb(0 0 0 / 0.1);
 }
 
-.layers svg {
-  width: 14px;
-  height: 14px;
-  opacity: 0.6;
+.tools .ways {
+  gap: 14px;
+  padding: 0 15px;
 }
 
-.layers p:first-child {
-  opacity: 0.8;
+.ways svg {
+  opacity: 0.34;
 }
 
-.layers .on {
-  background: var(--edge);
+.ways i {
+  width: 1px;
+  height: 20px;
+  background: currentColor;
+  opacity: 0.12;
 }
 
-.canvas {
-  padding: 32px 36px 0;
-  background: var(--canvas);
+.tools .address {
+  flex: 0 1 320px;
+  justify-content: space-between;
+  margin: 0 auto 0 8px;
+  padding: 0 13px;
 }
 
-.paper {
-  height: 100%;
-  padding: 26px 28px;
-  background: var(--paper);
-  border-radius: 8px 8px 0 0;
+.tools span:last-child {
+  gap: 21px;
+  padding: 0 10px 0 11px;
 }
 
 .head {
   display: flex;
-  gap: 18px;
+  gap: 28px;
   align-items: center;
+  padding: 72px 40px 20px;
 }
 
 .head b {
   margin-right: auto;
-  font-size: 16px;
-  font-weight: 650;
+  font: 600 21px/1 var(--serif);
 }
 
-.head span,
-.week p {
-  opacity: 0.7;
+.head span:first-of-type {
+  padding-block: 2px;
+  background: linear-gradient(#a8593d, #a8593d) bottom / 100% 2px no-repeat;
 }
 
 .head em {
   position: relative;
-  padding: 5px;
-  border-radius: 9px;
-  outline: 2px solid #a5624c;
-}
-
-.head em svg {
-  width: 18px;
-  height: 18px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1.5px solid #a8593d;
+  border-radius: 12px;
+  color: #b56546;
 }
 
 .head em i {
   position: absolute;
-  top: -5px;
-  right: -5px;
-  width: 17px;
-  height: 17px;
+  top: -9px;
+  right: -9px;
+  width: 22px;
+  height: 22px;
   background: #0f766e;
-  border-radius: 50%;
-  color: #fffaf2;
-  font: 600 10px/17px "Geist Variable", system-ui, sans-serif;
+  border-radius: 11px;
+  color: #fff;
+  font: 600 13px/22px var(--system);
   text-align: center;
 }
 
-.week {
+.first {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  gap: 26px;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 24px;
   align-items: center;
-  margin-top: 30px;
+  padding: 28px 40px 48px;
 }
 
-.week h4 {
-  font-size: 29px;
-  font-weight: 620;
-  line-height: 1.16;
-  letter-spacing: -0.01em;
+.first svg {
+  display: block;
+  width: 100%;
 }
 
-.week p {
-  margin-top: 12px;
-  font-size: 14px;
+.first h4 {
+  font: 600 39px/1.06 var(--serif);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.safari .first p {
+  margin-top: 18px;
+  color: var(--shop-soft);
+}
+
+.first b {
+  display: inline-block;
+  margin-top: 26px;
+  padding: 13px 22px;
+  background: #a8593d;
+  border-radius: 12px;
+  color: #fff;
+  font-weight: 600;
   line-height: 1.5;
 }
 
-.week span {
-  display: inline-block;
-  margin-top: 18px;
-  padding: 10px 18px;
-  background: #a5624c;
-  border-radius: 9px;
-  color: #fffaf2;
-  font-weight: 500;
+.goods {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  padding: 0 40px;
 }
 
-/* The window of the app. In it the app is as wide as it was when it was taken down, and as high as that leaves it */
-
-.window {
-  --edges: 20px;
-  --size: calc((848 - 40) / var(--wide));
-
-  position: absolute;
-  inset: 44px var(--edges) 94px;
-  overflow: hidden;
-  background: var(--window);
-  border-radius: 16px;
-  box-shadow:
-    0 0 0 1px var(--edge),
-    0 24px 70px rgb(0 0 0 / 0.36);
+.goods div {
+  padding: 26px 20px 18px;
+  background: var(--shop-card);
+  border: 1px solid var(--shop-rule);
+  border-radius: 18px;
 }
 
-.app {
-  --app-height: calc((var(--high) - 138px) / var(--size));
-  --spacing-app: var(--app-height);
-
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: calc(var(--wide) * 1px);
-  height: var(--app-height);
-  color: var(--foreground);
-  font: 400 1rem/1.5 "Geist Variable", system-ui, sans-serif;
-  transform: scale(var(--size));
-  transform-origin: 0 0;
+.goods svg {
+  display: block;
+  height: 104px;
+  margin: 0 auto 18px;
 }
 
-/* Their centres are 15.75 from both edges */
-.buttons {
-  position: absolute;
-  top: calc(8.75px * var(--size));
-  left: calc(8.75px * var(--size));
-  display: flex;
-  gap: 9px;
-  transform: scale(var(--size));
-  transform-origin: 0 0;
+.goods b {
+  display: block;
+  font-weight: 600;
 }
 
-/* The Dock, and he at its right end: half of him is 50 wide, and he reaches 78 over it */
+.goods span {
+  color: var(--shop-soft);
+}
+
+/* The Dock, a piece of glass, and he at its right end: half of him is 50 wide, and he reaches 78 over it */
 
 .shelf {
   position: absolute;
-  bottom: 6px;
+  bottom: 5px;
   left: 50%;
   transform: translateX(-50%);
 }
 
 .dock {
   display: flex;
-  gap: 10px;
+  gap: 14px;
   align-items: center;
-  padding: 10px 12px;
-  background: var(--dock);
-  border: 1px solid var(--edge);
+  height: 70px;
+  padding: 0 15px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
   border-radius: 24px;
+  box-shadow: inset 0 0 0 0.5px var(--rim), inset 0 0 0 1px var(--rim);
 }
 
 .dock span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.16);
-  color: #fffaf2;
+  position: relative;
+  width: 40px;
+  height: 40px;
 }
 
-.dock span svg {
-  width: 28px;
-  height: 28px;
+/* A picture has the air around it that macOS gives to every icon */
+.dock img {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  width: 50px;
+  height: 50px;
 }
 
-.dock span [fill-rule] {
-  width: 56px;
-  height: 56px;
+/* The day in red, and the date under it */
+.dock span b {
+  position: absolute;
+  top: 5.5px;
+  right: 0;
+  left: 0;
+  color: #ff3b30;
+  font: 700 8.5px/1 var(--system);
+  text-align: center;
+}
+
+.dock span b + b {
+  top: 12px;
+  color: #1d1d1f;
+  font: 400 24px/1 var(--system);
+  letter-spacing: -0.045em;
+}
+
+/* Ours fills its sheet. An icon out of the wardrobe comes over it */
+.dock .own > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.dock .own img {
+  animation: put-on 0.42s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+@keyframes put-on {
+  from {
+    scale: 0.72;
+    opacity: 0;
+  }
+}
+
+.own::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.28), 0 1px 3px rgb(0 0 0 / 0.2);
 }
 
 /* Whoever has a window has a point under it */
-.dock .open {
-  position: relative;
-}
-
 .dock .open::after {
   content: "";
   position: absolute;
-  bottom: -7px;
+  bottom: -11px;
+  left: 18px;
   width: 4px;
   height: 4px;
-  background: var(--pen);
+  background: var(--point);
   border-radius: 50%;
-  opacity: 0.65;
 }
 
-.dock i {
+.dock > i {
   width: 1px;
-  height: 48px;
-  margin: 0 4px;
-  background: var(--edge);
-}
-
-.dock .bin {
-  box-shadow: none;
-  color: var(--pen);
-  opacity: 0.6;
+  height: 52px;
+  margin: 0 4.5px;
+  background: var(--rule);
 }
 
 .he {
@@ -413,7 +517,7 @@
 .figure {
   position: absolute;
   right: -20.8px;
-  bottom: -1px;
+  bottom: 1.5px;
   width: 132.2px;
   height: 92px;
   padding: 0;
@@ -464,21 +568,15 @@
 
 /* The window of a single chat, as narrow as the app lets it be, in the corner of a screen. It goes on below the edge */
 .corner .window {
-  --size: 1;
-
   inset: 40px 10px auto;
   height: 620px;
-}
-
-.corner .signs > svg:first-of-type {
-  display: none;
 }
 
 .corner .app {
   --app-height: 620px;
 }
 
-/* On a phone only the corner in which he stands */
+/* On a phone only the corner in which he stands. His window goes on beyond the right edge */
 @media (max-width: 999px) {
   .shelf {
     right: 8px;
@@ -486,14 +584,33 @@
     transform: none;
   }
 
-  .program {
-    top: 46px;
-    left: -230px;
-    height: 292px;
+  .safari {
+    top: 44px;
+    left: 14px;
+    width: 630px;
+    height: 330px;
   }
 
-  .bar > span:not(.signs) {
+  .head {
+    padding: 64px 40px 14px;
+  }
+
+  .first {
+    padding-top: 0;
+  }
+
+  .first h4 {
+    font-size: 34px;
+  }
+
+  /* Whatever has no room there macOS leaves out as well */
+  .bar > span:not(.signs),
+  .bar :is(.battery, .wifi, .search, .control) {
     display: none;
+  }
+
+  .signs {
+    gap: 16px;
   }
 
   .he .balloon {

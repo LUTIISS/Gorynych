@@ -20,11 +20,12 @@ of work and without being asked for it. Otherwise the landing page speaks of an 
    `site/scenes/later.ts`. A scene that does not look like the page stops it, and both pictures lie in `site/shots`.
 5. **The words of the landing page**, `site/src/text.ts`, in both languages. Numbers stand in them too: how many themes, how many icons.
 6. **“Fresh from the oven”** shows the last five things with a window for each: `news` in `site/src/looks.ts`, its words in `news.items`, its
-   scene in `freeze-rooms.ts` for a wide window and for a phone. The window stands on the desktop of a Mac (`mac` in `site/src/desk-page.ts`). The
-   thing that makes room for it gets one line in `tea.items`, and what is out of the oven leaves `oven`. Where one press explains more than all
-   words, the window lives: it gets a class of its own like `site/src/vpn.ts` or `site/src/mind.ts`, `enliven` in `site/src/rooms.ts` puts it
-   there, and whatever does nothing in it stays sealed. What a press makes of it is taken down as well (`steps` of its scene), so nothing is
-   shown there that the app would not show.
+   scene in `freeze-rooms.ts` for a wide window and for a phone. The window stands on the desktop of a Mac (`mac` in `site/src/desk-page.ts`),
+   whose every measure is that of a real one: `scripts/desktop/film.sh` takes a picture of it when macOS has changed. The thing that makes
+   room for it gets one line in `tea.items`, and what is out of the oven leaves `oven`. Where one press explains more than all words, the
+   window lives: it gets a class of its own like `site/src/vpn.ts` or `site/src/mind.ts`, `enliven` in `site/src/rooms.ts` puts it there, and
+   whatever does nothing in it stays sealed. What a press makes of it is taken down as well (`steps` of its scene), so nothing is shown there
+   that the app would not show.
 7. **The pictures of the first look**, for those without scripts, for the README and for whoever gets a link: `pnpm stills` in `site`.
 8. **The notes of the release**: what the person gets, and what was wrong before.
 

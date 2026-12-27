@@ -1,6 +1,6 @@
 import { Desk, type Figures } from "./desk.ts";
 import { find } from "./dress.ts";
-import { companions, FIRST, type Hero, heroes, type Look, type Mood, type News } from "./looks.ts";
+import { companions, FIRST, type Hero, heroes, type Icon, icons, type Look, type Mood, type News } from "./looks.ts";
 import { ProjectHistory } from "./history.ts";
 import { type MindPack, MindPanel } from "./mind.ts";
 import { Out, type OutWords } from "./out.ts";
@@ -17,7 +17,7 @@ export interface RoomPack {
   figures: Figures;
   chat: { styles: string; html: string; moods: Record<"works" | "needed" | "spent", Record<"talk" | "dock", string>> };
   /** Without styles they have those of the chat. The desktop has some of its own, and on it lies a window of the app or a part of it. */
-  news: { styles?: string; desk: string; html: Record<News, string>; mind: MindPack; history: string[]; vpn: VpnPack & { styles?: string }; task: TaskPack };
+  news: { styles?: string; desk: string; html: Record<News, string>; icons: string; mind: MindPack; history: string[]; vpn: VpnPack & { styles?: string }; task: TaskPack };
   out: OutWords;
 }
 
@@ -90,11 +90,13 @@ const chatPlace: Placing = (wide, high) => {
   return { wide: own, high: high / (wide / own), scale: wide / own };
 };
 
-/** What is new stands on the desktop of a Mac. It is always 848 wide, and everything on it has that measure (desk.css). */
-const wideNews: Placing = (wide, high) => {
-  const scale = wide / 848;
-  return { wide: 848, high: high / scale, scale };
-};
+/** What is new stands on the desktop of a Mac, so many points wide (desk.css). Where the companion is one sees less of it, and can read what he says. */
+const wideNews =
+  (name: News): Placing =>
+  (wide, high) => {
+    const own = name === "desk" ? 848 : 1080;
+    return { wide: own, high: high / (wide / own), scale: wide / own };
+  };
 /** These two stand on the desktop of a Mac also where the page is on a phone, and one sees its corner. */
 const ON_A_DESK: readonly News[] = ["vpn", "desk"];
 /** The app on a phone, a little smaller than it is, or the corner of a desktop. */
@@ -127,11 +129,12 @@ class Wardrobe {
   private readonly pane = find(document, "#looks .pane");
   /** What is new wears what the page wears, and so does whoever is out on it. At first the page has none of the themes. */
   private readonly others: HTMLElement[];
-  private readonly onChange: (look: Look) => void;
+  private readonly onChange: (shown: Look, worn: Look) => void;
   private shown: Look = FIRST;
   private spreading: ViewTransition | undefined;
 
-  constructor(others: HTMLElement[], onChange: (look: Look) => void) {
+  /** `onChange` hears what the window above wears now, and what everything else does. */
+  constructor(others: HTMLElement[], onChange: (shown: Look, worn: Look) => void) {
     this.others = others;
     this.onChange = onChange;
     for (const button of this.swatches) button.addEventListener("click", () => this.wear(button, button.dataset.look as Look, this.hour));
@@ -179,7 +182,7 @@ class Wardrobe {
     for (const button of this.hours) button.ariaPressed = String(button.dataset.hour === this.hour);
     const bar = document.querySelector<HTMLMetaElement>("meta[name=theme-color]");
     if (bar) bar.content = getComputedStyle(page).backgroundColor;
-    this.onChange(this.shown);
+    this.onChange(this.shown, this.look);
   }
 }
 
@@ -258,6 +261,8 @@ interface Live {
 
 interface AboutNews {
   who(): Hero;
+  /** What the page wears. */
+  look(): Look;
   /** The companion is out on the page. */
   isOut(): boolean;
   /** All agents stand still, or go on. */
@@ -268,7 +273,7 @@ interface AboutNews {
  * The windows of what is new. Where there is room they take turns in one place, and a press on the words brings the one that belongs to
  * them. On a phone they lie beside each other, and there is nothing to press.
  */
-function showNews({ chat, figures, news }: RoomPack, isWide: boolean, { who, isOut, onHold }: AboutNews) {
+function showNews({ chat, figures, news }: RoomPack, isWide: boolean, { who, look, isOut, onHold }: AboutNews) {
   const { styles = chat.styles, desk: onTheDesk, html } = news;
   const list = find(document, ".fresh");
   let desk: Desk | undefined;
@@ -283,10 +288,31 @@ function showNews({ chat, figures, news }: RoomPack, isWide: boolean, { who, isO
       item.querySelector("button")?.setAttribute("aria-expanded", String(item === one));
     }
   };
+  const roots: ShadowRoot[] = [];
+  /** Think, head, and I will buy you a hat, as the saying goes. There are three heads, so in that window there are three. */
+  let withHats: ShadowRoot | undefined;
+  /** An icon out of the wardrobe for the app in the Dock. What it has by itself lies under it. */
+  const wear = (dock: ShadowRoot) => {
+    const icon: Icon | undefined = dock === withHats ? "hats" : icons[look()];
+    const own = dock.querySelector(".own");
+    own?.querySelector("img")?.remove();
+    if (!own || !icon) return;
+    const picture = document.createElement("img");
+    picture.src = `${news.icons}${icon}.svg`;
+    picture.alt = "";
+    own.append(picture);
+  };
   /** The window begins to live. */
   const enliven = (name: News, { host, root }: Room, item: HTMLElement): Live => {
     seal(host, false);
-    if (name === "mind") return new MindPanel(root, news.mind);
+    roots.push(root);
+    wear(root);
+    if (name === "mind") {
+      return new MindPanel(root, news.mind, (isMost) => {
+        withHats = isMost ? root : undefined;
+        wear(root);
+      });
+    }
     if (name === "history") return new ProjectHistory(root, news.history, isStill());
     if (name === "vpn") return new Vpn(root, news.vpn, find(item, ".piece p"), isStill(), onHold);
     if (name === "task") return new TaskForm(root, news.task, find(root, isWide ? ".app" : ".body"));
@@ -300,7 +326,7 @@ function showNews({ chat, figures, news }: RoomPack, isWide: boolean, { who, isO
     pane.replaceChildren();
     // One after the other, so that whoever scrolls at this moment does not feel it.
     setTimeout(() => {
-      const placing = isWide ? wideNews : phoneNews(name);
+      const placing = (isWide ? wideNews : phoneNews)(name);
       // The slate of the companion is that of the Mac, also on a phone, and the window with the kill switch is one of its own there.
       const own = name === "desk" ? chat.styles : ((name === "vpn" && news.vpn.styles) || styles);
       const one = enliven(name, new Room(pane, isWide || ON_A_DESK.includes(name) ? own + onTheDesk : own, html[name], placing), item);
@@ -318,6 +344,7 @@ function showNews({ chat, figures, news }: RoomPack, isWide: boolean, { who, isO
   show(items[0]!);
   return {
     desk: () => desk,
+    wear: () => roots.forEach(wear),
     /** Others come in their place, because somebody has turned the tablet. */
     end: () => live.forEach((one) => one.close?.()),
   };
@@ -341,13 +368,14 @@ export function furnish() {
   canBeMoved(find(document, ".fresh"), !wide.matches);
   /** Who stands on the field of the chat and who stands on the desktop is one and the same. */
   let who = companions[FIRST];
+  let look: Look = "graphite";
   let isOut = false;
   let windows: ReturnType<typeof showNews> | undefined;
   let walk: Walk | undefined;
   globalThis.rooms = (pack) => {
     const isFurnished = windows !== undefined;
     windows?.end();
-    windows = showNews(pack, wide.matches, { who: () => who, isOut: () => isOut, onHold: (isHeld) => walk?.hold(isHeld) });
+    windows = showNews(pack, wide.matches, { who: () => who, look: () => look, isOut: () => isOut, onHold: (isHeld) => walk?.hold(isHeld) });
     if (isFurnished) return;
     const fresh = find(document, ".fresh");
     for (const hint of fresh.querySelectorAll<HTMLElement>(".hint")) hint.hidden = false;
@@ -374,7 +402,12 @@ export function furnish() {
       walk!.meet(who);
     };
     const life = new Life(pack, meet);
-    new Wardrobe(out ? [fresh, out.element] : [fresh], (look) => meet(companions[look]));
+    new Wardrobe(out ? [fresh, out.element] : [fresh], (shown, worn) => {
+      meet(companions[shown]);
+      if (worn === look) return;
+      look = worn;
+      windows!.wear();
+    });
     for (const one of looks.querySelectorAll("[hidden]")) one.removeAttribute("hidden");
     looks.querySelector(".before")?.remove();
   };

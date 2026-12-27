@@ -60,7 +60,7 @@ that they come from (`web`):
 
 ## Signs
 
-Lucide, https://github.com/lucide-icons/lucide: the signs of the app, in its windows on the site, and on the Dock around the companion there.
+Lucide, https://github.com/lucide-icons/lucide: the signs of the app, also in its windows on the site.
 Some of them come from Feather, MIT license, Copyright (c) 2013-present Cole Bemis.
 
 ```
@@ -80,6 +80,12 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
+
+## What stands on every Mac
+
+The icons of Finder, Safari, Mail, Notes, Calendar, Music, Terminal and the Trash (`site/mac`) and the apple in the menu bar are of Apple Inc. and
+belong to it. They stand on the landing page only, where a window of the app is shown on the desktop of a Mac, so that one sees it as it is. The app
+has nothing of them, and Apple has nothing to do with it.
 
 ## Photographs
 

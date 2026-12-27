@@ -37,7 +37,7 @@ test("the windows after the film come when somebody is near them, and until then
   await page.goto("/");
   await expect(page.locator(".screen").first()).toBeAttached();
   await page.waitForTimeout(600);
-  expect(asked.filter((path) => /rooms-|drawings/.test(path))).toEqual([]);
+  expect(asked.filter((path) => /rooms-|drawings|\/mac\/|\/icons\//.test(path))).toEqual([]);
   await expect(page.getByRole("img", { name: plain(text.looks.picture) })).toBeAttached();
   // Nothing that needs the script can be pressed before it is there.
   await expect(page.locator(".wardrobe")).toBeHidden();
@@ -475,8 +475,8 @@ test("whoever turns a tablet gets the windows for that side, and keeps the theme
   expect(await wide()).toBe("390px");
   await page.setViewportSize({ width: 1112, height: 834 });
   await expect(titles).toHaveCount(news.length);
-  // Now it stands on the desktop of a Mac, which is as wide as its frame, or a little smaller than that.
-  await expect.poll(wide).toMatch(/^8\d\d(\.\d+)?px$/);
+  // Now it stands on the desktop of a Mac, so many points wide.
+  await expect.poll(wide).toBe("1080px");
   await expect(page.locator("html")).toHaveAttribute("data-wears", "lake");
   await expect(page.locator("#looks .room")).toHaveCount(1);
 });

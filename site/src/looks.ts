@@ -18,6 +18,10 @@ export const companions: Record<Look, Hero> = {
   birch: "bear",
 };
 
+/** Icons out of the wardrobe that go with a theme. With the others the app keeps its own in the Dock. */
+export const icons: Partial<Record<Look, Icon>> = { newyear: "hats", stove: "stove", village: "hut" };
+export type Icon = "hats" | "stove" | "hut";
+
 /** How things can be in the chat. */
 export const moods = ["works", "needed", "done", "spent", "sleeps"] as const;
 export type Mood = (typeof moods)[number];
@@ -25,13 +29,6 @@ export type Mood = (typeof moods)[number];
 /** What is new, in the order of the page. */
 export const news = ["mind", "history", "vpn", "task", "desk"] as const;
 export type News = (typeof news)[number];
-
-/** What there is to see on the desktop around the companion, by the names of the signs of the app. */
-export const signs = [
-  "Folder", "Globe", "Mail", "CalendarDays", "Image", "Music", "PenTool", "SquareTerminal", "Trash2",
-  "Search", "Wifi", "BatteryFull", "Layers", "Frame", "Square", "Type", "Circle", "X", "ShieldCheck", "ShieldOff",
-] as const;
-export type Sign = (typeof signs)[number];
 
 /** The sounds of the app, by the names of their files, in the order of the settings there. */
 export const sounds = ["strum", "bell", "pot"] as const;

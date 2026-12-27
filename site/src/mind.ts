@@ -18,6 +18,7 @@ const START = 1;
 export class MindPanel {
   private readonly root: ShadowRoot;
   private readonly pack: MindPack;
+  private readonly onMost: (isMost: boolean) => void;
   private readonly panel: HTMLElement;
   private readonly button: HTMLElement;
   private readonly said = document.createElement("p");
@@ -28,9 +29,11 @@ export class MindPanel {
   private isOwn = false;
   private isMade = false;
 
-  constructor(root: ShadowRoot, pack: MindPack) {
+  /** `onMost` hears when they think as hard as they can, and when they do so no more. */
+  constructor(root: ShadowRoot, pack: MindPack, onMost: (isMost: boolean) => void) {
     this.root = root;
     this.pack = pack;
+    this.onMost = onMost;
     this.panel = find(root, "[data-part=panel]");
     this.button = find(root, "[data-part=button]");
     this.names = this.steps.map((one) => one.closest("label")!.textContent!);
@@ -68,6 +71,8 @@ export class MindPanel {
   }
 
   private choose(step: number, isOwn = !(this.isMade && step === this.usual)) {
+    const [was, is] = [this.now, step].map((one) => one === this.pack.steps.length - 1) as [boolean, boolean];
+    if (was !== is) this.onMost(is);
     this.now = step;
     this.isOwn = isOwn;
     this.show();

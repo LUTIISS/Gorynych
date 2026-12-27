@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 
-/** The companions and the small signs as the app draws them, and names that it gives, by its own code and without a browser. */
+/** The companions as the app draws them, and names that it gives, by its own code and without a browser. */
 
 const WEB = join(import.meta.dirname, "../../web");
 
@@ -51,18 +51,6 @@ async function madeBy<T>(contents: string, name: string): Promise<T> {
 }
 
 export const figuresOf = (who: readonly string[]) => madeBy<Figures>(entry(who), "figures");
-
-/** The same signs that the app has, for the desktop around the companion. */
-export const signsOf = (names: readonly string[]) =>
-  madeBy<Record<string, string>>(
-    `
-  import { renderToStaticMarkup } from "react-dom/server";
-  import { createElement } from "react";
-  import * as all from "lucide-react";
-  export const signs = Object.fromEntries(${JSON.stringify(names)}.map((name) => [name, renderToStaticMarkup(createElement(all[name]))]));
-`,
-    "signs",
-  );
 
 /** What the app would call the branch of each of these tasks. */
 export const branchesOf = (tasks: readonly { number: number; title: string }[]) =>

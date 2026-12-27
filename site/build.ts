@@ -7,7 +7,7 @@ import { grain, mottle } from "./build/grain.ts";
 import { cut, inside } from "./build/html.ts";
 import { folderOf, missing, nameIn, page, robots, sitemap } from "./src/page.ts";
 import { desk, mac } from "./src/desk-page.ts";
-import { news, type Sign, sounds } from "./src/looks.ts";
+import { icons, news, sounds } from "./src/looks.ts";
 import { product } from "./src/product.ts";
 import type { RoomPack } from "./src/rooms.ts";
 import { scores } from "./src/scores.ts";
@@ -95,7 +95,9 @@ await mkdir(out, { recursive: true });
 const rooms = (path: string) => source(`scenes/frozen/rooms/${path}`);
 const figures = JSON.parse(await rooms("figures.json")) as Record<string, Record<string, string>>;
 const figureStyles = await rooms("figures.css");
-const signs = JSON.parse(await rooms("signs.json")) as Record<Sign, string>;
+/** What the app shows in the menu bar. macOS paints it itself, so only the shape counts. */
+const inTheBar = async (name: string) => (await readFile(join(app, `packaging/icons/${name}.svg`), "utf8")).replace(/<!--.*?-->\s*/gs, "").trim();
+const signs = { calm: await inTheBar("menu-bar"), needed: await inTheBar("menu-bar-needed") };
 /** What the companion says looks the same in the window and out of it. */
 const balloon = await tight(await source("src/balloon.css"));
 const colours = await rooms("palettes.css");
@@ -143,17 +145,17 @@ async function roomsOf(language: Language, size: "wide" | "phone"): Promise<Room
       // The same as those of the chat, unless these windows are of another size.
       styles: size === "wide" ? undefined : await styles("phone"),
       desk: balloon + (await tight(await source("src/desk.css"))),
+      icons: `${up}icons/`,
       html: Object.fromEntries(
         await Promise.all(
           news.map(async (name) => {
-            if (name === "desk") return [name, desk(texts[language], { mark, signs, slate: await taken("wide-slate") })];
+            if (name === "desk") return [name, desk(texts[language], { mark, signs, up, slate: await taken("wide-slate") })];
             const page = await taken(`${name === "vpn" ? onTheMac : size}-${name}`);
             const isCorner = size === "phone";
             if (isCorner && name !== "vpn") return [name, page];
-            return [name, mac(texts[language], { mark, signs }, {
+            return [name, mac(texts[language], { mark, signs, up }, {
               name: nameIn(language),
               page,
-              wide: isCorner ? 380 : name === "task" ? 1000 : 1040,
               hasShield: name === "vpn",
               isCorner,
             })];
@@ -236,6 +238,10 @@ await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));
 await cp(join(app, "web/public/icons/apple-touch-icon.png"), join(out, "icon.png"));
 
 await cp(join(here, "scenes/frozen/rooms/drawings"), join(out, "drawings"), { recursive: true });
+// The programs that stand in the Dock of every Mac.
+await cp(join(here, "mac"), join(out, "mac"), { recursive: true });
+await mkdir(join(out, "icons"));
+for (const name of new Set([...Object.values(icons), "hats"])) await cp(join(app, `web/public/icons/choice/${name}.svg`), join(out, `icons/${name}.svg`));
 // Ready as it comes from the workshop: the engine, a room with a table, and a picture of each gingerbread.
 await cp(join(here, "things"), join(out, "things"), { recursive: true });
 await mkdir(join(out, "sounds"));
