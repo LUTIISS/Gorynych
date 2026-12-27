@@ -224,6 +224,7 @@ pub struct Core {
     pub(crate) heard_days: days::Heard,
     /// Which chat has made which commit, as far as they were read (history.rs).
     pub(crate) makers: Mutex<history::Makers>,
+    pub(crate) pasts: Mutex<history::Pasts>,
     heads: sessions::Heads,
     listed: sessions::Listed,
     /// Held while a conversation from elsewhere is opened.
@@ -521,6 +522,7 @@ impl Core {
             heard_tasks: Mutex::default(),
             heard_days: days::Heard::default(),
             makers: Mutex::default(),
+            pasts: Mutex::default(),
             heads: Mutex::default(),
             listed: Mutex::default(),
             opening: tokio::sync::Mutex::default(),

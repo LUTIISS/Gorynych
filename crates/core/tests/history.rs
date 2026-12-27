@@ -111,6 +111,27 @@ async fn whoever_looks_sees_what_no_server_has_yet_and_what_only_a_server_has() 
     assert_eq!(everybody.others, 0);
 }
 
+/// The page asks twice a minute, and to put a million commits in order takes git seconds.
+#[test(flavor = "multi_thread")]
+async fn git_is_only_asked_for_the_order_of_all_commits_again_when_a_branch_has_moved() {
+    let desk = Desk::new().await;
+    repository(&desk);
+    let before = desk.history(50).await;
+    let away = desk.folder.join("away");
+    let head = desk.folder.join(".git/objects").join(&of(&before, "Первый").hash[..2]);
+    // The very first commit is gone from the disk, and nobody has noticed: only whoever goes through all of them would.
+    std::fs::rename(&head, &away).unwrap();
+    assert_eq!(desk.history(50).await, before);
+    std::fs::rename(&away, &head).unwrap();
+
+    git(&desk.folder, &["commit", "-q", "--allow-empty", "-m", "Новый"]);
+    assert_eq!(subjects(&desk.history(50).await)[0], "Новый");
+    git(&desk.folder, &["branch", "-q", "-m", "alone", "together"]);
+    let names: Vec<_> =
+        desk.history(50).await.commits.into_iter().flat_map(|commit| commit.names).map(|name| name.name).collect();
+    assert!(names.contains(&"together".to_owned()) && !names.contains(&"alone".to_owned()), "{names:?}");
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_commit_tells_what_it_has_changed_and_a_merge_what_it_has_brought() {
     let desk = Desk::new().await;

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -112,6 +112,10 @@ struct Made {
     member: Option<String>,
 }
 
+/// What was asked for the last time: of which project, how many, and whether with those that are only on a server. With it where every branch stood
+/// then, and what git had said.
+pub(crate) type Pasts = HashMap<(String, usize, bool), (String, History)>;
+
 /// For each chat the last event that was looked at, and what was found up to there.
 #[derive(Default)]
 pub(crate) struct Makers(HashMap<String, (i64, Vec<Made>)>);
@@ -205,55 +209,80 @@ async fn commit_at(folder: &Path, name: &str) -> Option<String> {
     said.status.success().then(|| String::from_utf8_lossy(&said.stdout).trim().to_owned())
 }
 
+async fn read_past(folder: &Path, most: usize, everybody: bool) -> Result<History> {
+    let ends = ends(folder).await;
+    let mut from = vec!["HEAD", "--branches"];
+    if everybody {
+        from.push("--remotes");
+    }
+    from.extend(ends.iter().map(String::as_str));
+    let me = trees::say(folder, &["config", "user.email"]).await.unwrap_or_default();
+    let format = format!("--format=%H{PART}%P{PART}%an{PART}%ae{PART}%cI{PART}%D{PART}%s{END}");
+    let count = format!("--max-count={}", most + 1);
+    let ask = [&["log", "--date-order", "--decorate=full", &count, &format][..], &from, &["--"]].concat();
+    let mut commits = read(&trees::say(folder, &ask).await?, me.trim());
+    let more = commits.len() > most;
+    commits.truncate(most);
+
+    let servers = trees::say(folder, &["for-each-ref", "--format=%(refname)", "refs/remotes"]).await?;
+    let servers: Vec<_> = servers.lines().filter(|name| !name.ends_with("/HEAD")).collect();
+    let others = if everybody { 0 } else { servers.iter().filter(|name| !ends.iter().any(|end| end == *name)).count() };
+    let alone = if servers.is_empty() {
+        String::new()
+    } else {
+        trees::say(folder, &[&["rev-list", &count][..], &from, &["--not", "--remotes", "--"]].concat()).await?
+    };
+    let alone: HashSet<&str> = alone.lines().collect();
+    for step in &mut commits {
+        step.alone = alone.contains(step.hash.as_str());
+    }
+    let own = trees::say(folder, &["symbolic-ref", "--short", "--quiet", "HEAD"]).await.unwrap_or_default();
+    let trunk = worktrees::trunk_of(folder, Some(own.trim()).filter(|own| !own.is_empty())).await;
+    let tip = match trunk.as_ref().and_then(|trunk| trunk.states.first()) {
+        Some(state) => commit_at(folder, state).await,
+        None => None,
+    };
+    Ok(History { commits, more, trunk: trunk.map(|trunk| trunk.name), tip, others })
+}
+
 impl Core {
     /// The newest `most` of them. `everybody`: with the branches that are only on a server.
     pub async fn history(self: &Arc<Self>, project: &str, most: usize, everybody: bool) -> Result<History> {
         let folder = self.project_folder(project)?;
-        let most = most.clamp(1, MOST);
         if commit_at(&folder, "HEAD").await.is_none() {
             return Ok(History::default());
         }
-        let ends = ends(&folder).await;
-        let mut from = vec!["HEAD", "--branches"];
-        if everybody {
-            from.push("--remotes");
-        }
-        from.extend(ends.iter().map(String::as_str));
-        let me = trees::say(&folder, &["config", "user.email"]).await.unwrap_or_default();
-        let format = format!("--format=%H{PART}%P{PART}%an{PART}%ae{PART}%cI{PART}%D{PART}%s{END}");
-        let count = format!("--max-count={}", most + 1);
-        let ask = [&["log", "--date-order", "--decorate=full", &count, &format][..], &from, &["--"]].concat();
-        let mut commits = read(&trees::say(&folder, &ask).await?, me.trim());
-        let more = commits.len() > most;
-        commits.truncate(most);
-
-        let servers = trees::say(&folder, &["for-each-ref", "--format=%(refname)", "refs/remotes"]).await?;
-        let servers: Vec<_> = servers.lines().filter(|name| !name.ends_with("/HEAD")).collect();
-        let others =
-            if everybody { 0 } else { servers.iter().filter(|name| !ends.iter().any(|end| end == *name)).count() };
-        let alone = if servers.is_empty() {
-            String::new()
-        } else {
-            trees::say(&folder, &[&["rev-list", &count][..], &from, &["--not", "--remotes", "--"]].concat()).await?
-        };
-        let alone: HashSet<&str> = alone.lines().collect();
-
+        let most = most.clamp(1, MOST);
+        let mut history = self.past_of(&folder, project, most, everybody).await?;
         let core = self.clone();
         let project = project.to_owned();
         let makers = tokio::task::spawn_blocking(move || core.makers(&project)).await??;
-        for step in &mut commits {
-            step.alone = alone.contains(step.hash.as_str());
+        for step in &mut history.commits {
             if let Some(Made { chat, member, .. }) = makers.iter().find(|made| step.hash.starts_with(&made.hash)) {
                 (step.chat_id, step.member_id) = (Some(chat.clone()), member.clone());
             }
         }
-        let own = trees::say(&folder, &["symbolic-ref", "--short", "--quiet", "HEAD"]).await.unwrap_or_default();
-        let trunk = worktrees::trunk_of(&folder, Some(own.trim()).filter(|own| !own.is_empty())).await;
-        let tip = match trunk.as_ref().and_then(|trunk| trunk.states.first()) {
-            Some(state) => commit_at(&folder, state).await,
-            None => None,
-        };
-        Ok(History { commits, more, trunk: trunk.map(|trunk| trunk.name), tip, others })
+        Ok(history)
+    }
+
+    /// As git has it. The page asks twice a minute, and in a project with a million commits git needs seconds to put them in order. So it is only asked
+    /// again when some branch stands elsewhere than the last time.
+    async fn past_of(&self, folder: &Path, project: &str, most: usize, everybody: bool) -> Result<History> {
+        let refs = trees::say(folder, &["for-each-ref", "--format=%(objectname) %(refname) %(upstream)"]).await?;
+        let copies = trees::say(folder, &["worktree", "list", "--porcelain"]).await.unwrap_or_default();
+        let (asked, state) = ((project.to_owned(), most, everybody), format!("{refs}{copies}"));
+        if let Some((known, history)) = self.pasts().get(&asked)
+            && *known == state
+        {
+            return Ok(history.clone());
+        }
+        let history = read_past(folder, most, everybody).await?;
+        self.pasts().insert(asked, (state, history.clone()));
+        Ok(history)
+    }
+
+    fn pasts(&self) -> MutexGuard<'_, Pasts> {
+        self.pasts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Every commit that a command in a chat of this project has told of. Each chat is read once, and then only what is new in it. The core is held for one
