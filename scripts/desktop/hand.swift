@@ -260,6 +260,9 @@ func does(_ order: Order) -> [String: Any] {
             closed += 1
         }
         return ["closed": closed]
+    case "fill":
+        guard let pid = app(text("app"))?.processIdentifier, let window = (read(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement])?.first else { return ["none": true] }
+        return ["done": AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanTrue) == .success]
     case "front":
         return ["done": app(text("app"))?.activate(options: [.activateAllWindows]) ?? false]
     case "wallpaper":

@@ -4,15 +4,12 @@
 // node stage.ts FOLDER, with HAND (hand.swift, built), GORYNYCH (the service of this repository, for a link) and SHOP (where the shop lies) in the
 // environment, CAMERA (camera.swift, built) and DISPLAY_PID (display.m, at work). Pictures of every step, what stood where, and when everything has happened go into FOLDER: whoever repairs this cannot look at the
 // screen.
-import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
-import { createInterface } from "node:readline";
+import { writeFileSync } from "node:fs";
+import { ask, connect, him, his, middle, NECK, order, out, picture, type Rect, say, seconds, wait, within } from "./desk.ts";
 
-if (!process.env.GITHUB_ACTIONS) throw new Error("Only on a Mac that nobody uses.");
-const out = process.argv[2]!;
-const { HAND, GORYNYCH, SHOP, CAMERA, DISPLAY_PID } = process.env as Record<"HAND" | "GORYNYCH" | "SHOP" | "CAMERA" | "DISPLAY_PID", string>;
+const { SHOP, CAMERA, DISPLAY_PID } = process.env as Record<"SHOP" | "CAMERA" | "DISPLAY_PID", string>;
 const isRu = process.env.FILM_LANGUAGE === "ru";
 const PAGE = `http://localhost:8080/${isRu ? "ru/" : ""}`;
 /** What is said to Claude (claude.ts knows it by that), what the chats are called, and what is pressed. */
@@ -38,50 +35,12 @@ const WINDOW = { x: 56, y: 124, width: 800, height: 548 };
 /** Seconds of the film. */
 const LONG = 24;
 
-const began = performance.now();
-const seconds = () => (performance.now() - began) / 1000;
-const say = (words: string) => {
-  const line = `${seconds().toFixed(2)} ${words}`;
-  console.log(line);
-  appendFileSync(`${out}/stage.txt`, `${line}\n`);
-};
-const wait = (time: number) => new Promise<void>((done) => setTimeout(done, time * 1000));
-/** Whoever waits here for somebody waits for ever: nobody sits at this Mac who could press "Allow". */
-const within = (time: number, what: Promise<unknown>) => Promise.race([what, wait(time)]);
 setTimeout(() => {
   say("it takes too long");
   picture("0-too-long");
   process.exit(1);
 }, 9 * 60_000).unref();
-const picture = (name: string) => {
-  try {
-    execFileSync("screencapture", ["-x", "-D", "1", `${out}/${name}.png`], { timeout: 20_000 });
-  } catch (problem) {
-    say(`no picture ${name}: ${String(problem)}`);
-  }
-};
 
-// The hand and the eyes
-
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-type Seen = Partial<Rect> & { none?: boolean; lines?: string[]; windows?: (Rect & { of: string; layer: number; name: string })[] } & Record<string, unknown>;
-
-const hand: ChildProcess = spawn(HAND, [], { stdio: ["pipe", "pipe", "inherit"] });
-const waiting: ((seen: Seen) => void)[] = [];
-createInterface({ input: hand.stdout! }).on("line", (line) => waiting.shift()?.(JSON.parse(line)));
-/** One order after another, each when the one before is done. */
-const order = (what: string, more: object = {}) =>
-  new Promise<Seen>((done) => {
-    waiting.push(done);
-    hand.stdin!.write(`${JSON.stringify({ do: what, ...more })}\n`);
-  });
-
-const middle = ({ x, y, width, height }: Rect) => ({ x: x + width / 2, y: y + height / 2 });
 /** Looks until it is there. */
 async function find(app: string, text: string, patience = 4, role?: string): Promise<Rect | undefined> {
   const until = seconds() + patience;
@@ -93,8 +52,6 @@ async function find(app: string, text: string, patience = 4, role?: string): Pro
   say(`nowhere in ${app}: ${text}`);
   return undefined;
 }
-/** The windows of the companion lie over all others, and tell each other apart by their size. */
-const his = async (is: (rect: Rect) => boolean) => ((await order("windows")).windows ?? []).filter(({ of, layer }) => of === "Gorynych" && layer > 0).find(is);
 /** The first key in his balloon, also when macOS does not tell its name: 22 points from the left and 33 over the lower edge. */
 async function allowKey(patience: number): Promise<Rect | undefined> {
   const key = await find("Gorynych", words.allow, patience, "AXButton");
@@ -102,30 +59,7 @@ async function allowKey(patience: number): Promise<Rect | undefined> {
   const balloon = await his(({ width, height }) => width > 200 && height > 60 && height < 260);
   return balloon && { x: balloon.x + 22, y: balloon.y + balloon.height - 47, width: 58, height: 28 };
 }
-/** On the green neck, from the corner of his square: whatever he does, there he is and not the air around him. */
-const NECK = { x: 81, y: 64 };
-const him = () => his(({ width, height }) => Math.abs(width - 151) < 3 && Math.abs(height - 106) < 3);
-
 // The service
-
-let [home, port, cookie] = ["", 0, ""];
-function ask<T>(method: string, path: string, body?: object): Promise<T> {
-  return new Promise((done, fail) => {
-    const headers = { host: home, "x-gorynych": "1", "content-type": "application/json", ...(cookie && { cookie }) };
-    const asked = request({ host: "127.0.0.1", port, method, path, headers }, (answer) => {
-      const pieces: Buffer[] = [];
-      answer.on("data", (piece: Buffer) => pieces.push(piece));
-      answer.on("end", () => {
-        const text = Buffer.concat(pieces).toString();
-        cookie = answer.headers["set-cookie"]?.[0]?.split(";")[0] ?? cookie;
-        if (answer.statusCode! >= 300) fail(new Error(`${method} ${path}: ${answer.statusCode} ${text.slice(0, 300)}`));
-        else done(text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text);
-      });
-    });
-    asked.on("error", fail);
-    asked.end(body && JSON.stringify(body));
-  });
-}
 
 interface Chat {
   id: string;
@@ -135,20 +69,6 @@ interface Chat {
 }
 const chats = async () => (await ask<{ chats: Chat[] }>("GET", "/api/state")).chats;
 const key = () => randomUUID();
-
-async function connect() {
-  for (let n = 0; ; n++) {
-    try {
-      const link = new URL(execFileSync(GORYNYCH, ["link"], { encoding: "utf8" }).split("\n")[0]!);
-      [home, port] = [link.host, Number(link.port)];
-      await ask("POST", "/api/pair", { code: link.hash.slice(1), name: "stage" });
-      return say(`connected to ${home.replace(/^[^.]+/, "…")}`);
-    } catch (problem) {
-      if (n > 40) throw problem;
-      await wait(0.5);
-    }
-  }
-}
 
 /** The person has looked at it, and he says nothing about it any more. */
 async function look(id: string) {

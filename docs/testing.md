@@ -135,6 +135,10 @@ two of them. It looks whether the app opens, listens to this Mac alone and draws
 are worth a look, and nobody has to sign in for them. GitHub has nothing older than macOS 15, so whether the app still opens on 14 has to be
 seen elsewhere.
 
+**On a real desktop.** What becomes of a window that is closed in the full screen, how the companion stands on a Dock that hides itself, and whether
+the app is back after a crash, no test of the parts can see. `scripts/desktop/behaves.sh` opens the app that was just built on a Mac of GitHub, presses
+and looks there (`scripts/desktop/behaves.ts`), with every push that touches the app (`.github/workflows/mac.yml`).
+
 **A film of the real desktop.** Nobody can film the companion on a Mac that somebody works at. So `.github/workflows/desktop.yml`, started by hand,
 does it on a Mac of GitHub: `scripts/desktop/film.sh` makes a display as sharp as that of a MacBook, installs the released app, opens an invented
 shop in Safari, and `scripts/desktop/stage.ts` directs what the hand and the agents do. The hand really moves the pointer and types, so
