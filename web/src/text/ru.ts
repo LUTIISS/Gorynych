@@ -144,6 +144,7 @@ const text = {
       terminal: "Разговоры из терминала",
       copies: "Копии",
       state: "Состояние",
+      fresh: "Что нового",
       app: "Приложение",
     } satisfies Record<SettingsSection, string>,
     /** In the list of a phone, where the present value stands beside the name. */
@@ -2921,6 +2922,18 @@ const text = {
       startAll: "Запустить все",
       startAllOf: (title: string) => `Запустить все. ${title}`,
     },
+  },
+  /** What a version has brought. The words about each are in src/fresh/versions.ts. */
+  fresh: {
+    find: ["что нового", "что изменилось", "изменения", "changelog", "ченджлог", "версии", "история версий"] as string[],
+    updated: "Горыныч обновился",
+    version: (version: string) => `Свежее из печи, версия ${version}`,
+    show: "Показать",
+    showOf: (title: string) => `Показать: ${title}`,
+    /** Over the small things. */
+    also: "И к чаю",
+    done: "Понятно",
+    all: "Все версии",
   },
   /** The app itself has fallen. */
   falls: {

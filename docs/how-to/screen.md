@@ -38,6 +38,8 @@
 
 ## What holds for all of them
 
+- A line that may stand over every page (`web/src/net/net-line.tsx`, `web/src/falls/fall-line.tsx`) is marked with `data-top-line`. The first
+  one that is there leaves the room for the clock of a phone and for the three buttons of a window, and what follows does not leave it again.
 - Colours, sizes and spaces only from the tokens in `web/src/index.css`. A finger needs 44 px, and `web/tests/e2e/checks.ts` measures it.
 - `hover` never holds the only way to something: a phone has none. A long press opens the menu of a row (`web/src/components/ui/menu.tsx`).
 - The focus is always seen, Escape closes one thing at a time, and nothing moves for whoever has asked for that (`CALM` in

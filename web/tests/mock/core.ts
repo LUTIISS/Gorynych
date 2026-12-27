@@ -380,10 +380,13 @@ export class MockCore {
   chronicle: Chronicle = { done: [], near: [] };
   /** Nobody has read yet what a connected phone can do. Other tests are about what comes after that. */
   isFirstPhone = false;
+  /** The app has just become a newer one, and says what is new. */
+  isUpdated = false;
   private told<T extends { settings: Settings }>(said: T): T {
     const known = {
       ...(this.hasPresents ? {} : { present: { year: 9999, isDone: true } }),
       ...(this.isFirstPhone ? {} : { knowsPhones: true }),
+      ...(this.isUpdated ? {} : { seenVersion: this.version }),
     };
     return { ...said, settings: { ...known, ...said.settings } };
   }
@@ -453,6 +456,8 @@ export class MockCore {
     if (!member) throw new Refusal(word("Такого участника нет", "There is no such member"));
     return member;
   }
+
+  version = "0.2.0";
 
   /** The app has found a newer version of itself. */
   setUpdate(update: Update) {
@@ -1075,7 +1080,7 @@ export class MockCore {
         this.putSettings(body);
         return {};
       case "GET app":
-        return { version: "0.2.0", window: this.app, update: this.update };
+        return { version: this.version, window: this.app, update: this.update };
       case "PATCH app":
         if (!this.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
         return Object.assign(this.app, body);

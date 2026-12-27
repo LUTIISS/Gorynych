@@ -16,7 +16,7 @@ export function FallLine() {
   if (!fall || guest) return null;
   const words = text.falls;
   return (
-    <div role="status" className="flex shrink-0 items-center gap-1 border-b bg-danger-tint py-0.5 ps-4 pe-1 text-small text-danger">
+    <div role="status" data-top-line data-head className="flex shrink-0 items-center gap-1 border-b bg-danger-tint py-0.5 ps-4 pe-1 text-small text-danger">
       <p className="min-w-0 flex-1 py-1.5 text-pretty">
         {words.line(fall.times)} <span className="max-md:sr-only">{words.lineMore}</span>
       </p>

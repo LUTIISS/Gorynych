@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { initialsOf } from "@/lib/names";
 import { useHand } from "@/lib/use-still";
+import { useIsCut } from "@/net/switch";
 import { stopAll, stopOne } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
@@ -81,6 +82,8 @@ export function MemberChip({ member, name, chosen, checks, hasRoom = false, isOn
   const canStop = !isOnlyChosen && member.state !== "idle";
   const onlyChecks = checks && !chosen;
   const isBusy = !isOnlyChosen && isAtWork(member);
+  // Whoever is paused still works on its answer, but nothing of it moves.
+  const isCut = useIsCut();
   const initials = initialsOf(member, usePeople().chat.members);
   // One whose limit is used up hangs its head here as well, before somebody writes to it in vain.
   const limits = useData(({ accounts }) => accounts.find(({ id }) => id === member.accountId)?.limits) ?? NONE;
@@ -104,7 +107,7 @@ export function MemberChip({ member, name, chosen, checks, hasRoom = false, isOn
         )}
       >
         {chosen || (onlyChecks && isBusy) ? (
-          <FireMark account={{ provider: member.provider, limits }} now={now} busy={isBusy} />
+          <FireMark account={{ provider: member.provider, limits }} now={now} busy={isBusy && !isCut} />
         ) : (
           <>
             {onlyChecks ? <ScanSearch className="size-4" /> : <Plus className="size-4 @max-md:hidden" />}

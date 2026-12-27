@@ -42,7 +42,7 @@ export function NetLine() {
     }
   };
   return (
-    <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-b bg-warning-tint py-0.5 ps-4 pe-1 text-small text-warning">
+    <div role="status" data-top-line data-head className="flex shrink-0 items-center justify-between gap-3 border-b bg-warning-tint py-0.5 ps-4 pe-1 text-small text-warning">
       <p className="min-w-0 flex-1 py-1.5 text-pretty">
         {said[0]} <span className="max-md:sr-only">{said[1]}</span>
       </p>

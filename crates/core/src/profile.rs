@@ -138,6 +138,7 @@ const OF_THIS_MAC: &[&str] = &[
     "pinned",
     "pinnedChats",
     "present",
+    "seenVersion",
     "settled",
     "soundAsks",
     "soundReady",

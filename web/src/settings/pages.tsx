@@ -37,6 +37,9 @@ const Wardrobe = later(
   "rare",
 );
 
+/** The words of all versions: only for whoever goes there. */
+const Fresh = later(() => import("@/fresh/fresh-settings").then((file) => file.FreshSettings), () => <SkeletonRows count={6} />, "rare");
+
 /** What stands on the page of a section, under its name. */
 export const pages: Partial<Record<SettingsSection, ComponentType>> = {
   notices: () => <NoticesSettings {...useApp()} />,
@@ -69,5 +72,6 @@ export const pages: Partial<Record<SettingsSection, ComponentType>> = {
   terminal: TerminalSettings,
   copies: CopiesSettings,
   state: HealthSettings,
+  fresh: Fresh,
   app: () => <AppSettings {...useApp()} />,
 };

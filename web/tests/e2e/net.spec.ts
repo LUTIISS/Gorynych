@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./setup.ts";
-import { lanes, messageBox } from "./steps.ts";
+import { word } from "../mock/language.ts";
+import { expect, isWide, test } from "./setup.ts";
+import { boxOf, lanes, messageBox } from "./steps.ts";
 
 // The switch that cuts everybody who works here off from the net. For the person it is a pause, that they press or the VPN by going away.
 
@@ -26,12 +27,76 @@ test("whoever was in the middle of an answer is told to be paused, in the chat a
   await page.goto(`${core.url}/chat/safari`);
   const last = lanes(page, "Claude").last();
   await expect(last).toContainText("Думает");
+  /** Its mark turns as long as it works, over its answer and on the chip below. */
+  const turning = page.getByRole("main").locator("svg[data-busy]:not([data-pose])");
+  await expect(turning).toHaveCount(2);
   core.setNet({ cut: { since: SINCE, by: "person" } });
   await expect(last).toContainText("На паузе");
+  await expect(turning).toHaveCount(0);
   // Its head in the list has lost its colour, where there is a list beside the chat.
   if (!isMobile) await expect(page.getByRole("navigation").locator("[data-doing=held]").first()).toBeVisible();
   core.setNet({});
   await expect(last).toContainText("Думает");
+  await expect(turning).toHaveCount(2);
+  core.setNet({ cut: { since: SINCE, by: "person" } });
+  await page.goto(`${core.url}/board`);
+  const card = page.locator("[data-card=safari]");
+  await expect(card).toBeVisible();
+  await expect(card.locator("svg[data-busy]")).toHaveCount(0);
+});
+
+const byVpn = { cut: { since: SINCE, by: "vpn" }, vpn: { kind: "whole", isThere: false } } as const;
+const netLine = (page: Page) => page.getByRole("status").filter({ hasText: word("агенты на паузе", "the agents are paused") });
+const fallLine = (page: Page) => page.getByRole("status").filter({ hasText: word("Горыныч упал", "Gorynych has crashed") });
+const topOf = async (of: ReturnType<typeof netLine>) => (await boxOf(of.locator("p"))).y;
+const title = async (page: Page) => (await boxOf(page.getByRole("heading", { level: 1 }))).y;
+
+test("the first line over a page begins below the clock of a phone, and nothing under it leaves that room again", async ({ page, core }) => {
+  const CLOCK = 59;
+  // No browser of a test has a notch. This is how much a phone says that it needs.
+  await page.addInitScript((clock) => addEventListener("DOMContentLoaded", () => document.documentElement.style.setProperty("--safe-top", `${clock}px`)), CLOCK);
+  await page.goto(`${core.url}/chat/safari`);
+  const before = await title(page);
+  expect(before).toBeGreaterThan(CLOCK);
+
+  core.setNet(byVpn);
+  await expect(netLine(page)).toBeVisible();
+  expect(await topOf(netLine(page))).toBeGreaterThanOrEqual(CLOCK);
+  const line = await boxOf(netLine(page));
+  expect(line.y, "its colour goes up to the edge").toBe(0);
+  expect((await title(page)) - line.height, "the title is as far below the line as it was below the clock").toBeCloseTo(before - CLOCK, 0);
+
+  core.falls.falls();
+  await expect(fallLine(page)).toBeVisible();
+  expect((await topOf(fallLine(page))) - line.height, "a second one follows right after it").toBeLessThan(12);
+  core.setNet({});
+  await expect(netLine(page)).toHaveCount(0);
+  expect(await topOf(fallLine(page)), "and is the first one when it is alone").toBeGreaterThanOrEqual(CLOCK);
+  await fallLine(page).getByRole("button", { name: word("Убрать", "Dismiss") }).click();
+  await expect(fallLine(page)).toHaveCount(0);
+  expect(await title(page)).toBe(before);
+});
+
+test("in a window of the app the three buttons lie on the colour of the line and never on its words", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "only a Mac has such windows");
+  core.app = { atLogin: false };
+  core.state.net = byVpn;
+  /** So much room they take, from the upper left corner. */
+  const BUTTONS = { width: 76, height: 28 };
+  await page.goto(`${core.url}/w/safari`);
+  await expect(netLine(page)).toBeVisible();
+  const [alone, line] = [await boxOf(netLine(page).locator("p")), await boxOf(netLine(page))];
+  expect(alone.x).toBeLessThan(BUTTONS.width);
+  expect(alone.y).toBeGreaterThanOrEqual(BUTTONS.height);
+  const under = (await title(page)) - line.height;
+
+  // Beside the list the line goes up to the edge, because there they lie over the list.
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(netLine(page)).toBeVisible();
+  const beside = await boxOf(netLine(page).locator("p"));
+  expect(beside.x).toBeGreaterThanOrEqual(BUTTONS.width);
+  expect(beside.y).toBeLessThan(BUTTONS.height);
+  expect((await title(page)) - (await boxOf(netLine(page))).height).toBeCloseTo(under, 0);
 });
 
 test("the keys pause everybody from anywhere, and the search knows it as a kill switch", async ({ page, core, isMobile }) => {

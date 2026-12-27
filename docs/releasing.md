@@ -36,6 +36,7 @@ A Mac on which somebody has put a build of `main` with a higher number does not 
   `node scripts/seen.ts` lists what has come and is red when the windows on the landing page are older than the page of the app
   ([how-to/seen.md](how-to/seen.md)).
 - When the tables have changed: a copy of data that the last release has made opens with this one, and nothing is missing.
+- The first version in `web/src/fresh/versions.ts` is this one, with its day, and `node scripts/changelog.ts --check` is green.
 
 ## The build
 

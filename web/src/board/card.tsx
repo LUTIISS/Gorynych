@@ -10,6 +10,7 @@ import { headsOf, isAtWork } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
+import { useIsCut } from "@/net/switch";
 import { useStands } from "@/overview/brief";
 import { useBeginTask } from "@/project/begin-chat";
 import { StandSigns, WhoseSign } from "@/project/stands";
@@ -71,6 +72,7 @@ interface ChatCardProps extends CardProps {
 export const ChatCard = memo(function ChatCard(props: ChatCardProps) {
   const { chat, now, column, project, about = [], isStop, isHeld, onPress, moves } = props;
   const status = useStatus(chat);
+  const isCut = useIsCut();
   const name = useId();
   const menu = useChatMenu(chat);
   const groups = [moves(chat, column), ...menu];
@@ -115,7 +117,7 @@ export const ChatCard = memo(function ChatCard(props: ChatCardProps) {
         ) : null}
         <div className="mt-auto flex min-h-4 items-center gap-1.5">
           {chat.members.map((member) => (
-            <ProviderMark key={member.id} provider={member.provider} busy={isAtWork(member)} className="size-3.5" />
+            <ProviderMark key={member.id} provider={member.provider} busy={isAtWork(member) && !isCut} className="size-3.5" />
           ))}
           <time dateTime={chat.updatedAt} className="ms-auto text-label text-muted-foreground tabular-nums">
             {shortAgo(chat.updatedAt, now)}

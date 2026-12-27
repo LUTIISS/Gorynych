@@ -6,8 +6,10 @@ of work and without being asked for it. Otherwise the landing page speaks of an 
 ## Places
 
 1. **The app**, in both languages, with its test, and the documents that speak of it.
-2. **`README.md`**: one line for what the person gets, if there is something new to get.
-3. **The windows on the landing page.** They are the real page of the app, taken down, so they grow old with every change of it:
+2. **What is new**, `web/src/fresh/versions.ts`: the first version there is the one that is being made. The app shows it once after the update and
+   keeps all of them in the settings, and `node scripts/changelog.ts` makes `CHANGELOG.md` out of it.
+3. **`README.md`**: one line for what the person gets, if there is something new to get.
+4. **The windows on the landing page.** They are the real page of the app, taken down, so they grow old with every change of it:
 
    ```sh
    cd web && pnpm exec vite build                      # what the windows are taken from
@@ -16,12 +18,12 @@ of work and without being asked for it. Otherwise the landing page speaks of an 
 
    The film is taken by `site/scenes/freeze.ts` from the moments in `site/scenes/world.ts`, the rooms after it by `site/scenes/freeze-rooms.ts` and
    `site/scenes/later.ts`. A scene that does not look like the page stops it, and both pictures lie in `site/shots`.
-4. **The words of the landing page**, `site/src/text.ts`, in both languages. Numbers stand in them too: how many themes, how many icons.
-5. **“Fresh from the oven”** shows the last five things with a window for each: `news` in `site/src/looks.ts`, its words in `news.items`, its
+5. **The words of the landing page**, `site/src/text.ts`, in both languages. Numbers stand in them too: how many themes, how many icons.
+6. **“Fresh from the oven”** shows the last five things with a window for each: `news` in `site/src/looks.ts`, its words in `news.items`, its
    scene in `freeze-rooms.ts` for a wide window and for a phone. The window stands on the desktop of a Mac (`mac` in `site/src/desk-page.ts`). The
    thing that makes room for it gets one line in `tea.items`, and what is out of the oven leaves `oven`.
-6. **The pictures of the first look**, for those without scripts, for the README and for whoever gets a link: `pnpm stills` in `site`.
-7. **The notes of the release**: what the person gets, and what was wrong before.
+7. **The pictures of the first look**, for those without scripts, for the README and for whoever gets a link: `pnpm stills` in `site`.
+8. **The notes of the release**: what the person gets, and what was wrong before.
 
 ## What helps
 

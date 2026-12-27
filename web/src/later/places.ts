@@ -11,6 +11,7 @@ export { EntranceDialog } from "@/entrance/entrance-dialog";
 export { LetIn } from "@/entrance/let-in";
 export { WhatIsLost } from "@/entrance/what-is-lost";
 export { FallDialog } from "@/falls/fall-window";
+export { FreshDialog } from "@/fresh/fresh-dialog";
 export { LibraryScreen } from "@/library/library-screen";
 export { OverviewWindow } from "@/overview/window-screen";
 export { PastedWords } from "@/pasted/pasted-card";

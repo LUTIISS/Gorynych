@@ -89,6 +89,7 @@ and `web/src/text`.
 | a setting, its page, and how it is found | `set` in `core.rs`, `OF_THE_PERSON` in `profile.rs` | `web/src/state/settings.ts`, `web/src/settings`: `map.ts` has the sections, `pages.tsx` what stands on each, `find.ts` the words | `find.test.ts`, `settings.spec.ts` |
 | the chronicle, and what comes with a deed to wear | `chronicle.rs` | `web/src/chronicle`, `web/src/wardrobe` | `--test chronicle`, `chronicle.spec.ts`, `wardrobe.spec.ts`, `rewards.test.ts` |
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |
+| what every version has brought | | `web/src/fresh`, and `scripts/changelog.ts` | `fresh.spec.ts`, `since.test.ts` |
 | what is known of a fall of the app itself | `falls.rs`, `fallen.rs` | `web/src/falls` | `--test falls`, `falls.spec.ts` |
 | how Gorynych itself is, and the page for when the page does not open | `health.rs`, `processes.rs`, `room.rs`, `apps/server/src/plain.rs` | `web/src/health` | `--test health`, the tests in `plain.rs`, `health.spec.ts` |
 | the kill switch: the pause of all agents, and the VPN that presses it | `cut.rs`, `tunnel.rs`, `apps/mac/src/menus.rs` | `web/src/net` | `--test cut`, the tests in `tunnel.rs`, `net.spec.ts` |

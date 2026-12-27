@@ -144,6 +144,23 @@
   }
 }
 
+/*
+ * A line over every page (the time of a guest, the pause, a crash) has the upper edge, where a phone has its clock and a window its three
+ * buttons: its colour goes up to it, its words begin below. That is the first of those that are there. Whatever follows leaves no room again.
+ */
+[data-top-line] {
+  padding-top: calc(var(--safe-top) + 0.125rem);
+}
+
+[data-top-line] ~ * {
+  --safe-top: 0px;
+}
+
+/* In the main window the buttons lie over the list at its left, and nothing is in the way of a line beside it */
+:root[data-app] [data-beside-list] > [data-top-line] {
+  padding-top: 0.125rem;
+}
+
 @media (width >= 48rem) {
   :root {
     --header: 4rem;

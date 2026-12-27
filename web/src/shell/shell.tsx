@@ -11,6 +11,7 @@ import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { later } from "@/lib/later";
 import { chatAddress, openChatWindow } from "@/lib/windows";
 import { FallLine } from "@/falls/fall-line";
+import { useFresh } from "@/fresh/use-fresh";
 import { NetLine } from "@/net/net-line";
 import { useSwitchNet } from "@/net/switch";
 import { callListBack, useRoomForPaper } from "@/papers/here";
@@ -71,6 +72,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="fixed inset-x-0 top-app-top isolate flex h-app">
       <Keyboard onSidebar={hasRoom ? turnSidebar : undefined} />
+      <Fresh />
       {wide ? (
         <div className="shrink-0 border-e bg-sidebar ps-safe-left">
           <Broken where="sidebar" instead={(trouble, again) => <BrokenSidebar trouble={trouble} onAgain={again} />}>
@@ -82,7 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </Broken>
         </div>
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col pe-safe-right">
+      <div data-beside-list={wide || undefined} className="flex min-w-0 flex-1 flex-col pe-safe-right">
         <GuestLine />
         <NetLine />
         <FallLine />
@@ -113,6 +115,12 @@ function BrokenSidebar({ trouble, onAgain }: { trouble: Trouble; onAgain(): void
       <CopyDetails trouble={trouble} />
     </nav>
   );
+}
+
+/** Not in a window that holds one chat alone. */
+function Fresh() {
+  useFresh();
+  return null;
 }
 
 /** The keys that lead from one chat to another, and the one that makes room for a chat. */

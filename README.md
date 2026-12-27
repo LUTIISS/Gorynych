@@ -61,7 +61,7 @@ xattr -cr /Applications/Gorynych.app
 
 The app uses the programs that are installed, `claude`, `codex` and `agy`, and the subscriptions they are signed in to. One of
 them is enough. Closing the window leaves the agents at work: the icon in the menu bar brings it back. New versions come by
-themselves and wait for a press.
+themselves and wait for a press, and say once what they have brought. All of that is in [CHANGELOG.md](CHANGELOG.md) as well.
 
 ## What leaves your Mac
 

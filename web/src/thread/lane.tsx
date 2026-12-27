@@ -74,7 +74,7 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
         )}
       >
         <h2 className="min-w-0">
-          <MemberName id={memberId} busy={status === "busy" && member(memberId)?.state !== "waiting"} />
+          <MemberName id={memberId} busy={status === "busy" && member(memberId)?.state !== "waiting" && !isCut} />
         </h2>
         {role ? (
           // Where there is no room for both, the verdict says what the part is.

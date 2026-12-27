@@ -16,7 +16,7 @@ export function GuestLine() {
   const [leaving, setLeaving] = useState(false);
   if (!guest) return null;
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-warning-tint py-0.5 ps-4 pe-1 text-small text-warning">
+    <div data-top-line data-head className="flex shrink-0 items-center justify-between gap-3 border-b bg-warning-tint py-0.5 ps-4 pe-1 text-small text-warning">
       <p className="min-w-0 truncate tabular-nums">{words.line(span(Date.parse(guest.endsAt) - now))}</p>
       <Button variant="ghost" size="compact" className="text-warning" onClick={() => setLeaving(true)}>
         {words.leave}

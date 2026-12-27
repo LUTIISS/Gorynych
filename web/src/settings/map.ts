@@ -20,6 +20,7 @@ import {
   MonitorSmartphone,
   NotebookText,
   Shirt,
+  Sparkles,
   SquareTerminal,
   SunMoon,
   UserRound,
@@ -31,7 +32,7 @@ export const groups = [
   { id: "agents", sections: ["chats", "bounds", "roles", "replies", "clock"] },
   { id: "knowledge", sections: ["projects", "context", "skills", "overview", "tasks"] },
   { id: "connected", sections: ["accounts", "devices", "terminal"] },
-  { id: "app", sections: ["copies", "state", "app"] },
+  { id: "app", sections: ["copies", "state", "fresh", "app"] },
 ] as const satisfies readonly { id: string; sections: readonly string[] }[];
 
 export type SettingsGroup = (typeof groups)[number]["id"];
@@ -60,6 +61,7 @@ export const icons: Record<SettingsSection, LucideIcon> = {
   terminal: SquareTerminal,
   copies: History,
   state: Activity,
+  fresh: Sparkles,
   app: AppWindow,
 };
 

@@ -111,6 +111,7 @@ export const places: readonly Place[] = [
   { section: "state", line: "disk", name: ({ health }) => health.disk, find: ({ health }) => health.findDisk },
   { section: "state", line: "failures", name: ({ health }) => health.troubles, find: ({ health }) => health.findTroubles },
   { section: "state", line: "report", name: ({ health }) => health.copy, says: ({ health }) => health.copyText },
+  { ...page("fresh"), find: ({ fresh }) => fresh.find },
   page("app"),
   { section: "app", line: "login", name: ({ setup }) => setup.atLogin },
   { section: "app", line: "update", name: ({ setup }) => setup.lines.update },
