@@ -264,7 +264,10 @@ fn prepare(folder: &Path) -> Result<()> {
 
 /// How this Mac is called in its network. macOS says it there by itself (Bonjour), and changes it when another device has the same.
 async fn name_in_the_network() -> Result<String> {
-    let said = Command::new("/usr/sbin/scutil").args(["--get", "LocalHostName"]).output().await?;
+    // Elsewhere the first part of its own name is what others see (Avahi).
+    let ask: &[&str] =
+        if cfg!(target_os = "macos") { &["/usr/sbin/scutil", "--get", "LocalHostName"] } else { &["hostname", "-s"] };
+    let said = Command::new(ask[0]).args(&ask[1..]).output().await?;
     let name = String::from_utf8_lossy(&said.stdout).trim().to_lowercase();
     let is_a_name = !name.is_empty() && name.chars().all(|one| one.is_ascii_alphanumeric() || one == '-');
     anyhow::ensure!(is_a_name, word!("У этого Mac нет имени в сети", "This Mac has no name in the network"));
