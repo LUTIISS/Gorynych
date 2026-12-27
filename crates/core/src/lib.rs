@@ -24,6 +24,7 @@ pub mod context;
 pub mod copies;
 pub mod core;
 pub mod cut;
+pub mod days;
 mod dictation;
 pub mod digest;
 mod drawer;

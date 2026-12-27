@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContextFolder, Digest, FreeBranch, Item, Note, Spent, Tasks, TaskText, TeamBoard, TeamCard, Tree, Worktree, Worktrees } from "../../src/api/types.ts";
+import type { ContextFolder, Digest, FreeBranch, GithubDays, Item, Note, Spent, Tasks, TaskText, TeamBoard, TeamCard, Tree, Worktree, Worktrees } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
@@ -7,6 +7,20 @@ import { Refusal } from "./refusal.ts";
 const OLD = 10 * 60_000;
 
 const nothing = (): Digest => ({ lately: [], next: [], remember: [] });
+
+/** The same every time: quiet weekends, some weeks away, and the last ones at full speed. */
+function aYear(): GithubDays {
+  const days = Array.from({ length: 365 }, (_, place) => {
+    const then = new Date(Date.now() - (364 - place) * 86_400_000);
+    const luck = Math.abs(Math.sin(place * 12.9898) * 43_758.5453) % 1;
+    const isAway = (place > 60 && place < 84) || (place > 205 && place < 216);
+    const usual = [0, 6].includes(then.getUTCDay()) ? 2 : 7;
+    const many = isAway ? 0 : Math.floor(luck * luck * usual * (place > 330 ? 5 : 1.4));
+    return { day: then.toISOString().slice(0, 10), many: place > 355 ? Math.max(many, 3) : many };
+  });
+  days[364] = { ...days[364]!, many: 45 };
+  return { me: "you", days, total: days.reduce((sum, { many }) => sum + many, 0), at: new Date().toISOString() };
+}
 
 const NO_REMOTE = () => word("У этого проекта нет репозитория на GitHub", "This project has no repository on GitHub");
 
@@ -25,6 +39,8 @@ export class Above {
   readonly tasks: Record<string, Tasks> = {};
   /** What is on the person. Without it that is found among the tasks of the projects, as the real core does it. */
   mine?: Tasks;
+  /** What the person has done on GitHub, up to today. */
+  days: GithubDays = aYear();
   /** The boards of the team by their ids, with everybody's cards. */
   readonly boards: Record<string, TeamBoard> = {};
   /** What is written in tasks, by their addresses. One that is not mentioned has no description, and nobody has said anything. */
@@ -121,6 +137,8 @@ export class Above {
         return this.dropTree(id, url.searchParams.get("path") ?? "", body?.lose ?? []);
       case "GET projects/:id/tasks":
         return this.tasks[id] ?? { at: new Date().toISOString(), problem: NO_REMOTE(), boards: [], tasks: [] };
+      case "GET github/:id":
+        return id === "days" ? this.days : undefined;
       case "GET tasks": {
         const all = Object.values(this.tasks);
         const tasks = all.flatMap((one) => one.tasks).filter(({ mine, asked }) => mine || asked);

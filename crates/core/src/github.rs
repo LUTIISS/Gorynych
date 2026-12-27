@@ -11,6 +11,7 @@ use tokio::process::Command;
 
 use crate::boards::{Card, Column, ViewName};
 use crate::cut;
+use crate::days::GithubDay;
 use crate::reading::{Changes, Comment, TaskText, Verdict};
 use crate::store::now;
 use crate::tasks::{Board, Checks, Kind, Lacks, Over, Stand, Task};
@@ -186,6 +187,20 @@ pub async fn mine(host: &str, folder: &Path, known: &[&str]) -> Result<Reply, Re
         (0..known.len()).map(|place| data[format!("p{place}")]["nameWithOwner"].as_str().map(str::to_owned)).collect();
     tidy(&mut reply.boards);
     Ok(reply)
+}
+
+/// What the person has done there in the last year: who that is, how much in all, and on which day.
+pub async fn days(host: &str, folder: &Path) -> Result<(String, u32, Vec<GithubDay>), Refused> {
+    let question = "query { viewer { login contributionsCollection { contributionCalendar { totalContributions \
+        weeks { contributionDays { date contributionCount } } } } } }";
+    let answer = run(host, folder, question, &[]).await?;
+    let me = &answer["data"]["viewer"];
+    let calendar = &me["contributionsCollection"]["contributionCalendar"];
+    let weeks = calendar["weeks"].as_array().ok_or_else(|| refused(host, &answer, ""))?;
+    let number = |value: &Value| value.as_u64().and_then(|many| u32::try_from(many).ok()).unwrap_or_default();
+    let days = weeks.iter().flat_map(|week| week["contributionDays"].as_array().into_iter().flatten());
+    let days = days.map(|day| GithubDay { day: text(&day["date"]), many: number(&day["contributionCount"]) }).collect();
+    Ok((text(&me["login"]), number(&calendar["totalContributions"]), days))
 }
 
 /// All that is open in a repository.

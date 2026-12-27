@@ -2,7 +2,8 @@
 //! `.gh/world.json` of the folder it is started in. What it says, also when it refuses, is what the real one (2.101.0) has said on
 //! 24 December 2026. Every question is written into `.gh/asked`.
 //!
-//! The world is `{ login, left?, blind?, mayMove?, trouble?, repositories: { "owner/name": { now?, issues, pulls } }, boards? }`.
+//! The world is `{ login, left?, blind?, mayMove?, trouble?, repositories: { "owner/name": { now?, issues, pulls } }, boards?, days? }`. `days` are
+//! `[["2026-12-27", 45]]`, what the person has done on each.
 //!
 //! - The tasks are written as GitHub writes them, open where nothing else is said, and a pull request may have `reviewers`. What is
 //!   written in one (`body`, `comments`, `reviews`) comes only when it is asked about alone. A picture in it is a file with the last
@@ -106,6 +107,19 @@ pub fn gh(words: &[&str]) -> i32 {
     let speaks_of_boards = question.contains("projectItems") || question.contains("ProjectV2");
     if world["blind"] == true && speaks_of_boards {
         return refuse(without_right("projectItems", "read:project"));
+    }
+    if question.contains("contributionCalendar") {
+        let days = world["days"].as_array().cloned().unwrap_or_default();
+        let total: u64 = days.iter().filter_map(|day| day[1].as_u64()).sum();
+        let day = |day: &Value| json!({ "date": day[0], "contributionCount": day[1] });
+        let weeks: Vec<Value> = days
+            .chunks(7)
+            .map(|week| json!({ "contributionDays": week.iter().map(day).collect::<Vec<_>>() }))
+            .collect();
+        let calendar = json!({ "totalContributions": total, "weeks": weeks });
+        let me = json!({ "login": world["login"], "contributionsCollection": { "contributionCalendar": calendar } });
+        println!("{}", json!({ "data": { "viewer": me } }));
+        return 0;
     }
     if let Some(number) = between(question, "issueOrPullRequest(number: ", ")") {
         return read(&world, &fields, number, speaks_of_boards);

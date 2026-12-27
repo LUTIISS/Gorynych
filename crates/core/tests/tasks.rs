@@ -308,3 +308,33 @@ async fn whoever_is_signed_in_only_adds_the_right_to_read_boards() {
     })
     .await;
 }
+
+#[test(flavor = "multi_thread")]
+async fn what_the_person_has_done_on_github_is_counted_by_days_and_asked_seldom() {
+    let desk = Desk::new().await;
+    let world = |more: Value| {
+        let mut world = json!({ "login": "me", "repositories": {}, "days": [["2026-12-25", 0], ["2026-12-26", 12], ["2026-12-27", 45]] });
+        world.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        desk.github(&world);
+    };
+    world(json!({}));
+    let days = desk.core.days(false).await.unwrap();
+    assert_eq!((days.me.as_deref(), days.total, days.days.len(), days.problem.as_ref()), (Some("me"), 57, 3, None));
+    assert_eq!((days.days[2].day.as_str(), days.days[2].many), ("2026-12-27", 45));
+    assert_eq!(desk.core.days(false).await.unwrap(), days);
+    assert_eq!(desk.questions(), 1, "nobody asks twice in a few minutes");
+
+    // Without a line what was known stays, and it is said why it is not new.
+    world(json!({ "trouble": "offline" }));
+    let old = desk.core.days(true).await.unwrap();
+    assert_eq!((old.total, old.me.as_deref(), old.lacks), (57, Some("me"), None));
+    assert!(old.problem.unwrap().contains("Нет связи"));
+
+    std::fs::remove_file(desk.data.join("quiet/.gh/world.json")).unwrap();
+    let nobody = desk.core.days(true).await.unwrap();
+    assert_eq!(
+        (nobody.me, nobody.days.len(), nobody.lacks),
+        (None, 0, Some(Lacks::Login)),
+        "whoever has signed out is not there"
+    );
+}

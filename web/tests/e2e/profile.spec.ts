@@ -171,3 +171,28 @@ test("what was said by the clock elsewhere fills the form with a press, and fold
   await expect(form.getByRole("textbox", { name: "Что говорить" })).toHaveValue("Что нового за ночь?");
   await expect(form.getByRole("radio", { name: "Через промежуток" })).toBeChecked();
 });
+
+test("the profile shows what was done on GitHub today and in the year, and a finger reads each day", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings/profile`);
+  const card = main(page).getByRole("group", { name: "GitHub, you" });
+  await expect(card).toContainText("Сегодня45");
+  await expect(card).toContainText(/Подряд\d+ д/);
+  const squares = card.getByRole("img", { name: new RegExp(`За год на GitHub: ${core.above.days.total}, сегодня: 45`) });
+  await expect(squares).toBeVisible();
+  const box = (await squares.boundingBox())!;
+  const page_ = (await page.viewportSize())!;
+  expect(box.x + box.width, "as many weeks as there is room for").toBeLessThanOrEqual(page_.width);
+  // The last column ends with today.
+  const place = (new Date(`${core.above.days.days.at(-1)!.day}T00:00:00Z`).getUTCDay() + 6) % 7;
+  await squares.hover({ position: { x: box.width - 4, y: place * 14 + 5 } });
+  await expect(card).toContainText("45 вкладов");
+});
+
+test("whoever is not signed in to GitHub reads why there is nothing, and signs in right there", async ({ page, core }) => {
+  core.above.days = { days: [], total: 0, at: new Date().toISOString(), problem: "Программа gh не вошла в GitHub", lacks: "login", repair: "gh auth login --scopes read:project" };
+  await page.goto(`${core.url}/settings/profile#github`);
+  const card = main(page).getByRole("group", { name: "GitHub" });
+  await expect(card).toContainText("Программа gh не вошла в GitHub");
+  await card.getByRole("button", { name: "Войти в GitHub" }).click();
+  await expect(page).toHaveURL(/open=sign-in/);
+});

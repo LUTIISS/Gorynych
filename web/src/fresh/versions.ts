@@ -97,6 +97,7 @@ export const versions: Version[] = [
       },
     ],
     also: [
+      ["В профиле видно, сколько сделано на GitHub сегодня и за год: те самые зелёные квадратики.", "The profile shows what you have done on GitHub today and in the year: the green squares."],
       ["Спутник больше не прячется за Dock: когда Dock выезжает, он поднимается вместе с ним.", "The companion no longer disappears behind the Dock: when the Dock comes out, he rides up on it."],
       ["Окно, закрытое в полном экране, возвращает на рабочий стол, а не в чёрный экран.", "A window that is closed in the full screen leads back to the desktop, and not into a black screen."],
       ["Что нового в каждой версии, теперь написано здесь.", "What every version has brought is written here now."],

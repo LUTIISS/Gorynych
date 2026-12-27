@@ -1094,6 +1094,21 @@ const text = {
     openSkill: "Открыть скилл",
     leaveOut: "Не показывать здесь",
 
+    /** What was done there, by days. */
+    github: {
+      find: ["contributions", "contribution", "вклад", "активность", "зелёные квадратики", "коммиты за день", "сколько сделал", "github"] as string[],
+      of: (me: string) => `GitHub, ${me}`,
+      lead: "Здесь появится, сколько сделано на GitHub сегодня и за год.",
+      old: (problem: string) => `Это последнее, что известно. ${problem}`,
+      today: "Сегодня",
+      week: "За 7 дней",
+      row: "Подряд",
+      days: (n: number) => `${n} ${plural(n, "день", "дня", "дней")}`,
+      year: "За год",
+      inShort: (total: number, today: number) => `За год на GitHub: ${total}, сегодня: ${today}`,
+      day: (date: string, many: number) => (many === 0 ? `${date}: ничего` : `${date}: ${many} ${plural(many, "вклад", "вклада", "вкладов")}`),
+      hint: "Коммиты, задачи, ревью и PR, как в профиле на GitHub.",
+    },
     has: "Что в нём",
     hasInside: (parts: string) => `В профиле: ${parts}.`,
     hasNothing: "В профиле пока ничего нет: всё здесь как у всех.",

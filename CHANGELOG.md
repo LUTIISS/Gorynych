@@ -9,6 +9,7 @@ mended, are at its release.
 - **A GitHub task straight into a new chat.** Choose one from the list, and its project, its working copy and the first words are there. One tick, and every task gets a new copy with a branch of its own.
 - **When Gorynych crashes, it says why.** It opens again by itself, tells in plain words what happened, and has a report that is copied with one press. The same command does not bring it down twice.
 - **Through the chats with the arrows.** Press any chat in the list and go up and down. With Option the arrows do it from anywhere.
+- The profile shows what you have done on GitHub today and in the year: the green squares.
 - The companion no longer disappears behind the Dock: when the Dock comes out, he rides up on it.
 - A window that is closed in the full screen leads back to the desktop, and not into a black screen.
 - What every version has brought is written here now.

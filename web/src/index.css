@@ -144,6 +144,15 @@
   }
 }
 
+/* What was done on GitHub on a day (profile/github-days.tsx): nothing, and four steps of the green that everybody knows from there */
+:root {
+  --square-0: light-dark(#ebedf0, #ffffff12);
+  --square-1: light-dark(#9be9a8, #0e4429);
+  --square-2: light-dark(#40c463, #006d32);
+  --square-3: light-dark(#30a14e, #26a641);
+  --square-4: light-dark(#216e39, #39d353);
+}
+
 /*
  * A line over every page (the time of a guest, the pause, a crash) has the upper edge, where a phone has its clock and a window its three
  * buttons: its colour goes up to it, its words begin below. That is the first of those that are there. Whatever follows leaves no room again.

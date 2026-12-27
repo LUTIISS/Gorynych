@@ -1273,6 +1273,27 @@ export interface Disk {
   spare: number;
 }
 
+/** `GET /api/github/days`: how much the person has done on GitHub, day by day, over a year. */
+export interface GithubDays {
+  /** Who the person is there. Missing when GitHub could not be asked. */
+  me?: string;
+  /** The oldest first, up to today. */
+  days: GithubDay[];
+  /** In all of them. */
+  total: number;
+  at: string;
+  problem?: string;
+  lacks?: Tasks["lacks"];
+  /** The command that helps. */
+  repair?: string;
+}
+
+export interface GithubDay {
+  /** `2026-12-27`, by the clock that the person has on GitHub. */
+  day: string;
+  many: number;
+}
+
 /** It went in circles until its stack was full, macOS needed the memory, a mistake in the code, or nobody has written down why. */
 export type FallKind = "endless" | "memory" | "mistake" | "unknown";
 

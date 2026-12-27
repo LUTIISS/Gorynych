@@ -7,6 +7,7 @@ import { saidTime } from "@/copies/when";
 import { useNow } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { allParts, isCounted } from "@/profile/choice";
+import { GithubDays } from "@/profile/github-days";
 import { Mirror } from "@/profile/mirror";
 import { putBack, useProfile } from "@/profile/profile";
 import { takenWords } from "@/profile/words";
@@ -31,6 +32,7 @@ export function ProfileSettings() {
       ) : (
         <div role="status" aria-label={text.common.loading} className="skeleton h-48 rounded-xl" />
       )}
+      <GithubDays />
       {profile ? <Has profile={profile} /> : null}
       <div className="flex flex-wrap gap-2 max-sm:*:grow">
         <Button data-setting="save" onClick={() => overlay.open("profile-save")}>

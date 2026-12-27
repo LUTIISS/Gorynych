@@ -68,6 +68,7 @@ and `web/src/text`.
 | tasks and boards of GitHub | `github.rs`, `tasks.rs`, `boards.rs`, `reading.rs` | `web/src/board`, `web/src/task` | `--test tasks`, `--test boards`, `--test reading`, `team.spec.ts` |
 | a new chat, and one about a task | `Core::new_chat` in `core.rs` | `web/src/screens/new-chat.tsx`, `new-chat-place.tsx`, `web/src/task/where.ts` | `new-chat.spec.ts`, `new-chat-task.spec.ts` |
 | overviews of a chat and of a project | `brief.rs`, `digest.rs`, `traces.rs`, `here.rs`, `notes.rs` | `web/src/overview` | `--test briefs`, `--test overview`, `overview.spec.ts` |
+| what was done on GitHub, day by day | `days.rs`, `days` in `github.rs` | `web/src/profile/github-days.tsx`, `calendar.ts` | `--test tasks`, `profile.spec.ts` |
 | the page of a project | `digest.rs`, `tasks.rs`, `trees.rs` | `web/src/project` | `project.spec.ts` |
 | quick replies | `habits.rs`, `replies.rs` | `web/src/bubbles` | `--test replies`, `bubbles.spec.ts` |
 | the library of skills | `library.rs` | `web/src/library` | `--test library`, `library.spec.ts` |

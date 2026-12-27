@@ -427,6 +427,12 @@ ended the app by force themselves.
 - `POST /api/falls/explain` with `{ at }` asks the lightest model of the person once and gives `{ explained }`. It gets what is known of the
   fall, the command as well, and nothing else.
 
+### What was done on GitHub
+
+`GET /api/github/days` is `GithubDays`: `{ me?, days: { day, many }[], total, at, problem?, lacks?, repair? }`, the squares of the last year on the
+person's own page there, the oldest first. `gh` is asked for them at most every five minutes, or at once with `?anew=true`, and only while somebody
+looks. Without a connection the last ones stay with a `problem`; `lacks` and `repair` are as with the tasks.
+
 ### When the page does not open
 
 `/state` is a page that the service writes itself (`apps/server/src/plain.rs`), with nothing of the built one in it: first the chat that a

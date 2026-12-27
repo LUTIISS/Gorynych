@@ -25,6 +25,7 @@ use crate::chronicle;
 use crate::context;
 use crate::copies;
 use crate::cut;
+use crate::days;
 use crate::drive;
 use crate::ear::Ear;
 use crate::ends::{self, Between, Leaving};
@@ -217,6 +218,7 @@ pub struct Core {
     speakers: Speakers,
     heard: Mutex<skills::Heard>,
     heard_tasks: Mutex<tasks::Heard>,
+    pub(crate) heard_days: days::Heard,
     heads: sessions::Heads,
     listed: sessions::Listed,
     /// Held while a conversation from elsewhere is opened.
@@ -507,6 +509,7 @@ impl Core {
             speakers: Mutex::default(),
             heard: Mutex::default(),
             heard_tasks: Mutex::default(),
+            heard_days: days::Heard::default(),
             heads: Mutex::default(),
             listed: Mutex::default(),
             opening: tokio::sync::Mutex::default(),

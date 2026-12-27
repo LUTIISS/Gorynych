@@ -118,6 +118,7 @@ export const places: readonly Place[] = [
   { section: "app", line: "looks", name: ({ update }) => update.looks, says: ({ update }) => update.comes, app: true },
   // It takes along what others set, so it has their words as well, and they are meant first.
   { ...page("profile"), says: ({ profile }) => profile.lead, find: ({ profile }) => profile.find },
+  { section: "profile", line: "github", name: () => "GitHub", says: ({ profile }) => profile.github.hint, find: ({ profile }) => profile.github.find },
 ];
 
 export const idOf = ({ section, line }: Place) => (line ? `${section}/${line}` : section);

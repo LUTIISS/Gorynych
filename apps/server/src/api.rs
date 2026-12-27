@@ -209,6 +209,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/replies", get(learned).patch(change_learned))
         .route("/chronicle", get(chronicle))
         .route("/tasks", get(my_tasks))
+        .route("/github/days", get(days))
         .route("/tasks/login", post(login_for_tasks))
         .route("/tasks/text", get(task_text))
         .route("/tasks/picture", get(task_picture))
@@ -996,6 +997,10 @@ struct Anew {
 
 async fn tasks(State(server): Shared, Path(id): Path<String>, Query(how): Query<Anew>) -> Answer<Tasks> {
     Ok(Json(server.core.tasks(&id, how.anew).await?))
+}
+
+async fn days(State(server): Shared, Query(how): Query<Anew>) -> Answer<gorynych_core::days::GithubDays> {
+    Ok(Json(server.core.days(how.anew).await?))
 }
 
 async fn my_tasks(State(server): Shared, Query(how): Query<Anew>) -> Answer<Tasks> {
