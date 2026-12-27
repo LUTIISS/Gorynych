@@ -12,13 +12,17 @@ on:
     inputs:
       instead:
         description: a script in base64 that runs instead of the trial, to look at something on a Mac that is thrown away
+      mac:
+        description: which Mac that is
+        type: choice
+        options: [macos-26, xcode-27, macos-15]
 
 permissions:
   contents: read
 
 # GitHub has few Macs, and only the newest lock is worth one.
 concurrency:
-  group: lock-${{ github.event_name }}
+  group: lock-${{ inputs.instead && github.run_id || github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -28,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         # GitHub calls its macOS 27 by the name of the Xcode on it.
-        macos: ${{ fromJSON(inputs.instead && '["xcode-27"]' || '["xcode-27", "macos-26", "macos-15"]') }}
+        macos: ${{ inputs.instead && fromJSON(format('["{0}"]', inputs.mac)) || fromJSON('["xcode-27", "macos-26", "macos-15"]') }}
     runs-on: ${{ matrix.macos }}
     timeout-minutes: 40
     steps:
@@ -46,3 +50,10 @@ jobs:
         run: base64 -d <<< "$INSTEAD" > "$RUNNER_TEMP/instead.sh" && bash "$RUNNER_TEMP/instead.sh"
         env:
           INSTEAD: ${{ inputs.instead }}
+      - if: ${{ inputs.instead && always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seen
+          path: ${{ runner.temp }}/seen
+          retention-days: 7
+          if-no-files-found: ignore
