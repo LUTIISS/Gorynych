@@ -65,7 +65,7 @@ export function WishBox({ wish, onWish, now, onWritten, onBack, isFirst }: WishB
         className={cn(
           "quiet-scrollbar field-sizing-content max-h-40 w-full min-w-0 resize-none overscroll-contain rounded-lg border border-input",
           "bg-background px-3 py-2 text-field placeholder:text-muted-foreground",
-          isFirst && "min-h-16.5",
+          isFirst ? "min-h-16.5" : "min-h-control",
         )}
       />
       <div className="flex flex-wrap items-center gap-2">

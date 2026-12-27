@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import type { Miss, Outside, Pause, Trial } from "../../src/api/types.ts";
+import type { Miss, Near, Outside, Pause, Trial } from "../../src/api/types.ts";
 import type { Authenticator } from "../mock/authenticator.ts";
-import type { MockCore } from "../mock/core.ts";
+import { AT_HOME, type MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { type Others, pretendOthers } from "../mock/others.ts";
 import { confirm, install, letIn } from "./face-steps.ts";
@@ -103,6 +103,21 @@ const tried = (name: string, title: () => string, trial: Partial<Trial>): PhoneS
     (core) => Object.assign(core.trial, trial),
   );
 
+/** The way through the network at home, on the Mac. */
+const near = (name: string, now: Near, act?: (stage: Stage) => Promise<unknown>): PhoneScene => ({
+  name: `near-${name}`,
+  async go(stage) {
+    // The window of the app has AirDrop at hand.
+    stage.core.app = { atLogin: true };
+    stage.core.near = now;
+    await stage.page.goto(`${stage.core.url}/settings/devices`);
+    await expect(atHome(stage.page)).toBeVisible();
+    await act?.(stage);
+  },
+});
+
+const atHome = (page: Page) => page.getByRole("region", { name: word(/В домашней сети/, /In your home network/) });
+
 const link = (name: string, outside: Outside, act: (stage: Stage) => Promise<unknown>, isFirst = false): PhoneScene => ({
   name: `link-${name}`,
   async go(stage) {
@@ -144,9 +159,16 @@ const lost = (name: string, title: () => string, how: (stage: Stage) => unknown,
   },
 });
 
-/** Every state of the way from outside, on the Mac and on the phone. */
+/** Every state of both ways in, on the Mac and on the phone. */
 export const phoneScenes: PhoneScene[] = [
-  way("off", { step: "off" }, ({ page }) => page.getByText(word("Как это устроено", "How it works")).click()),
+  near("off", { near: "off" }, ({ page }) => atHome(page).getByText(word("Как это устроено", "How it works")).click()),
+  near("open", { ...AT_HOME, came: new Date(Date.now() - 180_000).toISOString() }, ({ page }) =>
+    page.getByRole("button", { name: word("Показать код для камеры", "Show a code for the camera") }).click(),
+  ),
+  near("elsewhere", { near: "elsewhere" }),
+  near("offline", { near: "offline" }),
+  near("broken", { near: "broken", problem: "listen tcp4 192.168.1.20:8850: bind: address already in use" }),
+  way("off", { step: "off" }, ({ page }) => page.getByText(word("Как это устроено", "How it works")).first().click()),
   way("starting", { step: "starting" }),
   way("sign-in", { step: "sign_in", url: "https://login.tailscale.com/a/1a2b" }),
   way("allow", { step: "allow", url: "https://login.tailscale.com/f/funnel" }),

@@ -94,7 +94,7 @@ test("the link can be copied where the browser gives no access to the clipboard"
 
 test("a device is disconnected after a question, and this one goes to the calm screen", async ({ page, core }) => {
   await page.goto(`${core.url}/settings/devices`);
-  await expect(page.getByRole("listitem").filter({ hasText: "Mac" })).toContainText("Это устройство");
+  await expect(page.getByRole("listitem").filter({ has: page.getByText("Mac", { exact: true }) })).toContainText("Это устройство");
   await expect(page.getByRole("listitem").filter({ hasText: "iPad на кухне" })).toContainText("На связи вчера");
   await page.getByRole("button", { name: "Отключить iPad на кухне" }).click();
   await expect(page.getByRole("alertdialog")).toContainText("и в Safari, и на экране «Домой»");
