@@ -3733,7 +3733,7 @@ export const en: Words = {
       offerText: "On the road, in a café, on the couch: chats, answers to agents and notifications.",
       facts: [
         "There is nothing to install on the phone.",
-        "The Mac does not open a single port.",
+        "The Mac does not open a single port for it.",
         "Without your face, nobody sees a thing.",
       ],
       needs: "Tailscale keeps the address: you will need a free account there once. Your VPN stays as it is.",

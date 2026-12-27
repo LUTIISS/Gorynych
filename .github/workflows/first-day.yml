@@ -17,7 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-26]
+        # GitHub calls its macOS 27 by the name of the Xcode on it.
+        system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     steps:

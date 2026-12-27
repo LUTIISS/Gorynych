@@ -27,7 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        macos: ${{ fromJSON(inputs.instead && '["macos-26"]' || '["macos-26", "macos-15"]') }}
+        # GitHub calls its macOS 27 by the name of the Xcode on it.
+        macos: ${{ fromJSON(inputs.instead && '["xcode-27"]' || '["xcode-27", "macos-26", "macos-15"]') }}
     runs-on: ${{ matrix.macos }}
     timeout-minutes: 40
     steps:

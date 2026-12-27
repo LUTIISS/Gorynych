@@ -4157,7 +4157,7 @@ const text = {
     offerText: "В дороге, в кафе, на диване: чаты, ответы агентам и уведомления.",
     facts: [
       "На телефон ничего ставить не нужно.",
-      "Mac не открывает ни одного порта.",
+      "Для этого Mac не открывает ни одного порта.",
       "Кто не показал лицо, не увидит ничего.",
     ],
     /** Said before the button and not under it: whoever does not want this has to know before the press. */

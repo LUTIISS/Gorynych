@@ -20,7 +20,7 @@ test("the way from outside is opened in three steps that are seen from the begin
   await expect(block(page).getByRole("heading")).toContainText("Открывай Горыныча на iPhone где угодно");
   await expect(block(page).getByRole("listitem").filter({ visible: true })).toHaveText([
     "На телефон ничего ставить не нужно.",
-    "Mac не открывает ни одного порта.",
+    "Для этого Mac не открывает ни одного порта.",
     "Кто не показал лицо, не увидит ничего.",
   ]);
   // Whose service it is and what it costs is said before the button, not behind «Как это устроено».
