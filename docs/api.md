@@ -1278,7 +1278,7 @@ A program inside the app (`helpers/ear`) keeps the model in memory, because read
 sentence. It begins with the first word that somebody says, serves everybody who dictates at that moment, and ends when nobody
 has spoken for five minutes. For whoever dictates again within forty minutes it stays forty: an agent works for a quarter of an hour, and
 the next words must not wait for the model each time. It holds 750 MB until then, with the model of Echo two gigabytes. A model that takes
-more than a twelfth of the memory of this Mac goes five times sooner. The program has no port and no file, and ends with the app. When it
+more than a twelfth of the memory of this Mac goes five times sooner, and so does any when macOS says that memory is short. The program has no port and no file, and ends with the app. When it
 ends too early, the core starts another one and asks once more.
 
 In every pause Whisper reads what was said since the last finished sentence, together with the end of the text before it. A

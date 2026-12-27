@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::dictation::Sentence;
+use crate::health;
 use crate::log::{self, Speaker};
 use crate::program::{self, Program};
 use crate::word;
@@ -33,6 +34,8 @@ const HABIT: Duration = Duration::from_secs(40 * 60);
 /// One that takes more than this part of the memory of this Mac is in everybody's way, and goes much sooner.
 const PART: u64 = 12;
 const SOONER: u32 = 5;
+/// The same when macOS says that memory is short, which is looked at now and then.
+const LOOK: Duration = Duration::from_secs(60);
 /// For one answer. The very first takes longest: macOS compiles what the graphics card has to do.
 const PATIENCE: Duration = Duration::from_secs(180);
 /// It ends as soon as it is told to. Only a Mac that is very busy needs longer than a moment for that.
@@ -179,8 +182,10 @@ async fn pass_on(
         if waiting.is_empty() && !is_wanted {
             return program.close(ENDING).await;
         }
+        let is_idle = waiting.is_empty() && *ready.borrow();
         let kept = *kept.lock().unwrap_or_else(PoisonError::into_inner);
-        let patience = if waiting.is_empty() && *ready.borrow() { kept } else { PATIENCE };
+        let kept = if is_idle && kept > KEPT && health::is_tight() { kept / SOONER } else { kept };
+        let patience = if is_idle { kept } else { PATIENCE };
         tokio::select! {
             question = asked.recv(), if is_wanted => match question {
                 Some((question, answer)) => {
@@ -202,7 +207,10 @@ async fn pass_on(
                     let _ = answer.send(Ok(line));
                 }
             }
-            () = tokio::time::sleep_until(since + patience) => {
+            () = tokio::time::sleep_until((since + patience).min(Instant::now() + LOOK)) => {
+                if since.elapsed() < patience {
+                    continue;
+                }
                 if waiting.is_empty() {
                     return program.close(ENDING).await;
                 }
