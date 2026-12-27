@@ -7,6 +7,7 @@ import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton } from "@/components/ui/menu";
 import { ContextPart } from "@/context/context-part";
+import { HistoryPart } from "@/history/history-part";
 import { placeOf } from "@/lib/chats";
 import { useOverlay } from "@/lib/overlay";
 import { shortPath } from "@/lib/path";
@@ -109,6 +110,7 @@ function Whole({ project }: { project: Project }) {
             <div className="flex min-w-0 flex-col gap-4 @5xl:gap-5">
               <TasksPart />
               <TreesPart />
+              <HistoryPart />
               <ContextPart />
             </div>
           </div>

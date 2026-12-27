@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { finished, someBrief, withBriefs } from "../mock/briefs.ts";
 import { fromAbove, inTeam, someDigest } from "../mock/from-above.ts";
+import { numberOf } from "../mock/history.ts";
 import { word } from "../mock/language.ts";
 import { withServers } from "../mock/servers.ts";
 import { busy } from "../mock/world.ts";
@@ -139,6 +140,16 @@ export const abovePlaces = (): Place[] => [
     path: "/project/gorynych",
     act: (page) => page.getByRole("button", { name: word("Новая копия", "New copy") }).click(),
   },
+  { name: "the history of a project", path: "/project/gorynych/history", act: (page) => expect(page.getByText(word("Здесь всё началось", "This is where it all began"))).toBeVisible() },
+  {
+    name: "a commit with everything that it has changed, among all branches",
+    path: `/project/gorynych/history?all=1&at=${numberOf("carries")}`,
+    async act(page) {
+      await page.getByRole("button", { name: /limits-panel\.tsx/ }).click();
+      await expect(page.locator("main ins").first()).toBeVisible();
+    },
+  },
+  { name: "a project without a history", path: "/project/studio-site/history", act: (page) => expect(page.getByText(word("Коммитов здесь пока нет.", "There are no commits here yet."))).toBeVisible() },
   { name: "the page of a project without anything", path: "/project/studio-site" },
   { name: "a new chat in one of the working copies", path: "/new?project=gorynych" },
   { name: "the board", path: "/board", before: busy },

@@ -1433,6 +1433,7 @@ const text = {
       remember: "Не забыть",
       tasks: "Задачи",
       trees: "Рабочие копии",
+      history: "История",
       notes: "Созвоны и заметки",
     } satisfies Record<BlockId, string>,
     latelyNone: "За последние сутки здесь было тихо.",
@@ -1526,6 +1527,8 @@ const text = {
       pull: (n: number) => `Пул-реквест #${n}`,
       openPull: (n: number) => `Открыть пул-реквест #${n} на GitHub`,
       commit: (words: string) => `Коммит: ${words}. Показать в чате`,
+      commitActions: (subject: string) => `Действия с коммитом «${subject}»`,
+      inHistory: "Показать в истории проекта",
       moreCommits: (n: number) => `Ещё ${n} ${plural(n, "коммит", "коммита", "коммитов")}`,
       loose: (n: number) => `${n} ${plural(n, "файл", "файла", "файлов")} без коммита`,
       showFiles: "Показать файлы чата",
@@ -1755,6 +1758,45 @@ const text = {
     actions: (n: number) => `Действия с задачей ${n}`,
   },
 
+  /** The commits of a project with their branches, and who has made them. */
+  history: {
+    title: "История",
+    all: "Вся история",
+    none: "Коммитов здесь пока нет.",
+    failed: (problem: string) => `История не открылась. ${problem}`,
+    older: "Показать, что было раньше",
+    begin: "Здесь всё началось",
+    farther: "Дальше в прошлое страница не заглядывает, а git помнит всё.",
+    whose: "Какие ветки показывать",
+    onThisMac: "Ветки этого Mac",
+    everybody: "Все ветки",
+    /** The one that somebody has asked for by its address. */
+    gone: (hash: string) => `Коммита ${hash} в этих ветках нет. Возможно, его переписали.`,
+    loose: (n: number) => `Ещё не в коммитах: ${n} ${plural(n, "файл", "файла", "файлов")}`,
+    branch: (name: string) => `Ветка ${name}`,
+    remote: (name: string) => `Ветка ${name} на сервере`,
+    tag: (name: string) => `Метка ${name}`,
+    copy: (name: string) => `Рабочая копия ${name}, без ветки`,
+    pull: (number: number, title: string) => `Пул-реквест ${number}: ${title}`,
+    isOwn: "Папка проекта стоит здесь",
+    liesIn: (path: string) => `Рабочая копия: ${path}`,
+    isThere: "На сервере то же самое",
+    more: (n: number) => `ещё ${n}`,
+    /** Of a commit that was not pushed. */
+    alone: "Ещё не на сервере",
+    details: "Что изменилось",
+    files: (n: number) => `${n} ${plural(n, "файл", "файла", "файлов")}`,
+    noFiles: "Файлы здесь не менялись.",
+    stepFailed: (problem: string) => `Не удалось узнать, что изменилось. ${problem}`,
+    changeOf: (path: string) => `Что изменилось в ${path}`,
+    noLines: "В этом файле нет строк, которые можно показать.",
+    moreLines: (n: number) => `Ещё ${n} ${plural(n, "строка", "строки", "строк")}`,
+    copyHash: "Скопировать номер коммита",
+    openThere: "На GitHub",
+    ask: "Спросить агента",
+    /** What is said to an agent. */
+    askWords: (hash: string, subject: string) => `Объясни простыми словами, что изменил коммит ${hash} «${subject}» и зачем.`,
+  },
   /** The page with all working copies of a project, and what may go of them. */
   worktrees: {
     /** In a sentence, how it is built. `main` is the branch in which everything comes together. */

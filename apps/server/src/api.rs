@@ -26,6 +26,7 @@ use gorynych_core::core::{Beginning, Said};
 use gorynych_core::digest::{Change, Digest};
 use gorynych_core::folder::{Finds, Folders};
 use gorynych_core::health::{Disk, Health, Mishap};
+use gorynych_core::history::{History, HistoryChanges};
 use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::log;
@@ -210,6 +211,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/chronicle", get(chronicle))
         .route("/tasks", get(my_tasks))
         .route("/github/days", get(days))
+        .route("/projects/{id}/history", get(history))
+        .route("/projects/{id}/history/{hash}", get(history_step))
+        .route("/projects/{id}/history/{hash}/change", get(history_change))
         .route("/tasks/login", post(login_for_tasks))
         .route("/tasks/text", get(task_text))
         .route("/tasks/picture", get(task_picture))
@@ -997,6 +1001,35 @@ struct Anew {
 
 async fn tasks(State(server): Shared, Path(id): Path<String>, Query(how): Query<Anew>) -> Answer<Tasks> {
     Ok(Json(server.core.tasks(&id, how.anew).await?))
+}
+
+#[derive(Deserialize)]
+struct WhichHistory {
+    most: Option<usize>,
+    /// With the branches that are only on a server.
+    #[serde(default)]
+    everybody: bool,
+}
+
+async fn history(State(server): Shared, Path(id): Path<String>, Query(which): Query<WhichHistory>) -> Answer<History> {
+    Ok(Json(server.core.history(&id, which.most.unwrap_or(100), which.everybody).await?))
+}
+
+async fn history_step(State(server): Shared, Path((id, hash)): Path<(String, String)>) -> Answer<HistoryChanges> {
+    Ok(Json(server.core.history_step(&id, &hash).await?))
+}
+
+#[derive(Deserialize)]
+struct WhichFile {
+    path: String,
+}
+
+async fn history_change(
+    State(server): Shared,
+    Path((id, hash)): Path<(String, String)>,
+    Query(WhichFile { path }): Query<WhichFile>,
+) -> Answer<Value> {
+    Ok(Json(json!({ "change": server.core.history_change(&id, &hash, &path).await? })))
 }
 
 async fn days(State(server): Shared, Query(how): Query<Anew>) -> Answer<gorynych_core::days::GithubDays> {

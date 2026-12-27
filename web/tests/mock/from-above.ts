@@ -1,5 +1,6 @@
 import type { Board, Digest, Item, Note, Spent, Stand, Task, TaskText, TeamBoard, TeamCard, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
+import { numberOf, somePast } from "./history.ts";
 import { word } from "./language.ts";
 import { chat, claudeOwn, codexOwn, earlier } from "./world.ts";
 
@@ -56,6 +57,7 @@ export const someTrees = (): Tree[] => [
     changed: 3,
     ahead: 2,
     behind: 0,
+    head: numberOf("order"),
     subject: word("Самый заполненный аккаунт стоит первым", "The fullest account comes first"),
     at: earlier(50 * MINUTE),
   },
@@ -66,6 +68,7 @@ export const someTrees = (): Tree[] => [
     changed: 0,
     ahead: 4,
     behind: 1,
+    head: numberOf("carries"),
     subject: word("Подложку держит сама вкладка", "The tab itself carries the highlight"),
     at: earlier(3 * HOUR),
   },
@@ -74,6 +77,7 @@ export const someTrees = (): Tree[] => [
     branch: "ipad-turn",
     main: false,
     changed: 12,
+    head: numberOf("turn"),
     subject: word("Поворот iPad не дёргает страницу", "The page does not jump when the iPad rotates"),
     at: earlier(2 * DAY),
   },
@@ -479,6 +483,7 @@ export function fromAbove(core: MockCore) {
   const { above } = core;
   above.put("gorynych", someDigest());
   above.trees.gorynych = someTrees();
+  above.pasts.gorynych = somePast(core);
   above.tasks.gorynych = { at: earlier(MINUTE), me: "me", boards: [], tasks: someTasks() };
   above.notes.gorynych = someNotes();
   above.spent = [...someSpent("claude/own", 71, 42), ...someSpent(word("claude/Работа", "claude/Work"), 93, 81), ...someSpent("codex/own", 34, 12)];

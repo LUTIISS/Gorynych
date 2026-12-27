@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo } from "react";
 import type { Project } from "@/api/types";
+import { FewSteps } from "@/history/history-part";
 import { useSlow } from "@/lib/use-slow";
 import { type BlockId, useArrangement } from "@/overview/arrangement";
 import { Coming, FewNotes, FewTasks, FewTrees } from "@/overview/at-hand";
@@ -42,6 +43,7 @@ export function Overview({ project, say, only }: OverviewProps) {
     remember: () => (digest ? <ItemList list="remember" items={digest.remember} unsaved={unsaved} /> : coming),
     tasks: () => <FewTasks />,
     trees: () => <FewTrees />,
+    history: () => <FewSteps />,
     notes: () => <FewNotes />,
   };
   const sides: Partial<Record<BlockId, ReactNode>> = {

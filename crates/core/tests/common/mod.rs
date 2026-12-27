@@ -83,6 +83,18 @@ impl Desk {
         self.core.say(&chat.id, text, &everyone).unwrap()
     }
 
+    /// Something from before, as the app keeps it. Returns its number.
+    pub fn happened(&self, chat: &Chat, at: &str, who: Option<&str>, body: Body) -> i64 {
+        let db = rusqlite::Connection::open(self.data.join("gorynych.db")).unwrap();
+        let body = serde_json::to_value(body).unwrap();
+        db.execute(
+            "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
+            rusqlite::params![chat.id, who, at, body["kind"].as_str(), body.to_string()],
+        )
+        .unwrap();
+        db.last_insert_rowid()
+    }
+
     /// Where nobody is at work. Gives the number that it has in the chat.
     pub fn say_at_once(&self, chat: &Chat, text: &str) -> i64 {
         match self.say(chat, text) {

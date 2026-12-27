@@ -44,7 +44,10 @@ pub struct Tree {
     pub ahead: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub behind: Option<u32>,
-    /// The last commit.
+    /// The commit at which it stands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The first line of that commit.
     pub subject: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
@@ -166,6 +169,8 @@ fn listed(said: &str) -> Vec<Tree> {
         Some(Tree {
             path: line("worktree ")?.to_owned(),
             branch: line("branch refs/heads/").map(str::to_owned),
+            // Before the first commit git says zeros.
+            head: line("HEAD ").filter(|hash| hash.bytes().any(|letter| letter != b'0')).map(str::to_owned),
             main: place == 0,
             gone: line("prunable").is_some(),
             ..Tree::default()
@@ -333,6 +338,8 @@ mod tests {
             (trees[1].branch.as_deref(), trees[2].branch.as_deref(), trees[2].gone),
             (Some("feature/fix"), None, true)
         );
+        assert_eq!(trees[1].head.as_deref(), Some("def"));
+        assert_eq!(listed("worktree /p/new\nHEAD 0000000\nbranch refs/heads/main\n\n")[0].head, None);
         assert!(listed("worktree /p/bare\nbare\n\n").is_empty());
         let mut tree = Tree::default();
         look(

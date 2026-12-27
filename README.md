@@ -38,6 +38,8 @@ this app is about.
   and start it again with a press. On your phone an address like `localhost:5173` opens the site itself, straight from your Mac.
 - **What is done, what is next.** An overview of each chat and each project, a board of all chats, issues and pull requests,
   working copies.
+- **The history of a project, with its branches.** All commits in one picture: which branch is where, which working copy stands at what, what
+  is not committed yet, and in which chat which agent has made it.
 - **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
   when a task needs it. Nothing is copied, and nothing in it changes without your permission.
 - **A library of skills.** Every skill of all three programs in one place, with every version it has had.

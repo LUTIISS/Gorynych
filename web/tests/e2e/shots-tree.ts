@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { manyCopies, manyThings } from "../mock/from-above.ts";
+import { fromAbove, manyCopies, manyThings } from "../mock/from-above.ts";
+import { numberOf } from "../mock/history.ts";
 import { word } from "../mock/language.ts";
 import { PROJECT } from "./paper-steps.ts";
 import { expect, isWide } from "./setup.ts";
@@ -150,6 +151,16 @@ export const treeScenes: Scene[] = [
     before: (core) => {
       core.above.trees.gorynych = [{ path: PROJECT, branch: "main", main: true, changed: 3, subject: word("Самый заполненный аккаунт стоит первым", "The fullest account comes first"), at: new Date().toISOString() }];
       core.above.copies[PROJECT] = { size: 1_840_000_000, touched: new Date().toISOString() };
+    },
+  },
+  { name: "history", path: "/project/gorynych/history", before: fromAbove, act: async (page) => expect(page.locator("main li[data-step]").first()).toBeVisible() },
+  {
+    name: "history-open",
+    path: `/project/gorynych/history?all=1&at=${numberOf("carries")}`,
+    before: fromAbove,
+    act: async (page) => {
+      await page.getByRole("button", { name: /limits-panel\.tsx/ }).click();
+      await expect(page.locator("main ins").first()).toBeVisible();
     },
   },
   { name: "sorting-offer", path: "/chats", before: manyThings, act: async (page) => expect(offer(page)).toBeVisible() },

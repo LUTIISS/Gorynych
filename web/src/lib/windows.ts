@@ -22,6 +22,11 @@ export const TRASH = "/chats?tab=trash";
 export const projectAddress = (projectId: string) => `/project/${encodeURIComponent(projectId)}`;
 /** Its working copies, and what may go of them. `adds` begins a new one. */
 export const worktreesAddress = (projectId: string, adds = false) => `${projectAddress(projectId)}/worktrees${adds ? "?new=1" : ""}`;
+/** Its commits, with one of them open when it is named. `everybody`: also the branches that are only on a server. */
+export function historyAddress(projectId: string, { at, everybody = false }: { at?: string; everybody?: boolean } = {}): string {
+  const asked = new URLSearchParams({ ...(everybody && { all: "1" }), ...(at && { at }) });
+  return `${projectAddress(projectId)}/history${asked.size > 0 ? `?${asked}` : ""}`;
+}
 /** Its chats, each with the folder that it is really about. */
 export const sortingAddress = (projectId: string) => `${projectAddress(projectId)}/sort`;
 /** Its folders with calls, plans and notes. */

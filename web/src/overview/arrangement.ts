@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { setSettings, setting, useSetting } from "@/state/settings";
 
 /** In the usual order: what was done, how far the plan is, what is next, what not to forget, and then the things at hand. */
-export const allBlocks = ["lately", "plan", "next", "remember", "tasks", "trees", "notes"] as const;
+export const allBlocks = ["lately", "plan", "next", "remember", "tasks", "trees", "history", "notes"] as const;
 export type BlockId = (typeof allBlocks)[number];
 
 /** Beside a chat the overview speaks of that chat, and one press away of its project and of what runs there. */

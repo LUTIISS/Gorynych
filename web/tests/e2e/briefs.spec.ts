@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 import { someBrief, someTraces } from "../mock/briefs.ts";
+import { fromAbove } from "../mock/from-above.ts";
+import { numberOf } from "../mock/history.ts";
 import { expect, test } from "./setup.ts";
 import { messageBox } from "./steps.ts";
 import { block, face, linesOf, openOverview, overview, wordsOf } from "./overview-steps.ts";
@@ -33,6 +35,22 @@ test("whoever comes back to a chat reads what waits for them, what it is about, 
   await expect(behind.getByRole("link", { name: "Открыть пул-реквест #41 на GitHub" })).toHaveAttribute("href", /pull\/41$/);
   await behind.getByRole("button", { name: "Ещё 1 коммит" }).click();
   await expect(behind).toContainText("Тесты порядка");
+});
+
+test("a commit of a chat leads to its place in the history of the project", async ({ page, core }) => {
+  fromAbove(core);
+  Object.assign(core.state, agreed);
+  core.briefs.put("order", someBrief());
+  const traces = someTraces();
+  core.briefs.traces.order = { ...traces, commits: [{ ...traces.commits[0]!, hash: numberOf("order").slice(0, 7) }] };
+  await page.goto(`${core.url}/chat/order`);
+  await openOverview(page, "Чат");
+  const commit = block(page, "Что изменилось").getByRole("listitem").filter({ hasText: "Самый заполненный аккаунт стоит первым" });
+  await commit.hover();
+  await commit.getByRole("button", { name: "Действия с коммитом «Самый заполненный аккаунт стоит первым»" }).click();
+  await page.getByRole("menuitem", { name: "Показать в истории проекта" }).click();
+  await expect(page).toHaveURL(/\/project\/gorynych\/history\?at=/);
+  await expect(page.locator("main").getByRole("button", { name: "Самый заполненный аккаунт стоит первым", exact: true })).toHaveAttribute("aria-expanded", "true");
 });
 
 test("the first overview of a chat begins with a press, and from then on they come by themselves", async ({ page, core, isMobile }) => {

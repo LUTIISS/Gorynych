@@ -34,6 +34,7 @@ use crate::folder;
 use crate::gate;
 use crate::health::{DoingNow, Looked};
 use crate::here::Here;
+use crate::history;
 use crate::language;
 use crate::let_in;
 use crate::library::Archive;
@@ -219,6 +220,8 @@ pub struct Core {
     heard: Mutex<skills::Heard>,
     heard_tasks: Mutex<tasks::Heard>,
     pub(crate) heard_days: days::Heard,
+    /// Which chat has made which commit, as far as they were read (history.rs).
+    pub(crate) makers: Mutex<history::Makers>,
     heads: sessions::Heads,
     listed: sessions::Listed,
     /// Held while a conversation from elsewhere is opened.
@@ -510,6 +513,7 @@ impl Core {
             heard: Mutex::default(),
             heard_tasks: Mutex::default(),
             heard_days: days::Heard::default(),
+            makers: Mutex::default(),
             heads: Mutex::default(),
             listed: Mutex::default(),
             opening: tokio::sync::Mutex::default(),

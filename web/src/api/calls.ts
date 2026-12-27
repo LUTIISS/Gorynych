@@ -35,6 +35,8 @@ import type {
   FolderList,
   Folders,
   GithubDays,
+  History,
+  HistoryChanges,
   Found,
   Health,
   Hello,
@@ -447,6 +449,14 @@ export const readTeamBoard = (board: string, view: string, all: boolean, anew: b
 /** Into another column, or into none. The whole team sees it. */
 export const moveTeamCard = (board: string, view: string, card: string, column: string | null) =>
   request("PATCH", `/api/boards/${id(board)}/cards/${id(card)}`, { body: { column, view: view || undefined }, timeout: LONG });
+
+/** The newest `most` of them. `everybody`: with the branches that are only on a server. */
+export const readHistory = (projectId: string, most: number, everybody: boolean) =>
+  request<History>("GET", `${about(projectId, "history")}?most=${most}&everybody=${everybody}`, { timeout: LONG });
+export const readHistoryStep = (projectId: string, hash: string) => request<HistoryChanges>("GET", `${about(projectId, "history")}/${id(hash)}`, { timeout: LONG });
+/** What it has changed in one file, as git writes it. */
+export const readHistoryChange = (projectId: string, hash: string, path: string) =>
+  request<{ change: string }>("GET", `${about(projectId, "history")}/${id(hash)}/change?path=${id(path)}`, { timeout: LONG });
 
 export const readDays = (anew = false) => request<GithubDays>("GET", `/api/github/days${anew ? "?anew=true" : ""}`, { timeout: LONG });
 

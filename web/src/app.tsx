@@ -46,6 +46,7 @@ const AccountsScreen = later(() => import("@/later/places").then((file) => file.
 const ProjectsScreen = later(() => import("@/later/places").then((file) => file.ProjectsScreen), OnItsWay);
 const ProjectScreen = later(() => import("@/later/places").then((file) => file.ProjectScreen), OnItsWay);
 const FilesScreen = later(() => import("@/later/places").then((file) => file.FilesScreen), OnItsWay);
+const HistoryScreen = later(() => import("@/later/places").then((file) => file.HistoryScreen), OnItsWay);
 const WorktreesScreen = later(() => import("@/later/places").then((file) => file.WorktreesScreen), OnItsWay);
 const SortingScreen = later(() => import("@/later/places").then((file) => file.SortingScreen), OnItsWay);
 const BoardScreen = later(() => import("@/later/places").then((file) => file.BoardScreen), OnItsWay);
@@ -122,6 +123,7 @@ function Pages() {
       <Route path="/projects" component={ProjectsScreen} />
       <Route path="/project/:id">{({ id }) => <ProjectScreen id={id} />}</Route>
       <Route path="/project/:id/worktrees">{({ id }) => <WorktreesScreen id={id} />}</Route>
+      <Route path="/project/:id/history">{({ id }) => <HistoryScreen id={id} />}</Route>
       <Route path="/project/:id/sort">{({ id }) => <SortingScreen key={id} id={id} />}</Route>
       <Route path="/settings/*?" component={SettingsScreen} />
       {/* They had addresses of their own once */}

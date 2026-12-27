@@ -1273,6 +1273,60 @@ export interface Disk {
   spare: number;
 }
 
+/** `GET /api/projects/:id/history`: the commits of a project, the newest first, and never one before what came out of it. */
+export interface History {
+  commits: HistoryStep[];
+  /** There are older ones. */
+  more: boolean;
+  /** The branch in which everything comes together, and the commit at which it stands: here or on the server, whichever is further. */
+  trunk?: string;
+  tip?: string;
+  /** So many branches are only on a server, and were not asked for. */
+  others: number;
+}
+
+/** One commit. */
+export interface HistoryStep {
+  hash: string;
+  /** Of a merge the first one is the branch that it went into. */
+  parents: string[];
+  subject: string;
+  /** As git has it. Agents commit in the name of the person. */
+  who: string;
+  mine?: boolean;
+  /** When it came to be where it is. Of one that was moved this is later than the day on which it was written. */
+  at: string;
+  /** No server has it yet, as far as git knows. Never said where there is no server at all. */
+  alone?: boolean;
+  /** What leads right to it. */
+  names?: HistoryName[];
+  /** The chat in which it was made, and the member who did it. */
+  chatId?: string;
+  memberId?: string;
+}
+
+export interface HistoryName {
+  /** `remote`: where a branch stands elsewhere, as far as git has heard of it the last time. */
+  kind: "branch" | "remote" | "tag";
+  name: string;
+}
+
+/** What one commit has changed. */
+export interface HistoryChanges {
+  /** What its message says below the first line, without the lines at its end that are for programs. */
+  body?: string;
+  files: HistoryFile[];
+  /** On GitHub, if the project has a repository there and this commit is in it. */
+  url?: string;
+}
+
+export interface HistoryFile {
+  path: string;
+  /** Lines. Missing for what has none, like a picture. */
+  added?: number;
+  removed?: number;
+}
+
 /** `GET /api/github/days`: how much the person has done on GitHub, day by day, over a year. */
 export interface GithubDays {
   /** Who the person is there. Missing when GitHub could not be asked. */
@@ -1574,7 +1628,9 @@ export interface Tree {
   /** Commits that the other side does not have, and the other way round. Missing without another side. */
   ahead?: number;
   behind?: number;
-  /** The last commit. */
+  /** The commit at which it stands. */
+  head?: string;
+  /** The first line of that commit. */
   subject: string;
   at?: string;
   /** git remembers it, but the folder is gone. */

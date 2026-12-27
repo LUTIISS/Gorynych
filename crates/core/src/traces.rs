@@ -72,6 +72,14 @@ fn commit_in(line: &str) -> Option<(&str, &str)> {
     (is_hash && !subject.is_empty()).then_some((hash, subject))
 }
 
+/// Every commit that this event tells of, and who has made it. Also those that were made anew later: then nobody finds the old one.
+pub(crate) fn hashes_in(event: &ChatEvent) -> Vec<(String, Option<String>)> {
+    let Some((_, printed)) = command(event).filter(|(command, _)| command.contains("commit")) else {
+        return Vec::new();
+    };
+    printed.lines().filter_map(commit_in).map(|(hash, _)| (hash.to_owned(), event.member_id.clone())).collect()
+}
+
 /// The newest first. One that was made anew with the same words is there once.
 pub(crate) fn commits_in(events: &[ChatEvent]) -> Vec<Commit> {
     let mut commits: Vec<Commit> = Vec::new();

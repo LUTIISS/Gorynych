@@ -7,6 +7,7 @@ mended, are at its release.
 
 - **Kill switch: red light, green light.** Your VPN drops, and the agents stop in the middle of a word. It is back, and they finish the sentence. Stricter: without it macOS keeps the sites of Anthropic and OpenAI closed, or the whole internet.
 - **A GitHub task straight into a new chat.** Choose one from the list, and its project, its working copy and the first words are there. One tick, and every task gets a new copy with a branch of its own.
+- **The history of a project, with its branches.** All commits in one picture: which branch is where, which working copy stands at what, and what is not committed yet. And in which chat which agent has made it.
 - **When Gorynych crashes, it says why.** It opens again by itself, tells in plain words what happened, and has a report that is copied with one press. The same command does not bring it down twice.
 - **Through the chats with the arrows.** Press any chat in the list and go up and down. With Option the arrows do it from anywhere.
 - The profile shows what you have done on GitHub today and in the year: the green squares.

@@ -50,10 +50,10 @@ export function Sides({ removed, added }: { removed: string; added: string }) {
   );
 }
 
-/** Places that have changed, one under another. What lies between them is left out. */
-export function Hunks({ hunks }: { hunks: Hunk[] }) {
+/** Places that have changed, one under another. What lies between them is left out. `isInside`: a frame is around it already. */
+export function Hunks({ hunks, isInside = false }: { hunks: Hunk[]; isInside?: boolean }) {
   return (
-    <div className="divide-y overflow-clip rounded-lg border bg-card font-mono text-small">
+    <div className={cn("divide-y bg-card font-mono text-small", isInside ? "border-t" : "overflow-clip rounded-lg border")}>
       {hunks.map((hunk, place) => (
         <div key={place} className="py-1.5">
           {hunk.map((line, at) => (

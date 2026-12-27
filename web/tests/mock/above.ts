@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ContextFolder, Digest, FreeBranch, GithubDays, Item, Note, Spent, Tasks, TaskText, TeamBoard, TeamCard, Tree, Worktree, Worktrees } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
+import type { Past } from "./history.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -30,6 +31,8 @@ const NO_REMOTE = () => word("У этого проекта нет репозит
  */
 export class Above {
   readonly trees: Record<string, Tree[]> = {};
+  /** Its commits, for whoever has any. */
+  readonly pasts: Record<string, Past> = {};
   /** What is known of a working copy beside that, by its folder: what of it is nowhere else, and how large it is. */
   readonly copies: Record<string, Partial<Worktree>> = {};
   /** Branches that lie in no folder. */
@@ -131,6 +134,8 @@ export class Above {
         return this.trees[id] ?? [];
       case "POST projects/:id/trees":
         return this.addTree(id, body.branch);
+      case "GET projects/:id/history":
+        return this.pasts[id]?.answer(url) ?? { commits: [], more: false, others: 0 };
       case "GET projects/:id/worktrees":
         return this.worktreesOf(id);
       case "DELETE projects/:id/trees":

@@ -238,6 +238,9 @@ and is written anew from what stands there now.
 | `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
 | `GET /api/sorting` | `Sorting[]`: chats that stand in a folder full of different things and are about one of them, see "Sorting chats into projects" |
 | `GET /api/projects/:id/worktrees` | `Worktrees`: the same with everything that has to be known before one of them may go, see "Working copies" |
+| `GET /api/projects/:id/history?most=100&everybody=true` | `History`, see there |
+| `GET /api/projects/:id/history/:hash` | `HistoryChanges`: what this commit has changed, file by file |
+| `GET /api/projects/:id/history/:hash/change?path=PATH` | `{ change }`: what it has changed in one file, as git writes it, up to 200,000 letters |
 | `GET /api/projects/:id/tasks?anew=true` | `Tasks`: all that are open in its repository |
 | `GET /api/tasks?anew=true` | `Tasks`: those that are on the person, from every repository |
 | `GET /api/tasks/text?url=ADDRESS&anew=true` | `TaskText`: one task with everything that is written in it |
@@ -1031,7 +1034,7 @@ The files are read by `crates/core/src/folder.rs`, and `crates/core/src/ground.r
 
 ### Working copies
 
-`Tree` is what `git worktree` says of one: `{ path, branch?, main, changed, ahead?, behind?, subject, at?, gone? }`. `Worktrees` is
+`Tree` is what `git worktree` says of one: `{ path, branch?, main, changed, ahead?, behind?, head?, subject, at?, gone? }`. `Worktrees` is
 `{ main?, server, copies: Worktree[], branches: FreeBranch[], counting? }` (`crates/core/src/worktrees.rs`). `main` is the branch in which
 everything comes together, `server` whether there is another place for commits at all. A `Worktree` is a `Tree` and what would go with it:
 
@@ -1050,6 +1053,26 @@ everything comes together, `server` whether there is another place for commits a
 Removing a copy never loses work. It is refused while an agent answers there, for a folder that is a project of its own, when files are in
 no commit, when commits are in no branch, and when `lose` does not name everything in `unknown`. The branch stays. Chats that work there go
 on in the folder of their project, as if somebody had moved them.
+
+### History
+
+`History` is `{ commits: HistoryStep[], more, trunk?, tip?, others }` (`crates/core/src/history.rs`): the newest `most` commits, up to 2000,
+and never one before what came out of it. They are those of the branches that this Mac has, of their other sides on the server, and of
+folders without a branch. `everybody` adds the branches that are only on a server; without it `others` says how many there are. `trunk` is
+the branch in which everything comes together, and `tip` the commit at which it stands, here or on the server, whichever is further. Without
+git, or before the first commit, it is empty.
+
+A `HistoryStep` is `{ hash, parents, subject, who, mine?, at, alone?, names?, chatId?, memberId? }`:
+
+- `parents`: of a merge the first one is the branch that it went into.
+- `names`: what leads right to it, `{ kind: "branch" | "remote" | "tag", name }`. A `remote` is as old as the last time that git has asked.
+- `chatId` and `memberId`: the chat in which it was made, and who did it. They are found in what `git commit` has printed there, so a commit
+  that was rewritten later has none.
+- `alone`: no server has it, as far as git knows. Never said where there is no server at all.
+
+`HistoryChanges` is `{ body?, files: { path, added?, removed? }[], url? }`. `body` is the message below its first line, without the lines at
+its end that are for programs. A file without lines has no numbers. A merge is compared with the branch that it went into. `url` is the
+commit on GitHub, when it is there.
 
 ### Moving chats
 

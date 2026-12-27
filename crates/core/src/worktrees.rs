@@ -165,10 +165,10 @@ fn weigh(folder: &Path, is_wanted: impl Fn() -> bool) -> Option<u64> {
 }
 
 /// The branch in which everything comes together. Whoever has not pulled or not pushed yet has two states of it, here and on the server.
-struct Trunk {
-    name: String,
+pub(crate) struct Trunk {
+    pub(crate) name: String,
     /// The one that is further comes first.
-    states: Vec<String>,
+    pub(crate) states: Vec<String>,
 }
 
 /// The branch as it is on the server and as it is here, as far as there is one.
@@ -182,7 +182,7 @@ async fn states_of(folder: &Path, name: &str) -> Vec<String> {
     states
 }
 
-async fn trunk_of(folder: &Path, own: Option<&str>) -> Option<Trunk> {
+pub(crate) async fn trunk_of(folder: &Path, own: Option<&str>) -> Option<Trunk> {
     let server = trees::say(folder, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).await.unwrap_or_default();
     let server = server.trim().split_once('/').map(|(_, name)| name);
     for name in server.into_iter().chain(["main", "master"]).chain(own) {

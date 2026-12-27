@@ -23,6 +23,7 @@ export type Icon =
   | "bell"
   | "board"
   | "book"
+  | "branch"
   | "bug"
   | "clock"
   | "cookie"
@@ -76,6 +77,14 @@ export const versions: Version[] = [
           "Choose one from the list, and its project, its working copy and the first words are there. One tick, and every task gets a new copy with a branch of its own.",
         ],
         to: "/new",
+      },
+      {
+        icon: "branch",
+        title: ["История проекта с ветками", "The history of a project, with its branches"],
+        text: [
+          "Все коммиты одной картинкой: где какая ветка, какая рабочая копия стоит где и что ещё не закоммичено. И в каком чате какой агент это сделал.",
+          "All commits in one picture: which branch is where, which working copy stands at what, and what is not committed yet. And in which chat which agent has made it.",
+        ],
       },
       {
         icon: "bug",

@@ -1,10 +1,12 @@
 import {
   BookOpen,
+  Copy,
   FilePen,
   Files,
   GitBranch,
   GitCommitHorizontal,
   GitPullRequest,
+  History,
   Hourglass,
   ListEnd,
   type LucideIcon,
@@ -20,12 +22,13 @@ import { Button } from "@/components/ui/button";
 import { waiting, waitingIds } from "@/lib/chats";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
+import { copyWithWord } from "@/lib/copy";
 import { useNow } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { span } from "@/lib/time";
 import { useSlow } from "@/lib/use-slow";
-import { chatAddress, isAlone } from "@/lib/windows";
+import { chatAddress, historyAddress, isAlone } from "@/lib/windows";
 import { Coming } from "@/overview/at-hand";
 import { briefs, lookAgain, useBrief, useFreshBrief, useTraces, write } from "@/overview/brief";
 import { type Say, SheetContext, useSheet } from "@/overview/context";
@@ -147,7 +150,7 @@ export function ChatFace({ chat, say, leave }: ChatFaceProps) {
         </Theme>
       ) : null}
       <FilesOfIt chat={chat} />
-      <Behind chat={chat} traces={traces} />
+      <Behind chat={chat} traces={traces} leave={leave} />
       {isThere ? <HandOver chat={chat} brief={brief} traces={traces} leave={leave} /> : null}
     </SheetContext>
   );
@@ -361,8 +364,9 @@ function FilesOfIt({ chat }: { chat: Chat }) {
 }
 
 /** What the Mac has counted: files, commits, a pull request, time. No model has a word in it. */
-function Behind({ chat, traces }: { chat: Chat; traces: Traces | undefined }) {
+function Behind({ chat, traces, leave }: Pick<ChatFaceProps, "chat" | "leave"> & { traces: Traces | undefined }) {
   const { goTo } = useSheet();
+  const [, navigate] = useLocation();
   const overlay = useOverlay();
   const [showsAll, setShowsAll] = useState(false);
   const words = text.overview.chat;
@@ -370,6 +374,19 @@ function Behind({ chat, traces }: { chat: Chat; traces: Traces | undefined }) {
   const { commits, loose, pull, branch, worked } = traces;
   // The branch is only worth a word where it says something: in a working copy of its own.
   const inCopy = chat.folder !== undefined && branch !== undefined;
+  const menuOf = (hash: string, subject: string) => {
+    const show = () => navigate(historyAddress(chat.projectId, { at: hash }));
+    return {
+      label: words.commitActions(subject),
+      groups: [
+        [
+          // A window of one chat leads nowhere else.
+          ...(isAlone() ? [] : [{ label: words.inHistory, icon: History, run: () => (leave ? leave(show) : show()) }]),
+          { label: text.history.copyHash, icon: Copy, run: () => void copyWithWord(hash) },
+        ],
+      ],
+    };
+  };
   return (
     <Theme name={words.behind}>
       <ul>
@@ -380,7 +397,7 @@ function Behind({ chat, traces }: { chat: Chat; traces: Traces | undefined }) {
           </Row>
         ) : null}
         {commits.slice(0, showsAll ? undefined : 1).map(({ hash, subject, seq }) => (
-          <Row key={hash} mark={<GitCommitHorizontal aria-hidden="true" className={sign} />}>
+          <Row key={hash} mark={<GitCommitHorizontal aria-hidden="true" className={sign} />} menu={menuOf(hash, subject)}>
             <p className="line-clamp-2 wrap-anywhere">{subject}</p>
             <button type="button" aria-label={words.commit(subject)} onClick={() => goTo?.(seq)} className={cover} />
           </Row>

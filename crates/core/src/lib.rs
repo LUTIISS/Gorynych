@@ -43,6 +43,7 @@ mod ground;
 pub mod habits;
 pub mod health;
 mod here;
+pub mod history;
 pub mod inside;
 mod keys;
 mod kinds;
