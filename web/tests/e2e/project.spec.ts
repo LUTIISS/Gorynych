@@ -203,13 +203,34 @@ test("a new chat chooses among the copies of its project, and only when there ar
   await page.getByRole("option", { name: /^limits-tabs/ }).click();
   await words(page).fill("Посмотри, что осталось");
 
-  // It belongs to its project and does not go along to another one.
+  // Another project has no such copy. Whoever only wanted to have a look finds it chosen when they come back.
   await page.getByRole("combobox", { name: "Проект" }).click();
   await page.getByRole("option", { name: /^studio-site/ }).click();
   await expect(choice).toHaveCount(0);
   await page.getByRole("combobox", { name: "Проект" }).click();
   await page.getByRole("option", { name: /^gorynych/ }).click();
-  await expect(choice).toHaveText("main");
+  await expect(choice).toHaveText(/^limits-tabs/);
+
+  // A clone and one of its copies may both be projects. They have the same copies, so the choice stays.
+  core.above.trees["studio-site"] = core.above.trees.gorynych!;
+  await page.reload();
+  await page.getByRole("combobox", { name: "Проект" }).click();
+  await page.getByRole("option", { name: /^studio-site/ }).click();
+  await expect(choice).toHaveText(/^limits-tabs/);
+  await page.getByRole("button", { name: "Начать чат" }).click();
+  await expect(page).toHaveURL(/\/chat\//);
+  expect(core.sent("POST /api/chats")[0]!.body).toMatchObject({ projectId: "studio-site", folder: "/Users/me/Projects/gorynych-trees/limits-tabs" });
+});
+
+test("a chat that begins in another project than the copy was chosen in works in the folder of that project", async ({ page, core }) => {
+  fromAbove(core);
+  await page.goto(`${core.url}/new?project=gorynych`);
+  await page.getByRole("combobox", { name: "Рабочая копия" }).click();
+  await page.getByRole("option", { name: /^limits-tabs/ }).click();
+  await page.getByRole("combobox", { name: "Проект" }).click();
+  await page.getByRole("option", { name: /^studio-site/ }).click();
+  await expect(page.getByRole("combobox", { name: "Рабочая копия" })).toHaveCount(0);
+  await words(page).fill("Посмотри, что осталось");
   await page.getByRole("button", { name: "Начать чат" }).click();
   await expect(page).toHaveURL(/\/chat\//);
   expect(core.sent("POST /api/chats")[0]!.body.folder).toBeUndefined();

@@ -7,10 +7,12 @@ import { text } from "@/text";
 
 const NONE: Tree[] = [];
 
+const usable = (all: Tree[]) => all.filter(({ gone }) => !gone);
+
 /** Working copies that somebody can work in. It is worth a choice only when there is more than one. */
-export function useCopies(projectId: string | undefined): Tree[] {
-  const { value = NONE } = trees.useOne(projectId);
-  return useMemo(() => value.filter(({ gone }) => !gone), [value]);
+export function useCopies(projectId: string | undefined): { copies: Tree[]; isKnown: boolean } {
+  const { value } = trees.useOne(projectId);
+  return useMemo(() => ({ copies: value ? usable(value) : NONE, isKnown: value !== undefined }), [value]);
 }
 
 interface CopyChoiceProps {

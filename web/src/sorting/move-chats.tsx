@@ -36,8 +36,8 @@ export function MoveChats({ chats: moving, to }: { chats: Chat[]; to?: TreePlace
   const [problem, setProblem] = useState<string>();
   /** The project they are all in, if there is one. */
   const from = moving.every(({ projectId }) => projectId === moving[0]?.projectId) ? moving[0]?.projectId : undefined;
-  const copies = useCopies(chosen?.projectId);
-  const canStay = useCopies(from).length > 1;
+  const { copies } = useCopies(chosen?.projectId);
+  const canStay = useCopies(from).copies.length > 1;
   // Where somebody was last is where a chat has most likely belonged from the beginning.
   const ordered = useMemo(() => {
     const fresh = [...new Set(chats.toSorted(newestFirst).map(({ projectId }) => projectId))];

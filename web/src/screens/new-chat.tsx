@@ -116,9 +116,9 @@ function Form() {
   // The plus at a project in the list means that project, whatever was chosen here before.
   const wanted = params.get("project") ?? undefined;
   const chooseProject = (projectId: string) => {
-    // A working copy belongs to its project.
-    const before = newChatDraft.get();
-    editNewChat(inProject(projectId, projectId === before.projectId ? before.folder : undefined));
+    // Two projects may be of one repository, and then the working copy that was chosen is one of both. Where it is none, it goes as soon as
+    // the list has come.
+    editNewChat(inProject(projectId, newChatDraft.get().folder));
   };
   // A task that was begun stays where it was begun. An empty form begins where the person has come from.
   const at = useStore(here, (project) => project);
@@ -139,9 +139,9 @@ function Form() {
     [projects, accounts, roles, usual, crew, ownProject, wanted, at],
   );
   const project = projects.find(({ id }) => id === suggestion.projectId);
-  const copies = useCopies(project?.id);
+  const { copies, isKnown } = useCopies(project?.id);
   // One that has been removed meanwhile is no place to work in. Until the list has come, the person is believed.
-  const isGone = copies.length > 0 && !copies.some(({ path }) => path === draft.folder);
+  const isGone = isKnown && !copies.some(({ path }) => path === draft.folder);
   const folder = isGone || project?.id !== draft.projectId ? undefined : draft.folder;
   useEffect(() => {
     // Chosen in passing, and somewhere else since: with the first words it must not come back.
