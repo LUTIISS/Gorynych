@@ -2,12 +2,13 @@ import type { Sign } from "./looks.ts";
 import type { Words } from "./text.ts";
 
 /**
- * The desktop of a Mac with the companion on its Dock. He, his balloon and the slate are as the app has them: the figure and the slate are
- * its own, and the balloon has the measures of apps/mac/src/companion/balloon.rs. Everything else is there so that one sees where he
- * stands, and belongs to nobody: hills, a program that is not sold anywhere, and signs of the app.
+ * The desktop of a Mac: once with the companion on its Dock, and around every window of the app that shows something new. He, his balloon and
+ * the slate are as the app has them: the figure and the slate are its own, and the balloon has the measures of
+ * apps/mac/src/companion/balloon.rs. Everything else is there so that one sees where all of it stands, and belongs to nobody: hills, a program
+ * that is not sold anywhere, and signs of the app.
  */
 
-interface Ready {
+export interface Ready {
   /** The sign of the app on its sheet. */
   mark: string;
   signs: Record<Sign, string>;
@@ -54,13 +55,42 @@ const program = ({ desk: words }: Words, signs: Ready["signs"]) => `<div class="
 </div></div>
 </div>`;
 
-const bar = ({ desk: words }: Words, signs: Ready["signs"]) => `<div class="bar" aria-hidden="true">
-${words.menu.map((one, place) => (place === 0 ? `<b>${one}</b>` : `<span>${one}</span>`)).join("")}
+const bar = ({ desk: words }: Words, signs: Ready["signs"], menu = words.menu) => `<div class="bar" aria-hidden="true">
+${menu.map((one, place) => (place === 0 ? `<b>${one}</b>` : `<span>${one}</span>`)).join("")}
 <span class="signs">${signs.Search}${signs.Wifi}${signs.BatteryFull}${words.time}</span>
 </div>`;
 
-const dock = ({ mark, signs }: Ready) =>
-  `<div class="dock" aria-hidden="true">${DOCK.map(([sign, color]) => `<span style="background:${color}">${signs[sign]}</span>`).join("")}<span>${mark}</span><i></i><span class="bin">${signs.Trash2}</span></div>`;
+/** `open`: whose window stands above it, besides that of the files, which is always there. */
+const dock = ({ mark, signs }: Pick<Ready, "mark" | "signs">, open?: Sign) => {
+  const runs = (sign: Sign) => (sign === "Folder" || sign === open ? ' class="open"' : "");
+  return `<div class="dock" aria-hidden="true">${DOCK.map(([sign, color]) => `<span${runs(sign)} style="background:${color}">${signs[sign]}</span>`).join("")}<span class="open">${mark}</span><i></i><span class="bin">${signs.Trash2}</span></div>`;
+};
+
+/** The shop itself on a phone: what is behind the address of the server. */
+const phone = ({ desk: words }: Words, signs: Ready["signs"]) => `<div class="phone" aria-hidden="true"><div class="glass">
+<p class="clock"><b>14:39</b>${signs.Wifi}${signs.BatteryFull}</p>
+<p class="head"><b>${words.shop}</b><em>${signs.Square}<i>3</i></em></p>
+${MUG}
+<div class="week"><h4>${words.mug}</h4><p>${words.more}</p><span>${words.choose}</span></div>
+</div></div>`;
+
+interface App {
+  name: string;
+  /** How it was taken down, and the width that it believes to have. */
+  page: string;
+  wide: number;
+  /** Beside the servers lies a phone with what one of them serves. */
+  hasPhone: boolean;
+}
+
+/** The app where it lives. `mark` is what it wears in the Dock there. */
+export const mac = (text: Words, { mark, signs }: Pick<Ready, "mark" | "signs">, { name, page, wide, hasPhone }: App) => `<div class="desk">
+${hills}
+${bar(text, signs, [name, ...text.desk.ours])}
+<div class="window" style="--wide:${wide}"><div class="app">${page}</div><div class="buttons" aria-hidden="true"><i></i><i></i><i></i></div></div>
+<div class="shelf">${dock({ mark, signs })}</div>
+${hasPhone ? phone(text, signs) : ""}
+</div>`;
 
 /** One line, what it is about, and what one can press. Whatever does nothing here is only drawn. */
 const balloon = (name: "asks" | "over", { desk: words }: Words) => {
@@ -82,7 +112,7 @@ ${hills}
 ${bar(text, ready.signs)}
 ${program(text, ready.signs)}
 <div class="shelf">
-${dock(ready)}
+${dock(ready, "PenTool")}
 <div class="he">
 ${balloon("asks", text)}
 ${balloon("over", text)}

@@ -23,7 +23,7 @@ export const moods = ["works", "needed", "done", "spent", "sleeps"] as const;
 export type Mood = (typeof moods)[number];
 
 /** What is new, in the order of the page. */
-export const news = ["desk", "back", "macs", "now", "bounds"] as const;
+export const news = ["desk", "servers", "things", "back", "macs"] as const;
 export type News = (typeof news)[number];
 
 /** What there is to see on the desktop around the companion, by the names of the signs of the app. */

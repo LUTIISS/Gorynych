@@ -23,9 +23,7 @@ export class Questions {
       for (const other of one.parentElement.children) if (other !== one && other instanceof HTMLElement) seal(other);
     }
     [...this.group.children].forEach((chip, place) => {
-      const [words, arrow] = chip.querySelectorAll("button");
-      // Both do the same here.
-      seal(arrow!);
+      const words = chip.querySelector("button");
       chip.addEventListener("click", () => {
         const round = this.rounds?.[place];
         if (!round || talk.isWriting) return;

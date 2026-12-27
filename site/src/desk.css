@@ -1,4 +1,4 @@
-/* The desktop in the window of the companion. Its colours by day and by night come from outside (rooms.css) */
+/* The desktop of a Mac, with the companion or with a window of the app. Its colours by day and by night come from outside (rooms.css) */
 
 .desk {
   position: absolute;
@@ -78,18 +78,18 @@
   border-bottom: 1px solid var(--edge);
 }
 
-.title i {
+:is(.title, .buttons) i {
   width: 12px;
   height: 12px;
   background: #d9695a;
   border-radius: 50%;
 }
 
-.title i + i {
+:is(.title, .buttons) i + i {
   background: #c9a07a;
 }
 
-.title i + i + i {
+:is(.title, .buttons) i + i + i {
   background: #7f9d78;
 }
 
@@ -213,6 +213,128 @@
   font-weight: 500;
 }
 
+/* The window of the app. In it the app is as wide as it was when it was taken down, and as high as that leaves it */
+
+.window {
+  --edges: 20px;
+  --size: calc((848 - 40) / var(--wide));
+
+  position: absolute;
+  inset: 44px var(--edges) 94px;
+  overflow: hidden;
+  background: var(--window);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 24px 70px rgb(0 0 0 / 0.36);
+}
+
+.app {
+  --app-height: calc((var(--high) - 138px) / var(--size));
+  --spacing-app: var(--app-height);
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--wide) * 1px);
+  height: var(--app-height);
+  color: var(--foreground);
+  font: 400 1rem/1.5 "Geist Variable", system-ui, sans-serif;
+  transform: scale(var(--size));
+  transform-origin: 0 0;
+}
+
+.buttons {
+  position: absolute;
+  top: calc(19px * var(--size));
+  left: calc(20px * var(--size));
+  display: flex;
+  gap: 8px;
+  transform: scale(var(--size));
+  transform-origin: 0 0;
+}
+
+/* What one of the servers serves, in the hand. It reaches over the lower edge, as a hand would hold it there */
+
+.phone {
+  position: absolute;
+  bottom: -34px;
+  left: 92px;
+  width: 214px;
+  height: 442px;
+  padding: 6px;
+  background: #15181a;
+  border-radius: 38px;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.22),
+    0 26px 60px rgb(0 0 0 / 0.5);
+}
+
+.glass {
+  height: 100%;
+  overflow: hidden;
+  padding: 12px 18px 0;
+  background: var(--paper);
+  border-radius: 32px;
+}
+
+.glass p,
+.glass h4 {
+  margin: 0;
+}
+
+.clock {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding-inline: 6px;
+  font-size: 11px;
+}
+
+.clock b {
+  margin-right: auto;
+  font-weight: 600;
+}
+
+.clock svg {
+  width: 13px;
+  height: 13px;
+}
+
+.glass .head {
+  margin-top: 18px !important;
+}
+
+.glass .head b {
+  font-size: 14px;
+}
+
+.glass > svg {
+  display: block;
+  width: 118px;
+  margin: 22px auto 0;
+}
+
+.glass .week {
+  display: block;
+  margin-top: 14px;
+}
+
+.glass .week h4 {
+  font-size: 19px;
+}
+
+.glass .week p {
+  margin-top: 8px;
+  font-size: 11.5px;
+}
+
+.glass .week span {
+  margin-top: 14px;
+  padding: 8px 14px;
+  font-size: 12px;
+}
+
 /* The Dock, and he at its right end: half of him is 50 wide, and he reaches 78 over it */
 
 .shelf {
@@ -248,9 +370,32 @@
   height: 28px;
 }
 
-.dock span > [fill-rule] {
+.dock span [fill-rule] {
   width: 56px;
   height: 56px;
+}
+
+/* These have the air around them that the Dock of macOS wants */
+.dock img {
+  flex: none;
+  width: 69px;
+  height: 69px;
+}
+
+/* Whoever has a window has a point under it */
+.dock .open {
+  position: relative;
+}
+
+.dock .open::after {
+  content: "";
+  position: absolute;
+  bottom: -7px;
+  width: 4px;
+  height: 4px;
+  background: var(--pen);
+  border-radius: 50%;
+  opacity: 0.65;
 }
 
 .dock i {

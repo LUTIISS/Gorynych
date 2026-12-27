@@ -15,7 +15,10 @@ export const detail = (page: Page, one: Buffer): Promise<number> =>
     return bright.filter((value) => Math.abs(value - usual) > 12).length / bright.length;
   }, one.toString("base64"));
 
-/** The share of points that look different in two pictures. Any open page can count them. */
+/**
+ * The share of points that look different in two pictures. Any open page can count them. A letter that stands half a pixel aside is the same to
+ * every eye, and where it comes to stand is up to the browser: so a point also counts as there when the other picture has it right beside.
+ */
 export const difference = (page: Page, one: Buffer, other: Buffer): Promise<number> =>
   page.evaluate(
     async ([one, other]) => {
@@ -26,14 +29,20 @@ export const difference = (page: Page, one: Buffer, other: Buffer): Promise<numb
         [canvas.width, canvas.height] = [picture.width, picture.height];
         const context = canvas.getContext("2d")!;
         context.drawImage(picture, 0, 0);
-        return context.getImageData(0, 0, picture.width, picture.height).data;
+        return context.getImageData(0, 0, picture.width, picture.height);
       };
-      const [a, b] = [await points(one), await points(other)];
-      if (a.length !== b.length) return 1;
+      const [first, second] = [await points(one), await points(other)];
+      if (first.data.length !== second.data.length) return 1;
+      type Points = typeof first.data;
+      const isSame = (a: Points, at: number, b: Points, there: number) =>
+        [0, 1, 2].every((part) => Math.abs(a[at + part]! - b[there + part]!) <= 12);
+      const { width } = first;
+      const around = [-2, -1, 0, 1, 2].flatMap((down) => [-2, -1, 0, 1, 2].map((aside) => 4 * (down * width + aside)));
+      const isNear = (a: Points, at: number, b: Points) => around.some((step) => b[at + step] !== undefined && isSame(a, at, b, at + step));
+      const [a, b] = [first.data, second.data];
       let differs = 0;
-      for (let place = 0; place < a.length; place += 4) {
-        const far = Math.max(...[0, 1, 2].map((part) => Math.abs(a[place + part]! - b[place + part]!)));
-        if (far > 12) differs += 1;
+      for (let at = 0; at < a.length; at += 4) {
+        if (!isSame(a, at, b, at) && !(isNear(a, at, b) && isNear(b, at, a))) differs += 1;
       }
       return differs / (a.length / 4);
     },

@@ -233,7 +233,7 @@ test("what is new is read on the page and seen in a window: one for all where th
   await come(page);
   await page.locator("#news").scrollIntoViewIfNeeded();
   const item = (name: (typeof news)[number]) => page.locator(`[data-news=${name}]`);
-  const shows = { desk: "Claude просит разрешения", back: "Вернуть 3 файла и отправить", macs: "Mac mini", now: "Запустить сейчас", bounds: "Границы запрещают трогать main" };
+  const shows = { servers: "Контейнеры: shop", things: "За дела", desk: "Claude просит разрешения", back: "Вернуть 3 файла и отправить", macs: "Mac mini" };
   for (const name of news) {
     const [title, more] = text.news.items[name] as [string, string];
     await expect(item(name)).toContainText(plain(more));
@@ -371,7 +371,8 @@ test("whoever turns a tablet gets the windows for that side, and keeps the theme
   expect(await wide()).toBe("390px");
   await page.setViewportSize({ width: 1112, height: 834 });
   await expect(titles).toHaveCount(news.length);
-  await expect.poll(wide).toBe("940px");
+  // Now it stands on the desktop of a Mac, which is as wide as its frame, or a little smaller than that.
+  await expect.poll(wide).toMatch(/^8\d\d(\.\d+)?px$/);
   await expect(page.locator("html")).toHaveAttribute("data-wears", "lake");
   await expect(page.locator("#looks .room")).toHaveCount(1);
 });

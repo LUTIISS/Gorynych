@@ -12,7 +12,7 @@ export interface RoomPack {
   names: Record<Hero, string>;
   figures: Figures;
   chat: { styles: string; html: string; moods: Record<"works" | "needed" | "spent", Record<"talk" | "dock", string>> };
-  /** Without styles they have those of the chat. The desktop has some of its own, and on it lies a part of the app from the Mac. */
+  /** Without styles they have those of the chat. The desktop has some of its own, and on it lies a window of the app or a part of it. */
   news: { styles?: string; desk: string; html: Record<News, string> };
   out: OutWords;
 }
@@ -63,7 +63,7 @@ class Room {
     const { wide, high, scale } = placing(clientWidth, clientHeight);
     const { style } = this.host;
     style.width = `${wide}px`;
-    for (const name of ["height", "--app-height", "--spacing-app"]) style.setProperty(name, `${high}px`);
+    for (const name of ["height", "--high", "--app-height", "--spacing-app"]) style.setProperty(name, `${high}px`);
     style.transform = `scale(${scale})`;
     this.frame.style.setProperty("--size", scale.toFixed(3));
     this.scroll();
@@ -86,14 +86,11 @@ const chatPlace: Placing = (wide, high) => {
   return { wide: own, high: high / (wide / own), scale: wide / own };
 };
 
-/** What is new, at a size in which it can be read: so wide is the app in a frame of 848 pixels. */
-const wideNews =
-  (name: News): Placing =>
-  (wide, high) => {
-    const own = { desk: 848, back: 940, macs: 1040, now: 1040, bounds: 940 }[name];
-    const scale = (848 / own) * clamp(0.66, wide / 848, 1.25);
-    return { wide: own, high: high / scale, scale };
-  };
+/** What is new stands on the desktop of a Mac, which is as large as its frame. The windows on it have their own measure (desk.css). */
+const wideNews: Placing = (wide, high) => {
+  const scale = clamp(0.66, wide / 848, 1.25);
+  return { wide: wide / scale, high: high / scale, scale };
+};
 /** The app on a phone, a little smaller than it is, or the corner of a desktop. */
 const phoneNews =
   (name: News): Placing =>
@@ -272,8 +269,8 @@ function showNews({ chat, figures, news: { styles = chat.styles, desk: onTheDesk
     pane.replaceChildren();
     // One after the other, so that whoever scrolls at this moment does not feel it.
     setTimeout(() => {
-      const placing = isWide ? wideNews(name) : phoneNews(name);
-      if (name !== "desk") return void new Room(pane, styles, html[name], placing);
+      const placing = isWide ? wideNews : phoneNews(name);
+      if (name !== "desk") return void new Room(pane, isWide ? styles + onTheDesk : styles, html[name], placing);
       // On a phone as well it is a part of the Mac.
       const { host, root } = new Room(pane, chat.styles + onTheDesk, html[name], placing);
       seal(host, false);

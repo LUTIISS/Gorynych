@@ -13,6 +13,8 @@ export interface Wish {
   parts: Record<string, string>;
   /** The name of the product, which must not stand in what is kept. */
   name: string;
+  /** It is never drawn at another width than now, so what is not seen now never is. */
+  isFixed?: boolean;
 }
 
 export interface Taken {
@@ -108,7 +110,35 @@ export function installFreezer() {
   const isDrawn = (name: string) =>
     DRAWS.has(name) || /^(stroke|fill)-|^(c|r)[xy]$|^[xy][12]$|^data-(part|scroll|chat)$/.test(name);
 
-  const take = ({ root, parts, name }: Wish): Taken => {
+  /** Takes out of the page itself what nobody would see, before anybody looks which rules it needs. Its picture is taken already. */
+  const leaveOut = (from: HTMLElement, isFixed: boolean) => {
+    const gone: Element[] = [];
+    const rooms: [HTMLElement, string][] = [];
+    for (const one of from.querySelectorAll<HTMLElement>("*")) {
+      if (!(one instanceof HTMLElement) || one.querySelector("[data-part]")) continue;
+      const { display, opacity } = getComputedStyle(one);
+      if (display === "none") {
+        if (isFixed && !one.matches("[data-part]")) gone.push(one);
+      }
+      // Buttons that only show themselves under a hand keep their room, and nothing else of them comes along.
+      else if (opacity === "0" && one.childElementCount > 0) rooms.push([one, `width:${one.offsetWidth}px;height:${one.offsetHeight}px`]);
+    }
+    for (const one of gone) one.remove();
+    for (const [one, room] of rooms) {
+      one.replaceChildren();
+      one.style.cssText += room;
+    }
+  };
+
+  const take = ({ root, parts, name, isFixed = false }: Wish): Taken => {
+    const from = document.querySelector<HTMLElement>(root);
+    if (!from) throw new Error(`nothing at ${root}`);
+    for (const [part, selector] of Object.entries(parts)) {
+      const found = from.querySelectorAll(selector);
+      if (found.length === 0) throw new Error(`no ${part} at ${selector}`);
+      for (const one of found) one.setAttribute("data-part", part);
+    }
+    leaveOut(from, isFixed);
     const kept: Kept = {};
     const classes = new Set<string>();
     const attributes = new Set<string>();
@@ -126,13 +156,6 @@ export function installFreezer() {
       () => "",
     );
 
-    const from = document.querySelector<HTMLElement>(root);
-    if (!from) throw new Error(`nothing at ${root}`);
-    for (const [part, selector] of Object.entries(parts)) {
-      const found = from.querySelectorAll(selector);
-      if (found.length === 0) throw new Error(`no ${part} at ${selector}`);
-      for (const one of found) one.setAttribute("data-part", part);
-    }
     // On the site the row of a chat in the list and its card on the board have to find each other.
     for (const one of from.querySelectorAll<HTMLElement>("a[href^='/chat/']")) {
       one.dataset.chat = one.getAttribute("href")!.slice("/chat/".length);
@@ -145,7 +168,10 @@ export function installFreezer() {
     const copy = from.cloneNode(true) as HTMLElement;
     for (const one of copy.querySelectorAll("script, link, .sr-only, [hidden], [role=status]:empty")) one.remove();
     for (const one of [copy, ...copy.querySelectorAll("*")]) {
+      // The icons of the app lie beside the page (build.ts). No other picture comes along.
+      const icon = one instanceof HTMLImageElement ? one.getAttribute("src")?.split("/icons/choice/")[1] : undefined;
       for (const { name } of [...one.attributes]) if (!isDrawn(name) && !attributes.has(name)) one.removeAttribute(name);
+      if (icon) one.setAttribute("src", `%icons%${icon}`);
       const left = [...one.classList].filter((name) => classes.has(name));
       if (left.length > 0) one.setAttribute("class", left.join(" "));
       else one.removeAttribute("class");

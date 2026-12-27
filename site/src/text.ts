@@ -62,7 +62,7 @@ const ru = {
   /** The rooms after the film. Whatever they show can be downloaded today, except for what is in the oven. */
   looks: {
     title: "Переоденется\nпо\u00a0погоде",
-    words: "Двенадцать тем, и у каждой днём и ночью другой свет. Нажми, и вместе с окном переоденется вся страница.",
+    words: "Шестнадцать тем, и у каждой днём и ночью другой свет. Нажми, и вместе с окном переоденется вся страница.",
     group: "Темы",
     themes: { graphite: "Графит", newyear: "Новый год", stove: "Печь", lake: "Озеро", village: "Деревня", birch: "Берёста" },
     /** The switch between the two. */
@@ -97,7 +97,7 @@ const ru = {
   },
   deeds: {
     title: "Пряники есть,\nкнута не завезли",
-    words: "Каждый заработан настоящей работой и на обороте шутит о ней. Бери любой в руку. Кусать тоже можно.",
+    words: "Каждый заработан настоящей работой и на обороте шутит о ней. К каждому прилагается вещь: значок или тема. Бери любой в руку. Кусать тоже можно.",
     names: {
       fish: "Золотая рыбка",
       head: "Отрубили голову, выросла другая",
@@ -116,6 +116,14 @@ const ru = {
         "Спутник на рабочем столе",
         "Выпусти его, и он встанет на Док, поверх окон. Молчит, пока ничего не изменится. Дай ему задачу, не уходя из другой программы. Что можно отменить, разрешается прямо там, за остальным он ведёт в чат.",
       ],
+      servers: [
+        "Серверы под присмотром",
+        "Всё, что поднято для проекта, стоит рядом с чатом: адрес, память, контейнеры Docker. Останови и запусти снова одним нажатием, без агента. А на телефоне адрес вроде localhost:5173 открывает сам сайт, прямо с твоего Mac.",
+      ],
+      things: [
+        "К прянику прилагается вещь",
+        "Восемь значков и четыре темы приходят за дела, по одной вещи за каждое. Сделанное раньше тоже считается. Не хочешь играть? Открой всё сразу.",
+      ],
       back: [
         "Файлы вернутся вместе с сообщением",
         "Меняешь сообщение, и проект может стать таким, каким был до него. Сначала список, потом твоё «да». Чужие правки останутся, а одно нажатие отменит возврат.",
@@ -124,20 +132,14 @@ const ru = {
         "Чаты другого Mac в том же списке",
         "Рабочий Mac, Mac mini в шкафу или другая учётка: вставь ссылку оттуда, и чаты здесь. Пиши, разрешай и останавливай, а агенты, подписки и файлы останутся там. Другому компьютеру нужен доступ снаружи.",
       ],
-      now: [
-        "По расписанию, но прямо сейчас",
-        "Утренняя проверка нужна днём? Запусти её одним нажатием. Чаты с расписанием стоят отдельно, а любой другой можно закрепить сверху.",
-      ],
-      bounds: [
-        "Границы для агента",
-        `Черту проводишь ты. Дальше ${product.name} его не пустит: команду за черту он остановит и покажет тебе. Не видно ему одного: что программа делает внутри себя. В Antigravity он не остановит то, что ты сам разрешил там навсегда.`,
-      ],
     },
     all: "Все выпуски на GitHub",
   },
   /** Around the companion on the desktop. What he says and what stands on his keys are the words of the app. */
   desk: {
     menu: ["Макет", "Файл", "Правка", "Объект", "Вид", "Окно"],
+    /** Those of the app, after its name (apps/mac/src/menus.rs). */
+    ours: ["Чат", "Правка", "Вид", "Окно", "Справка"],
     time: "Чт 24 дек. 14:39",
     program: "Магазин, главная",
     layers: "Слои",
@@ -175,6 +177,8 @@ const ru = {
     tunes: { strum: "Гусли", bell: "Колокол", pot: "Горшок" },
     items: [
       ["Файлы рядом с чатами", "Проект деревом сбоку, и видно, кто сделал правку и в каком чате."],
+      ["Границы для агента", "Черту проводишь ты: команду за неё он не выполнит, а покажет тебе."],
+      ["По расписанию", "Каждое утро, по будням или прямо сейчас, одним нажатием."],
       ["Чужой проект сначала спросит", "Его хуки, серверы и служебные команды ждут твоего «да»."],
       ["Оборвалось? Продолжит сам", "После обновления или перезагрузки Mac агент берётся за ответ с того же места."],
       ["Итог задачи", "Что вышло, что проверить и что решить. Отметь строку или скажи, что не так."],
@@ -371,7 +375,7 @@ const en: Words = {
 
   looks: {
     title: "Dresses for\nthe weather",
-    words: "Twelve themes, each with another light by day and by night. Press one, and the whole page changes clothes along with the window.",
+    words: "Sixteen themes, each with another light by day and by night. Press one, and the whole page changes clothes along with the window.",
     group: "Themes",
     themes: { graphite: "Graphite", newyear: "New Year", stove: "Stove", lake: "Lake", village: "Village", birch: "Birch" },
     day: "Day",
@@ -404,7 +408,7 @@ const en: Words = {
   },
   deeds: {
     title: "All gingerbread,\nno stick",
-    words: "Each one is earned by real work and jokes about it on its back. Take any of them into your hand. Biting is fine too.",
+    words: "Each one is earned by real work and jokes about it on its back. An icon or a theme comes with every one. Take any of them into your hand. Biting is fine too.",
     names: {
       fish: "The golden fish",
       head: "Cut one off, another grows",
@@ -423,6 +427,14 @@ const en: Words = {
         "A companion on the desktop",
         "Let him out, and he stands on the Dock, over the windows, silent until something has changed. Give him a task without leaving the program you are in. What can be undone is allowed right there, for everything else he leads into the chat.",
       ],
+      servers: [
+        "An eye on the servers",
+        "Everything that runs for a project stands beside the chat: its address, its memory, its Docker containers. Stop it and start it again with a press, no agent needed. And on your phone an address like localhost:5173 opens the site itself, straight from your Mac.",
+      ],
+      things: [
+        "Something to wear with every gingerbread",
+        "Eight icons and four themes come with deeds, one with each. What was done before counts as well. No mood for games? Open everything at once.",
+      ],
       back: [
         "Files go back with a message",
         "Change a message, and the project can be as it was before it. First the list, then your yes. What others have changed stays, and one press takes it all back.",
@@ -431,19 +443,12 @@ const en: Words = {
         "Chats of another Mac in the same list",
         "The Mac at work, a Mac mini in the cupboard or another account: paste a link from there, and its chats are here. Write, allow and stop, while agents, subscriptions and files stay there. Another computer needs access from anywhere.",
       ],
-      now: [
-        "On a schedule, and right now",
-        "The morning check is needed at noon? One press runs it. Chats with a schedule stand apart, and any other one can be pinned above them.",
-      ],
-      bounds: [
-        "Boundaries for an agent",
-        `You draw the line. ${product.latin} lets no agent past it: a command that goes too far is stopped and shown to you. One thing it cannot see: what a program does inside itself. In Antigravity it does not stop what you have allowed there for good.`,
-      ],
     },
     all: "All releases on GitHub",
   },
   desk: {
     menu: ["Draft", "File", "Edit", "Object", "View", "Window"],
+    ours: ["Chat", "Edit", "View", "Window", "Help"],
     time: "Thu Dec 24 2:39 PM",
     program: "Shop, home page",
     layers: "Layers",
@@ -480,6 +485,8 @@ const en: Words = {
     tunes: { strum: "Gusli", bell: "Bell", pot: "Clay pot" },
     items: [
       ["Files beside the chats", "The project as a tree at the side, and you see who made a change and in which chat."],
+      ["Boundaries for an agent", "You draw the line: a command beyond it is not run but shown to you."],
+      ["On a schedule", "Every morning, on weekdays, or right now with one press."],
       ["A foreign project asks first", "Its hooks, servers and helper commands wait for your yes."],
       ["Broken off? It goes on by itself", "After an update or a restart of the Mac the agent takes up the answer from the same place."],
       ["What a task has brought", "What came of it, what to check and what to decide. Tick a line, or say what is wrong with it."],

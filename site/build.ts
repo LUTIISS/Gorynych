@@ -6,7 +6,7 @@ import { fontFaces, writeFonts } from "./build/fonts.ts";
 import { grain, mottle } from "./build/grain.ts";
 import { cut, inside } from "./build/html.ts";
 import { folderOf, missing, nameIn, page, robots, sitemap } from "./src/page.ts";
-import { desk } from "./src/desk-page.ts";
+import { desk, mac } from "./src/desk-page.ts";
 import { news, type Sign, sounds } from "./src/looks.ts";
 import { product } from "./src/product.ts";
 import type { RoomPack } from "./src/rooms.ts";
@@ -103,8 +103,12 @@ const inks = /(?<=^:root\{)[^}]+/.exec(colours)![0];
 
 /** The rooms after the film, with the windows of a Mac or with those of a phone. The chat that wears the themes is the same in both. */
 async function roomsOf(language: Language, size: "wide" | "phone"): Promise<RoomPack> {
+  const up = folderOf(language) && "../";
   const taken = async (name: string) =>
-    (await rooms(`${language}/${name}.html`)).replaceAll("%name%", nameIn(language)).replaceAll("%latin%", product.latin);
+    (await rooms(`${language}/${name}.html`))
+      .replaceAll("%name%", nameIn(language))
+      .replaceAll("%latin%", product.latin)
+      .replaceAll("%icons%", `${up}icons/`);
   const part = async (name: string) => {
     const html = await taken(`wide-${name}`);
     const [talk, dock] = ["talk", "dock"].map((one) => cut(html, one)[0]!).map(({ from, end }) => html.slice(from, end));
@@ -113,7 +117,6 @@ async function roomsOf(language: Language, size: "wide" | "phone"): Promise<Room
   const own = tight(await source("src/room-inside.css")) + figureStyles;
   const styles = await rooms(`${language}/${size}.css`);
   const chat = size === "wide" ? styles : await rooms(`${language}/wide.css`);
-  const up = folderOf(language) && "../";
   return {
     palettes: colours.replaceAll('url("drawings/', `url("${up}drawings/`),
     names: texts[language].looks.heroes,
@@ -124,7 +127,21 @@ async function roomsOf(language: Language, size: "wide" | "phone"): Promise<Room
       styles: size === "wide" ? undefined : styles + own,
       desk: balloon + tight(await source("src/desk.css")),
       html: Object.fromEntries(
-        await Promise.all(news.map(async (name) => [name, name === "desk" ? desk(texts[language], { mark, signs, slate: await taken("wide-slate") }) : await taken(`${size}-${name}`)])),
+        await Promise.all(
+          news.map(async (name) => {
+            if (name === "desk") return [name, desk(texts[language], { mark, signs, slate: await taken("wide-slate") })];
+            const page = await taken(`${size}-${name}`);
+            if (size === "phone") return [name, page];
+            // In the wardrobe another icon is chosen, and the Dock shows what comes of that.
+            const worn = name === "things" ? `<img src="${up}icons/bun.svg" alt="">` : mark;
+            return [name, mac(texts[language], { mark: worn, signs }, {
+              name: nameIn(language),
+              page,
+              wide: { servers: 1000, things: 1000, back: 940, macs: 1040 }[name],
+              hasPhone: name === "servers",
+            })];
+          }),
+        ),
       ) as RoomPack["news"]["html"],
     },
     out: { ...texts[language].out, download: texts[language].download },
@@ -178,6 +195,8 @@ await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));
 await cp(join(app, "web/public/icons/apple-touch-icon.png"), join(out, "icon.png"));
 
 await cp(join(here, "scenes/frozen/rooms/drawings"), join(out, "drawings"), { recursive: true });
+// All that the app can wear in the Dock, for the window with its wardrobe.
+await cp(join(app, "web/public/icons/choice"), join(out, "icons"), { recursive: true, filter: (path) => !path.endsWith(".png") });
 // Ready as it comes from the workshop: the engine, a room with a table, and a picture of each gingerbread.
 await cp(join(here, "things"), join(out, "things"), { recursive: true });
 await mkdir(join(out, "sounds"));

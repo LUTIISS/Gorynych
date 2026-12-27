@@ -6,6 +6,7 @@ import { both, drawAgain, faces, nameIn, openApp } from "./camera.ts";
 import { installFreezer, type Kept } from "./in-page.ts";
 import { difference } from "./pictures.ts";
 import { type Moment, tell } from "./world.ts";
+import { markAsTaken } from "../../scripts/seen.ts";
 
 /**
  * Takes down the real page of the app, with a pretend Mac behind it, in every state that the site shows, and in each
@@ -154,7 +155,7 @@ for (const [language, size] of [["ru", "wide"], ["ru", "phone"], ["en", "wide"],
     // As text: whatever builds the scripts puts names of its own into them, and the page does not know those.
     await page.evaluate(`(${installFreezer.toString()})()`);
     const real = await page.screenshot({ animations: "disabled" });
-    const wish = { root: scene.root ?? "#root", parts: scene.parts ?? {}, name: appName };
+    const wish = { root: scene.root ?? "#root", parts: scene.parts ?? {}, name: appName, isFixed: true };
     const one = await page.evaluate((wish) => window.freezer.take(wish), wish);
     kept = both(kept, one.kept);
     styles = await page.evaluate((kept) => window.freezer.styles(kept), kept);
@@ -188,3 +189,4 @@ if (!isTrue) {
   console.error("A frozen scene does not look like the page. The pictures are in shots/.");
   process.exit(1);
 }
+markAsTaken("film");

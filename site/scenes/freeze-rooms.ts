@@ -4,13 +4,14 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 import type { MockCore } from "../../web/tests/mock/core.ts";
 import { type Language, speak, word } from "../../web/tests/mock/language.ts";
 import { heroes, signs } from "../src/looks.ts";
-import { both, drawAgain, faces, nameIn, openApp, type View } from "./camera.ts";
+import { APP, both, drawAgain, faces, nameIn, openApp, type View } from "./camera.ts";
 import { figuresOf, signsOf, stylesOfFigures } from "./figures.ts";
 import { installFreezer, type Kept } from "./in-page.ts";
-import { byTheClock, heldBack, onAnotherMac, runOut, wentTooFar, work } from "./later.ts";
+import { dressedUp, onAnotherMac, onItsFeet, runOut, wentTooFar, work } from "./later.ts";
 import { keepDrawings, palettes, stylesOfPalettes } from "./palettes.ts";
 import { difference } from "./pictures.ts";
 import { type Moment, tell } from "./world.ts";
+import { markAsTaken } from "../../scripts/seen.ts";
 
 /**
  * Takes down what the page shows after the film: one chat in every mood, which can wear every theme, and what is new in the app. It
@@ -70,13 +71,21 @@ async function sayAnew(page: Page) {
   await page.getByRole("button", { name: word("Вернуть 3 файла и отправить", "Put back 3 files and send") }).waitFor();
 }
 
-/** Where a chat that goes by the clock is run at once. On a phone the first one has more room for its menu below it. */
-async function openItsMenu(page: Page) {
-  const isPhone = page.viewportSize()!.width === phone.width;
-  const row = page.locator(`[data-chat="${isPhone ? "orders" : "health"}"]`).first();
-  await row.hover();
-  await row.getByRole("button").last().click();
-  await page.getByRole("menuitem", { name: word("Запустить сейчас", "Run now") }).waitFor();
+/** Beside the chat, or over it on a phone: everything that runs for its project. */
+async function lookAtServers(page: Page) {
+  await page.getByRole("main").getByRole("button", { name: word("Показать сводку", "Show the overview") }).click();
+  await page.getByRole("radio", { name: word("Серверы", "Servers") }).check();
+  await page.getByText("postgres:16").waitFor();
+}
+
+/** Only the shelf with the icons: the themes and the companions stand higher up on the page of the site already. */
+async function lookAtIcons(page: Page) {
+  const icons = page.locator("[data-setting=icons]");
+  await icons.getByRole("radio", { name: word("Колобок", "On the run") }).check();
+  await page.evaluate(() => {
+    const shelf = document.querySelector("[data-setting=icons]")!;
+    for (const one of [...shelf.parentElement!.children]) if (one !== shelf) one.remove();
+  });
 }
 
 /** A phone has less room, and with the chats of this Mac folded away those of the other one are seen as well. */
@@ -111,16 +120,21 @@ const scenes = (): Scene[] => [
       },
       {
         ...usual,
-        name: "now",
-        // High enough for the list to be seen from its beginning.
-        view: size === "wide" ? { path: "/chat/health", ...view, height: 860 } : { path: "/chats", ...view },
+        name: "servers",
+        view: size === "wide" ? { path: chat, ...view, width: 1000, height: 760 } : { path: chat, ...view, height: 860 },
         parts: {},
         root: "body",
-        hasSide: true,
-        before: byTheClock,
-        act: openItsMenu,
+        before: onItsFeet,
+        act: lookAtServers,
       },
-      { ...usual, name: "bounds", before: heldBack },
+      {
+        ...usual,
+        name: "things",
+        view: size === "wide" ? { path: "/settings/wardrobe", ...view, width: 1000, height: 760 } : { path: "/settings/wardrobe", ...view },
+        parts: {},
+        before: dressedUp,
+        act: lookAtIcons,
+      },
     ];
   }),
 ];
@@ -189,6 +203,16 @@ async function whole(): Promise<string> {
   return css;
 }
 
+/** The icons in the page itself, for the same reason. */
+async function withIcons(html: string): Promise<string> {
+  let whole = html;
+  for (const [place, name] of html.matchAll(/%icons%([\w-]+\.svg)/g)) {
+    const data = (await readFile(join(APP, "public/icons/choice", name!))).toString("base64");
+    whole = whole.replaceAll(place, `data:image/svg+xml;base64,${data}`);
+  }
+  return whole;
+}
+
 for (const language of ["ru", "en"] as Language[]) {
   speak(language);
   const appName = await nameIn(language);
@@ -245,7 +269,7 @@ for (const language of ["ru", "en"] as Language[]) {
     for (const { scene, html, real } of taken) {
       const { width, height } = scene.view;
       const attributes = 'class="room" data-wears="newyear" data-time="day"';
-      const page = await drawAgain(browser, { width, height, html: html.replaceAll("%name%", appName).replaceAll("%latin%", LATIN), styles, type, around, attributes });
+      const page = await drawAgain(browser, { width, height, html: await withIcons(html.replaceAll("%name%", appName).replaceAll("%latin%", LATIN)), styles, type, around, attributes });
       const again = await page.screenshot({ animations: "disabled" });
       const share = await difference(page, real, again);
       // The slate stands at the lower edge of its window, and alone at the upper one. There an eye has to compare the two.
@@ -283,3 +307,4 @@ if (broken.length > 0) {
   console.error(`Not as in the app, the pictures are in shots/:\n${broken.join("\n")}`);
   process.exit(1);
 }
+if (only.length === 0) markAsTaken("rooms");
