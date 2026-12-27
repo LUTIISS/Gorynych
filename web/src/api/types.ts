@@ -1533,6 +1533,15 @@ export interface Role {
   mode?: Mode;
 }
 
+/** One that a model has written, or that is there to be taken. Nobody has kept it yet. */
+export interface Sketch {
+  name: string;
+  words: string;
+  mode?: Mode;
+  /** What the model has seen that the person could use it for. */
+  why?: string;
+}
+
 export interface Check {
   /** The member who checks. */
   by: string;

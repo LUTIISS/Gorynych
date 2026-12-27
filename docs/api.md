@@ -548,6 +548,8 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/roles` | `{ name, words, mode? }` | `Role` |
 | `PUT /api/roles/:id` | the same | `Role` |
 | `DELETE /api/roles/:id` | | `{}`; whoever plays it plays no part any more |
+| `POST /api/roles/sketch` | `{ wish, now? }` | `Sketch`: a part that a model has written out of a sentence, or changed as it says. Nothing is kept |
+| `POST /api/roles/ideas` | | up to three `Sketch`, for what the person has been doing |
 | `POST /api/repeats` | `{ chatId, text, to, rule, on? }` | `Repeat` |
 | `PUT /api/repeats/:id` | the same | `Repeat` |
 | `POST /api/repeats/:id/now` | `{ key }` | as with a message: `{ seq }`, or `{ waits, chat }`; says it at once, also one that is switched off, and the time of the next one stays |
@@ -643,6 +645,10 @@ manifest in it. The page reads it there before its first word, and loads itself 
 again when the words change. Four are there from the beginning, the person changes and adds. `Member.role` is the id of
 one; `role` in `NewMember` gives it, `PATCH /api/members/:id { role }` changes it, `""` ends it. `mode` of a role is only a
 proposal of the page for a new member. Every change comes as `{ type: "roles", roles }`.
+
+A `Sketch` is `{ name, words, mode?, why? }`: one that nobody has kept yet (`casting.rs`). The smallest model of the person writes it, the same that
+writes the overviews: out of a sentence, or out of the titles of the last chats, and then `why` says what it would be good for. It never has the mode
+`full`. Its words become orders for agents, so the page lays them into the form, and only the person keeps them.
 
 **A check.** `Chat.check` is `{ by, rounds }`: the member who looks at what the others have done. When everybody who was
 given a task has ended, the core gives the word to the one who checks. If its verdict is `Changes requested` («Доработать»), the word goes back,

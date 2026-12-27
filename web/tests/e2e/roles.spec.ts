@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { crew } from "../mock/world.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { choose as pick, lanes, messageBox, send, setUp } from "./steps.ts";
@@ -89,7 +89,7 @@ test("in the settings a part is changed for everybody who plays it, and thrown a
 }) => {
   crew(core);
   await page.goto(`${core.url}/settings/roles`);
-  const list = page.getByRole("list", { name: "Роли" });
+  const list = page.getByRole("list", { name: "Роли", exact: true });
   await expect(list.getByRole("button")).toHaveText([/^Исполнитель/, /^Проверяющий/, /^Планировщик/, /^Дизайнер/]);
   await list.getByRole("button", { name: /^Исполнитель/ }).click();
   const maker = roleDialog(page, "Исполнитель");
@@ -115,6 +115,101 @@ test("in the settings a part is changed for everybody who plays it, and thrown a
   await page.getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect(list.getByRole("button", { name: /^Дизайнер/ })).toBeVisible();
   expect(core.state.roles.at(-1)!.id).toBe("designer");
+});
+
+const wish = (page: Page, name = "Кто тебе нужен?") => page.getByRole("textbox", { name, exact: true });
+const nameOf = (dialog: Locator) => dialog.getByRole("textbox", { name: "Название" });
+const wordsOf = (dialog: Locator) => dialog.getByRole("textbox", { name: "За что отвечает и как работает" });
+
+test("one sentence is enough for a new part: a model writes it, changes it when asked, and the person can go back", async ({ page, core }) => {
+  await page.goto(`${core.url}/new?project=gorynych`);
+  await setUp(page, "Claude Основная");
+  await pick(page, "Роль: Claude Основная", "Новая роль");
+  const dialog = roleDialog(page, "Новая роль");
+  await wish(page).fill("Не больше гигабайта");
+  // In this form Enter would otherwise keep a part that has no words yet.
+  await wish(page).press("Enter");
+  await expect(nameOf(dialog)).toHaveValue("Ловец утечек");
+  await expect(wordsOf(dialog)).toHaveValue("Следи, чтобы память не росла. Не больше гигабайта");
+  await expect(dialog.getByRole("status")).toHaveText("Готово. Прочитай новый текст и поправь, что не так.");
+  expect(core.sent("POST /api/roles/sketch")[0]!.body).toEqual({ wish: "Не больше гигабайта" });
+
+  await nameOf(dialog).fill("Сторож памяти");
+  await wish(page, "Что поменять?").fill("Пиши коротко.");
+  await dialog.getByRole("button", { name: "Переписать" }).click();
+  await expect(wordsOf(dialog)).toHaveValue("Следи, чтобы память не росла. Не больше гигабайта Пиши коротко.");
+  expect(core.sent("POST /api/roles/sketch")[1]!.body).toMatchObject({ now: { name: "Сторож памяти", mode: "auto" } });
+  await dialog.getByRole("button", { name: "Вернуть как было" }).click();
+  await expect(wordsOf(dialog)).toHaveValue("Следи, чтобы память не росла. Не больше гигабайта");
+  await expect(nameOf(dialog)).toHaveValue("Сторож памяти");
+
+  expect(core.sent("POST /api/roles").filter(({ path }) => path === "/api/roles"), "nothing is kept before the person has read it").toHaveLength(0);
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(combo(page, "Роль: Claude Основная")).toHaveText("Сторож памяти");
+  await expect(combo(page, "Режим: Claude Основная")).toHaveText("Решает сам");
+});
+
+test("a sentence stays when no model could write, and what one writes behind a closed form is there later", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings/roles`);
+  await page.getByRole("button", { name: "Новая роль" }).click();
+  const dialog = roleDialog(page, "Новая роль");
+  await wish(page).fill("Не больше гигабайта");
+  core.failures.push({ request: "POST /api/roles/sketch", how: "refuse", problem: "Лимит кончился." });
+  await dialog.getByRole("button", { name: "Написать роль" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Лимит кончился.");
+  await expect(wish(page)).toHaveValue("Не больше гигабайта");
+
+  const letGo = core.hold("POST /api/roles/sketch");
+  await dialog.getByRole("button", { name: "Написать роль" }).click();
+  await expect(dialog.getByRole("button", { name: "Пишу…" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  const written = page.waitForResponse("**/api/roles/sketch");
+  letGo();
+  await written;
+  await page.getByRole("button", { name: "Новая роль" }).click();
+  await expect(nameOf(dialog)).toHaveValue("Ловец утечек");
+  await expect(dialog.getByText("Это ещё не сохранено.")).toBeVisible();
+});
+
+test("a part that is ready is read and taken, and one more is thought of for what the person does", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings/roles`);
+  const mine = page.getByRole("list", { name: "Роли", exact: true });
+  const toTake = page.getByRole("list", { name: "Готовые роли" });
+  await expect(toTake).toBeVisible();
+  const before = await toTake.getByRole("button").count();
+  await toTake.getByRole("button", { name: /^Скептик/ }).click();
+  const skeptic = roleDialog(page, "Скептик");
+  await expect(wordsOf(skeptic)).toHaveValue(/^Ищи, почему это не сработает/);
+  await skeptic.getByRole("button", { name: "Взять" }).click();
+  await expect(mine.getByRole("button").last()).toContainText("Скептик");
+  await expect(toTake.getByRole("button")).toHaveCount(before - 1);
+  await expect(page.getByText("«Скептик» теперь в списке ролей")).toBeVisible();
+  expect(core.state.roles.at(-1)).toMatchObject({ name: "Скептик", mode: "plan" });
+
+  await page.getByRole("button", { name: "Придумать под мои дела" }).click();
+  await expect(toTake.getByRole("button").first()).toContainText("Хранитель токенов");
+  await expect(toTake.getByRole("button").first()).toContainText("Ты часто правишь отступы в gorynych");
+  await toTake.getByRole("button").first().click();
+  const keeper = roleDialog(page, "Хранитель токенов");
+  await wordsOf(keeper).fill("Цвета и отступы только из шкалы.");
+  await keeper.getByRole("button", { name: "Взять" }).click();
+  await expect(mine.getByRole("button").last()).toContainText("Цвета и отступы только из шкалы.");
+  await expect(toTake.getByRole("button").first()).not.toContainText("Хранитель токенов");
+});
+
+test("the names of ready parts stand over an empty form and fill it", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari?open=settings`);
+  await pick(page, "Роль: Codex Основная", "Новая роль");
+  const dialog = roleDialog(page, "Новая роль");
+  const names = dialog.getByRole("region", { name: "Или возьми готовую" });
+  await expect(names.getByRole("button")).toHaveCount(7);
+  await names.getByRole("button", { name: /^Ещё/ }).click();
+  await names.getByRole("button", { name: "Наставник" }).click();
+  await expect(nameOf(dialog)).toHaveValue("Наставник");
+  await expect(names).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(combo(page, "Роль: Codex Основная")).toHaveText("Наставник");
 });
 
 test("a new chat with a check gives the task only to those who are checked", async ({ page, core }) => {

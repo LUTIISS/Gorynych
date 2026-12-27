@@ -13,7 +13,7 @@ language.
 | What macOS says about the app | `packaging/macos/Info.plist` and `packaging/macos/names` ([macos-permission.md](macos-permission.md)) |
 | A push while the page is closed | `apps/server/src/news.rs`; `WORDS` in `web/public/sw.js` when nothing could be read |
 | The landing page | `site/src/text.ts` |
-| Parts that everybody begins with | `crates/core/src/roles.rs` |
+| Parts that everybody begins with, and those that are ready to be taken | `crates/core/src/roles.rs`, `web/src/together/ready.ts` |
 
 What an agent is told (`talk.rs`, `roles.rs`, `relay.rs`, `bounds.rs`) is English for everybody, but for the words of the person and the
 verdict of a check, which the person reads.

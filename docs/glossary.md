@@ -42,6 +42,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | In the code | What it is | What a person reads |
 | --- | --- | --- |
 | role, part | A few sentences that a member is told once: what it is responsible for (`roles.rs`) | «Роль», “Role” |
+| sketch, wish | A part that nobody has kept yet, and the sentence that a model has written it from (`casting.rs`) | «Кто тебе нужен?», “Whom do you need?” |
 | check | One member who looks at what the others have done. A setting of the chat | «Проверка», “Review” |
 | relay | The word that goes from those who have worked to the one who checks, and back (`relay.rs`) | «вернул на доработку», “sent it back” |
 | repeat | A message that the clock sends (`repeats.rs`) | «Расписание», “Schedule” |

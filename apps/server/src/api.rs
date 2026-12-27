@@ -18,6 +18,7 @@ use gorynych_core::boards::{MayNotMove, TeamBoard};
 use gorynych_core::bounds::{Bounds, Place};
 use gorynych_core::brief::{Brief, Cause};
 use gorynych_core::bring::{self, Bringing, TakenBack};
+use gorynych_core::casting::Sketch;
 use gorynych_core::changes::Outdated;
 use gorynych_core::chronicle::Chronicle;
 use gorynych_core::containers::{Containers, Turn};
@@ -224,6 +225,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/digest", get(digest).post(make_digest).patch(change_digest))
         .route("/limits", get(spent))
         .route("/roles", post(add_role))
+        .route("/roles/sketch", post(sketch_a_role))
+        .route("/roles/ideas", post(think_of_roles))
         .route("/roles/{id}", put(change_role).delete(drop_role))
         .route("/repeats", post(add_repeat))
         .route("/repeats/{id}", put(change_repeat).delete(drop_repeat))
@@ -754,6 +757,21 @@ struct NewRole {
 
 async fn add_role(State(server): Shared, Json(new): Json<NewRole>) -> Answer<Role> {
     Ok(Json(server.core.keep_role(None, &new.name, &new.words, new.mode)?))
+}
+
+#[derive(Deserialize)]
+struct Needed {
+    wish: String,
+    now: Option<Sketch>,
+}
+
+/// Neither of the two keeps anything.
+async fn sketch_a_role(State(server): Shared, Json(Needed { wish, now }): Json<Needed>) -> Answer<Sketch> {
+    Ok(Json(server.core.sketch_a_role(&wish, now.as_ref()).await?))
+}
+
+async fn think_of_roles(State(server): Shared) -> Answer<Vec<Sketch>> {
+    Ok(Json(server.core.think_of_roles().await?))
 }
 
 async fn change_role(State(server): Shared, Path(id): Path<String>, Json(new): Json<NewRole>) -> Answer<Role> {

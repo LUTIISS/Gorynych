@@ -1229,6 +1229,21 @@ export class MockCore {
         this.push({ type: "roles", roles: this.state.roles });
         return role;
       }
+      case "POST roles/:id": {
+        if (id === "ideas")
+          return [
+            {
+              name: word("Хранитель токенов", "Keeper of tokens"),
+              words: word("Следи, чтобы цвета и отступы шли из шкалы.", "See that colours and gaps come from the scale."),
+              mode: "auto",
+              why: word("Ты часто правишь отступы в gorynych", "You often mend the gaps in gorynych"),
+            },
+          ];
+        const { wish, now } = body;
+        const begins = word("Следи, чтобы память не росла.", "See that the memory does not grow.");
+        const name = now?.name ?? word("Ловец утечек", "Leak hunter");
+        return { name, words: `${now?.words ?? begins} ${wish}`, mode: now?.mode ?? "auto" };
+      }
       case "DELETE roles/:id": {
         this.state.roles = this.state.roles.filter((role) => role.id !== id);
         this.push({ type: "roles", roles: this.state.roles });

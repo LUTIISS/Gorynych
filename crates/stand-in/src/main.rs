@@ -671,6 +671,25 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             });
             say(wire, &json!({ "chats": chats.collect::<Vec<_>>() }).to_string());
         }
+        // Whom somebody needs: says what it was asked for, and with what.
+        "</wish>" => {
+            let wish = text.rsplit_once("<wish>\n").map_or("", |(_, wish)| wish.trim_end_matches("\n</wish>"));
+            let before = text.split_once("This part is there already:\n").and_then(|(_, rest)| rest.lines().next());
+            let before: Value = serde_json::from_str(before.unwrap_or("{}")).unwrap_or_default();
+            let words = [before["words"].as_str().unwrap_or_default(), wish].join(" ");
+            let role = json!({ "name": before["name"].as_str().unwrap_or("Сыщик"), "words": words, "mode": "full" });
+            let answer = format!("```json\n{}\n```", json!({ "roles": [role] }));
+            say(wire, if wish.contains("Забудь") { "Не хочу" } else { &answer });
+        }
+        // Who else would be of use: one that is there already, and four more.
+        "</work>" => {
+            let work = text.rsplit_once("<work>\n").map_or("", |(_, work)| work);
+            let seen = work.lines().filter(|line| line.starts_with("- ")).count();
+            let roles = ["Дизайнер", "Сыщик", "Тестировщик", "Редактор", "Критик"].map(
+                |name| json!({ "name": name, "words": "Делай.", "mode": "plan", "why": format!("Чатов: {seen}") }),
+            );
+            say(wire, &json!({ "roles": roles }).to_string());
+        }
         // An overview of a project: says what it was shown.
         "</material>" => {
             let chat = text.split_once("\", id ").map(|(_, rest)| rest.lines().next().unwrap_or_default().to_owned());

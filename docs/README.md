@@ -54,7 +54,7 @@ and `web/src/text`.
 | drafts, and what waits for the connection | `begun.rs` | `web/src/begun`, `keeper.ts`, `send.ts` | `--test begun`, `drafts.spec.ts` |
 | going back, versions, branches | `ways.rs` | `web/src/messages` | `--test ways`, `messages.spec.ts` |
 | files that go back with a message or alone, and whose a change is | `before.rs`, `crates/core/src/before` | `web/src/before` | `before::`, `--test before`, `before.test.ts`, `before.spec.ts` |
-| one who checks the others, roles, the schedule | `relay.rs`, `roles.rs`, `repeats.rs` | `web/src/together`, `web/src/clock` | `--test together`, `roles.spec.ts`, `clock.spec.ts` |
+| one who checks the others, roles and who writes them, the schedule | `relay.rs`, `roles.rs`, `casting.rs`, `repeats.rs` | `web/src/together`, `web/src/clock` | `--test together`, `--test casting`, `roles.spec.ts`, `clock.spec.ts` |
 | what goes on after a crash, a stop or an update | `ends.rs`, `recover` in `core.rs` | `web/src/thread/again.tsx` | `--test again` |
 | the tables, and everything that is written into them | `store.rs`, `crates/core/src/store` | | the tests in `store.rs`, `--test copies` |
 | subscriptions, signing in, limits | `accounts.rs`, `login.rs`, `checks.rs` | `accounts.tsx`, `web/src/limits` | `--test accounts`, `accounts.spec.ts` |

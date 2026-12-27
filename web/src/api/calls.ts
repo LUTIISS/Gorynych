@@ -82,6 +82,7 @@ import type {
   Sessions,
   Settings,
   Sight,
+  Sketch,
   Skill,
   SkillPage,
   SlateWish,
@@ -328,6 +329,12 @@ export const mindsEverywhere = (provider: Provider) => request<HadMind[]>("POST"
 export const mindsBack = (had: HadMind[]) => request("POST", "/api/minds/back", { body: had });
 
 export const addRole = (role: Omit<Role, "id">) => request<Role>("POST", "/api/roles", { body: role });
+
+/** The lightest model writes a part out of a sentence, or changes the one that stands in the form (`now`). Nothing is kept. */
+export const sketchRole = (wish: string, now?: Sketch) =>
+  request<Sketch>("POST", "/api/roles/sketch", { body: { wish, now }, timeout: LONG });
+/** Three that would be of use for what the person has been doing. It reads the titles of their chats. */
+export const thinkOfRoles = () => request<Sketch[]>("POST", "/api/roles/ideas", { timeout: LONG });
 
 /** Also brings back one that has been thrown away, under the same id. */
 export const keepRole = ({ id: roleId, ...role }: Role) => request<Role>("PUT", `/api/roles/${id(roleId)}`, { body: role });

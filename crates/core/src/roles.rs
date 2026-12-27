@@ -96,6 +96,9 @@ const EN: First = [
     ),
 ];
 
+pub(crate) const LONGEST_NAME: usize = 40;
+pub(crate) const LONGEST_WORDS: usize = 8_000;
+
 /// What stands before the message, and what the conversation has been told after it.
 pub struct Part {
     pub words: Option<String>,
@@ -146,10 +149,10 @@ impl Core {
     /// `id` of a known one changes it, otherwise a new one is made.
     pub fn keep_role(&self, id: Option<&str>, name: &str, words: &str, mode: Option<Mode>) -> Result<Role> {
         let (name, words) = (name.trim(), words.trim());
-        if name.is_empty() || name.chars().count() > 40 {
+        if name.is_empty() || name.chars().count() > LONGEST_NAME {
             bail!(word!("Назови роль, до 40 знаков", "Name the role, up to 40 characters"));
         }
-        if words.is_empty() || words.chars().count() > 8_000 {
+        if words.is_empty() || words.chars().count() > LONGEST_WORDS {
             bail!(word!("Опиши роль словами, до 8000 знаков", "Describe the role in words, up to 8000 characters"));
         }
         let id = id.map_or_else(|| Uuid::new_v4().to_string(), str::to_owned);
