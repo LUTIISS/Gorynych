@@ -6,7 +6,9 @@ import { expect, test } from "./setup.ts";
 import { askWhy, boxOf, messageBox, messages, nextWords as row, reply as bubble, send, sendButton } from "./steps.ts";
 
 const words = (page: Page) => row(page).locator("[data-bubble]");
-const arrow = (page: Page, name: string) => row(page).getByRole("button", { name: word(`Отправить: ${name}`, `Send: ${name}`) });
+/** What a press on it does is said to those who do not see its sign. */
+const goesAtOnce = /Отправится сразу|One press sends it/;
+const goesIntoField = /Сначала встанет в поле|Goes into the field first/;
 
 /** Somebody who has used it for weeks, and has long seen where these come from. */
 function learned(core: MockCore) {
@@ -85,9 +87,9 @@ test("what deletes, publishes or pays is never sent by one press", async ({ page
   core.setMember(core.actor("safari", 0).id, { suggestion: "Удали старые снимки" });
   await page.goto(`${core.url}/chat/safari`);
   await expect(words(page)).toHaveText(["Запушь", "Удали старые снимки", "Проверь на телефоне", "Дальше"]);
-  await expect(arrow(page, "Дальше")).toBeVisible();
-  await expect(arrow(page, "Запушь")).toHaveCount(0);
-  await expect(arrow(page, "Удали старые снимки")).toHaveCount(0);
+  await expect(bubble(page, "Дальше")).toHaveAccessibleDescription(goesAtOnce);
+  await expect(bubble(page, "Запушь")).toHaveAccessibleDescription(goesIntoField);
+  await expect(bubble(page, "Удали старые снимки")).toHaveAccessibleDescription(goesIntoField);
   if (isMobile) await bubble(page, "Запушь").click();
   else {
     await messageBox(page).click();
@@ -112,17 +114,21 @@ test("nothing here is a quick yes to a question about deleting", async ({ page, 
   core.actor("safari", 1).finish();
   claude.say("Нашёл 40 старых снимков. Удалить их?");
   claude.finish();
-  await expect(bubble(page, "Дальше")).toBeVisible();
-  await expect(row(page).getByRole("button", { name: /^Отправить: / })).toHaveCount(0);
+  await expect(bubble(page, "Дальше")).toHaveAccessibleDescription(goesIntoField);
+  await bubble(page, "Дальше").click();
+  await expect(messageBox(page)).toHaveValue("Дальше");
+  expect(said(core)).toHaveLength(1);
 });
 
 test("the Mac hears what was offered and what was typed", async ({ page, core }) => {
   learned(core);
   core.onTurn = (member) => member.finish();
   await page.goto(`${core.url}/chat/safari`);
-  await arrow(page, "Дальше").click();
+  await bubble(page, "Дальше").click();
   await expect(messages(page).last()).toContainText("Дальше");
-  await bubble(page, "Проверь на телефоне").click();
+  await askWhy(page, "Проверь на телефоне");
+  await page.getByRole("menuitem", { name: "Изменить перед отправкой" }).click();
+  await expect(messageBox(page)).toBeFocused();
   await page.keyboard.type(" ещё раз");
   await sendButton(page).click();
   await expect.poll(() => said(core)).toEqual([
@@ -171,7 +177,6 @@ test("a new chat offers what the person often begins with, and only puts it into
   const begin = "Прочитай задачу и скажи, как ты её понял";
   await page.goto(`${core.url}/new?project=gorynych`);
   await expect(words(page)).toHaveText([begin]);
-  await expect(arrow(page, begin)).toHaveCount(0);
   await bubble(page, begin).click();
   const field = page.getByRole("textbox", { name: "С чего начать" });
   await expect(field).toHaveValue(begin);
@@ -251,8 +256,8 @@ test.describe("in English", () => {
     await page.goto(`${core.url}/chat/safari`);
     await expect(words(page)).toHaveText(["Push it", "Check it on a phone", "Go on", "What is left?"]);
     await expect(row(page).getByText("You often write this:", { exact: true })).toBeVisible();
-    await expect(arrow(page, "Go on")).toBeVisible();
-    await expect(arrow(page, "Push it")).toHaveCount(0);
+    await expect(bubble(page, "Go on")).toHaveAccessibleDescription(goesAtOnce);
+    await expect(bubble(page, "Push it")).toHaveAccessibleDescription(goesIntoField);
     await askWhy(page, "Push it");
     await expect(page.getByRole("menu")).toContainText("You often write this: 14 times, usually after a commit");
     await page.getByRole("menuitem", { name: "Keep" }).click();

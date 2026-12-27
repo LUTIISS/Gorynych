@@ -1,4 +1,4 @@
-import { ArrowUp, BookmarkPlus, EyeOff, History } from "lucide-react";
+import { ArrowUp, BookmarkPlus, EyeOff, History, PencilLine } from "lucide-react";
 import type { KeyboardEvent, RefObject } from "react";
 import type { Reply } from "@/api/types";
 import { aboutReply, reasonOf } from "@/bubbles/about";
@@ -30,14 +30,15 @@ interface BubblesRowProps {
  */
 export function BubblesRow({ row, bubbles, onTake, onSend, onLeave, isNew, floats }: BubblesRowProps) {
   const first = isNew ? bubbles.find(({ reply }) => reply) : undefined;
+  const press = (bubble: Bubble) => (onSend && !bubble.isGrave ? onSend : onTake)(bubble);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, bubble: Bubble) => {
     const { key, metaKey, ctrlKey, altKey } = event;
-    if (metaKey || ctrlKey || altKey) return;
+    if (metaKey || ctrlKey || (altKey && key !== "Enter")) return;
     const step = { ArrowRight: 1, ArrowLeft: -1 }[key];
     if (step) {
       const all = [...(row.current?.querySelectorAll<HTMLElement>("[data-bubble]") ?? [])];
       all[(bubbles.indexOf(bubble) + step + all.length) % all.length]?.focus();
-    } else if (key === "Enter") (onSend && !bubble.isGrave ? onSend : onTake)(bubble);
+    } else if (key === "Enter") (altKey ? onTake : press)(bubble);
     else if (key === "ArrowDown" || key === "Escape") onLeave();
     else {
       // The field takes the letter itself, as if it had had the focus all the time. A space presses the bubble.
@@ -60,7 +61,13 @@ export function BubblesRow({ row, bubbles, onTake, onSend, onLeave, isNew, float
       )}
     >
       {bubbles.map((bubble) => {
-        const menu = menuOf(bubble.reply, onLeave);
+        const goesAtOnce = onSend !== undefined && !bubble.isGrave;
+        const menu = menuOf(bubble.reply, onLeave, goesAtOnce ? () => onTake(bubble) : undefined);
+        const Sign = goesAtOnce ? ArrowUp : PencilLine;
+        const about = [
+          onSend && (goesAtOnce ? text.bubbles.goesAtOnce : text.bubbles.goesIntoField),
+          bubble.reply && aboutReply(bubble.reply),
+        ];
         return (
           <WithContextMenu key={bubble.label} {...menu}>
             <span className="flex shrink-0 rounded-full border bg-card text-small">
@@ -69,27 +76,17 @@ export function BubblesRow({ row, bubbles, onTake, onSend, onLeave, isNew, float
                 type="button"
                 tabIndex={-1}
                 data-bubble
-                aria-description={bubble.reply ? aboutReply(bubble.reply) : undefined}
-                onClick={() => onTake(bubble)}
+                aria-description={about.filter(Boolean).join(". ") || undefined}
+                onClick={(event) => (event.altKey ? onTake : press)(bubble)}
                 // Only what is too long to be seen whole.
                 title={bubble.label.length > 40 ? bubble.label : undefined}
                 onKeyDown={(event) => onKeyDown(event, bubble)}
-                className="h-control max-w-80 truncate rounded-full px-3.5 text-soft-foreground transition-colors duration-150 not-first:ps-1 not-last:pe-1.5 hover:text-foreground"
+                className="flex h-control max-w-80 items-center gap-1.5 rounded-full px-3.5 text-soft-foreground transition-colors duration-150 not-first:ps-1 hover:text-foreground"
               >
-                {bubble.label}
+                <span className="min-w-0 truncate">{bubble.label}</span>
+                {/* What a press does with it */}
+                {onSend ? <Sign className="-me-0.5 size-3.5 shrink-0 text-muted-foreground" /> : null}
               </button>
-              {onSend && !bubble.isGrave ? (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={text.bubbles.send(bubble.label)}
-                  title={text.bubbles.send(bubble.label)}
-                  onClick={() => onSend(bubble)}
-                  className="flex h-control min-w-8 items-center justify-center rounded-e-full pe-2 ps-1 text-muted-foreground transition-colors duration-150 hover:text-foreground pointer-coarse:min-w-control"
-                >
-                  <ArrowUp className="size-3.5" />
-                </button>
-              ) : null}
             </span>
           </WithContextMenu>
         );
@@ -129,8 +126,10 @@ function Origin({ reply, menu, says }: { reply: Reply; menu: Menu; says: boolean
   );
 }
 
-function menuOf(reply: Reply | undefined, onLeave: () => void): Menu {
-  if (!reply) return { groups: [] };
+/** `onEdit`: into the field first, where a press alone would send it. */
+function menuOf(reply: Reply | undefined, onLeave: () => void, onEdit: (() => void) | undefined): Menu {
+  const editing = onEdit ? [{ label: text.bubbles.edit, icon: PencilLine, takesFocus: true, run: onEdit }] : [];
+  if (!reply) return { groups: [editing] };
   // The button that has opened the menu may be gone then, so the field gets the focus. A phone would bring its keyboard.
   const andLeave = (act: (reply: Reply) => Promise<void>) => () => {
     if (!matchMedia(TOUCH).matches) onLeave();
@@ -139,6 +138,7 @@ function menuOf(reply: Reply | undefined, onLeave: () => void): Menu {
   return {
     about: aboutReply(reply),
     groups: [
+      editing,
       [
         { label: text.bubbles.keep, icon: BookmarkPlus, takesFocus: true, run: andLeave(keep) },
         { label: text.bubbles.never, icon: EyeOff, takesFocus: true, run: andLeave(never) },

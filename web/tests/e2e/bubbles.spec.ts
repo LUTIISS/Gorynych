@@ -3,7 +3,7 @@ import { crew } from "../mock/world.ts";
 import { expect, test } from "./setup.ts";
 import { boxOf, lanes, messageBox, messages, nextWords as row, reply as bubble, send, thread } from "./steps.ts";
 
-/** The words, without the small arrows that send them. */
+/** The words on them. */
 const words = (page: Page) => row(page).locator("[data-bubble]");
 
 test("what could be said next stands over the empty field, and goes with the first letter without moving anything", async ({
@@ -22,10 +22,22 @@ test("what could be said next stands over the empty field, and goes with the fir
   await expect(row(page)).toHaveCount(0);
   expect(await boxOf(last)).toEqual(chat);
 
+  // Whoever wants to change the words first finds that in the menu.
   await messageBox(page).fill("");
-  await bubble(page, "Закоммить эту правку").click();
+  await bubble(page, "Закоммить эту правку").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Изменить перед отправкой" }).click();
   await expect(messageBox(page)).toHaveValue("Закоммить эту правку");
   await expect(messageBox(page)).toBeFocused();
+  expect(core.sent("/messages")).toHaveLength(0);
+});
+
+test("what cannot be undone goes into the field first, and says so before it is pressed", async ({ page, core }) => {
+  core.state.settings = { bubbles: ["Запушь и влей", "Продолжай"] };
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(bubble(page, "Запушь и влей")).toHaveAccessibleDescription(/не отменить/);
+  await expect(bubble(page, "Продолжай")).toHaveAccessibleDescription("Отправится сразу");
+  await bubble(page, "Запушь и влей").click();
+  await expect(messageBox(page)).toHaveValue("Запушь и влей");
   expect(core.sent("/messages")).toHaveLength(0);
 });
 
@@ -37,9 +49,9 @@ test("a word about somebody who cannot answer is not covered by what is offered"
   await expect(page.getByRole("main").getByRole("button", { name: "Войти" })).toBeInViewport({ ratio: 1 });
 });
 
-test("the arrow of a bubble sends at once, and nothing is offered while somebody works", async ({ page, core }) => {
+test("one press sends a bubble, and nothing is offered while somebody works", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
-  await row(page).getByRole("button", { name: "Отправить: Что осталось?" }).click();
+  await bubble(page, "Что осталось?").click();
   await expect(messages(page).last()).toContainText("Что осталось?");
   await expect(lanes(page, "Codex").last()).toContainText("Думает");
   await expect(row(page)).toHaveCount(0);
@@ -61,10 +73,12 @@ test("after files were changed another one is asked to look, and only that one h
   core.state.settings = { bubbles: ["Дальше"] };
   await page.goto(`${core.url}/chat/${id}`);
   await expect(words(page)).toHaveText(["Дальше", "Пусть Codex проверит", "Проверь себя", "Прогони тесты"]);
-  await bubble(page, "Пусть Codex проверит").click();
+  // Put into the field, it shows for whom it is.
+  await bubble(page, "Пусть Codex проверит").click({ modifiers: ["Alt"] });
   await expect(messageBox(page)).toHaveValue("Проверь, что сделал Claude.");
   await expect(messageBox(page)).toHaveAttribute("placeholder", "Сообщение для Codex");
-  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await messageBox(page).fill("");
+  await bubble(page, "Пусть Codex проверит").click();
   await send(page, "И ещё одно");
   const [claude, codex] = members;
   await expect

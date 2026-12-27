@@ -8,6 +8,7 @@ import { useFilesBefore } from "@/before/use-files-before";
 import { OtherDraft } from "@/begun/other-draft";
 import { chainOfChat } from "@/bounds/bounds";
 import { useBoundsHere } from "@/bounds/use-bounds-here";
+import type { Bubble } from "@/bubbles/bubbles";
 import { useNextWords } from "@/bubbles/use-next-words";
 import { askToRepeat } from "@/clock/wish";
 import { useBaked } from "@/chronicle/use-baked";
@@ -178,19 +179,23 @@ export function Composer() {
     outbox.some(({ chatId, status }) => chatId === chat.id && (status === "waiting" || status === "away")),
   );
   const line = useLine(() => field()?.focus({ preventScroll: true }));
+  const takeBubble = (bubble: Bubble) => {
+    taken.current = bubble.words;
+    if (bubble.to) setRecipients({ ...recipients, once: bubble.to });
+    const box = field();
+    if (box) typeInto(box, bubble.words, { from: 0, to: 0 }, write);
+  };
   const next = useNextWords({
     isEmpty: words === "" && !hasFiles && !isWaiting && !line.isShown && voice.phase.name === "idle" && way === undefined,
-    onTake(bubble) {
-      taken.current = bubble.words;
-      if (bubble.to) setRecipients({ ...recipients, once: bubble.to });
-      const box = field();
-      if (box) typeInto(box, bubble.words, { from: 0, to: 0 }, write);
-    },
+    onTake: takeBubble,
     onSend(bubble) {
       const skill = slash.skillIn(bubble.words);
       const whom = members.filter(({ id, provider }) => (bubble.to ?? idsOf(chosen)).includes(id) && knows(skill, provider));
-      if (whom.length > 0) void sendMessage(chat.id, bubble.words, idsOf(whom), { offered: true });
+      // With nobody to hear it, it waits in the field.
+      if (whom.length === 0) return takeBubble(bubble);
+      void sendMessage(chat.id, bubble.words, idsOf(whom), { offered: true });
       setRecipients(afterSending(recipients));
+      if (!matchMedia(TOUCH).matches) field()?.focus({ preventScroll: true });
     },
     onLeave: () => field()?.focus({ preventScroll: true }),
   });
