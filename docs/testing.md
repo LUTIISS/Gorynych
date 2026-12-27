@@ -155,4 +155,5 @@ right thing. A longer time is the last answer, and "run it again" is none.
 - **Break the code once and see it red.** A test that was green from the beginning has often looked at the wrong thing.
 - **A mistake gets its test first.** It stays, with a sentence about how it came.
 - **One place for one question.** What a unit can say needs no browser; what two halves have to agree on belongs to the whole.
-- **What came from a real program is recorded and not invented**, with its version and the day.
+- **What came from a real program is recorded and not invented**, with its version and the day. `node scripts/record-codex.ts` records the
+  conversations in `crates/core/fixtures/codex` anew: the real Codex, with a sign-in and a model that only pretend.

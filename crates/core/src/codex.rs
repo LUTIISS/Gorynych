@@ -776,7 +776,7 @@ mod tests {
         Launch {
             provider: Provider::Codex,
             run: tokio::process::Command::new("codex"),
-            folder: "C:\\work".into(),
+            folder: "/Users/you/shop".into(),
             model: None,
             mode,
             fence: Fence::default(),
@@ -793,28 +793,24 @@ mod tests {
         }
     }
 
-    /// Plays a conversation recorded with the real program: gives the protocol what the program said, and collects
-    /// what the protocol makes of it. The recordings are Luna's (see THIRD-PARTY.md).
-    fn play(name: &str, mode: Mode, mut on_ask: impl FnMut(&mut Codex, &str, &mut Io)) -> (Vec<Out>, Vec<Value>) {
+    /// What the real program has said in a conversation, recorded with Codex 0.178.0 on 2026-12-27 by `scripts/record-codex.ts`.
+    fn recorded(name: &str) -> Vec<Value> {
         let path = format!("{}/fixtures/codex/{name}.jsonl", env!("CARGO_MANIFEST_DIR"));
+        let lines = std::fs::read_to_string(path).unwrap();
+        let said =
+            lines.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).filter(|one| one["dir"] == "<");
+        said.map(|mut one| one["msg"].take()).collect()
+    }
+
+    /// Plays such a conversation: gives the protocol what the program said, and collects what the protocol makes of it. The numbers of the
+    /// requests are the same as ours.
+    fn play(name: &str, mode: Mode, mut on_ask: impl FnMut(&mut Codex, &str, &mut Io)) -> (Vec<Out>, Vec<Value>) {
         let mut codex = Codex::new(&launch(None, mode));
         let mut io = Io::default();
         codex.hello(&launch(None, mode), &mut io);
-        codex.read(&json!({"id": 1, "result": {}}), &mut io);
         codex.say("задание".to_owned().into(), &mut io);
         let (mut out, mut wrote) = (Vec::new(), Vec::new());
-        for line in std::fs::read_to_string(path).unwrap().lines() {
-            let record: Value = serde_json::from_str(line).unwrap();
-            if record["dir"] != "<" {
-                continue;
-            }
-            let mut message = record["msg"].clone();
-            // The recorded numbers of requests are another client's: 2 opens the conversation, 3 starts the turn.
-            if message["result"]["thread"].is_object() {
-                message["id"] = json!(2);
-            } else if message["result"]["turn"].is_object() {
-                message["id"] = json!(3);
-            }
+        for message in recorded(name) {
             codex.read(&message, &mut io);
             for said in std::mem::take(&mut io.out) {
                 if let Out::Ask { id, .. } = &said {
@@ -835,8 +831,9 @@ mod tests {
     fn a_recorded_conversation_is_understood_from_start_to_end() {
         let (out, _) = play("turn", Mode::Program, |_, _, _| {});
         assert!(matches!(&out[0], Out::Session(id) if id.len() == 36), "{:?}", out[0]);
-        assert!(!texts(&out).is_empty());
-        let place = Out::Place("01a1f5d9-49da-7902-9e2a-b6f22b4523b0".into());
+        assert_eq!(texts(&out), "The pot cooks.", "also when its line has broken off a few times before that");
+        let end = recorded("turn").pop().unwrap();
+        let place = Out::Place(end["params"]["turn"]["id"].as_str().unwrap().into());
         assert_eq!(out[out.len() - 2..], [place, Out::Turn(TurnStatus::Done, None)], "a copy can begin here one day");
     }
 
@@ -868,35 +865,40 @@ mod tests {
         );
         assert!(wrote.iter().any(|sent| sent["result"]["decision"] == "accept"));
         assert!(out.iter().any(|out| matches!(out, Out::ToolEnd { failed: false, .. })));
-        assert_eq!(texts(&out), "Created `approved.txt` with `yes`.");
+        assert_eq!(texts(&out), "`approved.txt` says yes.");
         assert_eq!(out.last(), Some(&Out::Turn(TurnStatus::Done, None)));
     }
 
     #[test]
     fn a_recorded_no_is_a_no() {
-        let (_, wrote) =
+        let (out, wrote) =
             play("approval-decline", Mode::Ask, |codex, id, io| codex.answer(id, false, None, &Answers::new(), io));
         assert!(wrote.iter().any(|sent| sent["result"]["decision"] == "decline"));
+        assert_eq!(
+            (texts(&out).as_str(), out.last()),
+            ("Nothing was written.", Some(&Out::Turn(TurnStatus::Done, None)))
+        );
     }
 
     #[test]
     fn a_recorded_question_gets_its_answer() {
-        let answers = Answers::from([("preferred_color".to_owned(), vec!["Blue".to_owned()])]);
+        let answers = Answers::from([("porridge".to_owned(), vec!["Buckwheat".to_owned()])]);
         let (out, wrote) = play("question", Mode::Program, |codex, id, io| codex.answer(id, true, None, &answers, io));
         let asked = out
             .iter()
             .find_map(|out| if let Out::Ask { questions, .. } = out { questions.clone() } else { None })
             .unwrap();
-        assert_eq!(asked[0].options.iter().map(|option| option.label.as_str()).collect::<Vec<_>>(), ["Red", "Blue"]);
-        assert!(wrote.iter().any(|sent| sent["result"] == json!({"answers":{"preferred_color":{"answers":["Blue"]}}})));
-        assert_eq!(texts(&out), "You chose Blue.");
+        let options: Vec<_> = asked[0].options.iter().map(|option| option.label.as_str()).collect();
+        assert_eq!(options, ["Buckwheat", "Millet"]);
+        assert!(wrote.iter().any(|sent| sent["result"] == json!({"answers":{"porridge":{"answers":["Buckwheat"]}}})));
+        assert_eq!(texts(&out), "Buckwheat it is.");
     }
 
     #[test]
     fn a_recorded_failure_says_why() {
         let (out, _) = play("failed", Mode::Program, |_, _, _| {});
         let Some(Out::Turn(TurnStatus::Failed, Some(said))) = out.last() else { panic!("{:?}", out.last()) };
-        assert!(said.contains("no-such-model-xyz"), "{said}");
+        assert!(said.contains("no-such-model"), "{said}");
     }
 
     #[test]

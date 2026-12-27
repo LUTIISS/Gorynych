@@ -1,13 +1,11 @@
 //! An account is a folder: `<root>/claude/<name>` is a `CLAUDE_CONFIG_DIR`, `<root>/codex/<name>` a `CODEX_HOME`.
 //! The program keeps its login, settings and history there, so accounts cannot mix. The list of accounts is the list
 //! of folders; there is no database of them. "own" is the login that the program already has on this Mac.
-//!
-//! The idea and the rules for names come from Luna, (c) 2026 Nikita Rubin-Mosin, MIT (see THIRD-PARTY.md).
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 
 use crate::provider::Provider;
 use crate::{say, word};
@@ -167,16 +165,24 @@ pub fn private(folder: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The name of a folder becomes of it, right below our own, and it has to be readable in a list and in the Finder.
 pub fn validate_name(name: &str) -> Result<()> {
-    if name.is_empty() || name.chars().count() > 40 {
-        bail!(word!("Имя подписки должно быть от 1 до 40 знаков", "The name of a subscription has 1 to 40 characters"));
-    }
-    if name.starts_with('.') || name.chars().any(|c| matches!(c, '/' | '\\' | ':') || c.is_control()) {
-        bail!(word!(
+    const LONGEST: usize = 40;
+    ensure!(
+        (1..=LONGEST).contains(&name.chars().count()),
+        word!("Имя подписки должно быть от 1 до 40 знаков", "The name of a subscription has 1 to 40 characters")
+    );
+    let mut parts = Path::new(name).components();
+    let is_one_folder = matches!((parts.next(), parts.next()), (Some(Component::Normal(one)), None) if one == name);
+    // The Finder hides what begins with a dot and shows a colon as a slash, and in a terminal the other slash means something else.
+    let is_readable = !name.starts_with('.') && !name.contains([':', '\\']) && !name.contains(char::is_control);
+    ensure!(
+        is_one_folder && is_readable,
+        word!(
             "В имени подписки нельзя использовать косую черту, двоеточие и точку в начале",
             "The name of a subscription cannot have a slash or a colon in it, or begin with a dot"
-        ));
-    }
+        )
+    );
     Ok(())
 }
 

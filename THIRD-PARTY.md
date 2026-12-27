@@ -3,19 +3,20 @@
 The app is built from many crates and packages. Their names and licenses lie in it as `LICENSES.txt`
 (`packaging/licenses.ts`). Here is what is more than that.
 
-## Luna
+## Speech
 
-https://github.com/nrubinmosin/luna, version 0.31.0, used under the MIT license.
+- whisper.cpp, https://github.com/ggml-org/whisper.cpp, version 1.9.6 with a small change (`helpers/ear/whisper.patch`): what
+  turns speech into text, in the program `gorynych-ear` inside the app. MIT license, Copyright (c) 2023-2026 The ggml authors.
+- JSON for Modern C++, https://github.com/nlohmann/json, version 3.11.2, in the same program. MIT license, Copyright (c)
+  2013-2022 Niels Lohmann.
+- Silero VAD, https://github.com/snakers4/silero-vad, as converted in https://huggingface.co/ggml-org/whisper-vad: the small
+  model that finds where somebody speaks. MIT license, Copyright (c) 2020-present Silero Team.
+- Whisper large-v3-turbo by OpenAI, fetched on demand from https://huggingface.co/ggerganov/whisper.cpp. MIT license,
+  Copyright (c) 2022 OpenAI.
 
-- The idea that an account is a folder, the rules for its name, and the list of variables that must not reach a new
-  session: `crates/core/src/accounts.rs`, `crates/core/src/program.rs`.
-- Recorded conversations with Codex for tests: `crates/core/fixtures/codex/`.
+The text of the MIT license, for all that is named here under it:
 
 ```
-MIT License
-
-Copyright (c) 2026 Nikita Rubin-Mosin
-
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -34,19 +35,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-## Speech
-
-- whisper.cpp, https://github.com/ggml-org/whisper.cpp, version 1.9.6 with a small change (`helpers/ear/whisper.patch`): what
-  turns speech into text, in the program `gorynych-ear` inside the app. MIT license, Copyright (c) 2023-2026 The ggml authors.
-- JSON for Modern C++, https://github.com/nlohmann/json, version 3.11.2, in the same program. MIT license, Copyright (c)
-  2013-2022 Niels Lohmann.
-- Silero VAD, https://github.com/snakers4/silero-vad, as converted in https://huggingface.co/ggml-org/whisper-vad: the small
-  model that finds where somebody speaks. MIT license, Copyright (c) 2020-present Silero Team.
-- Whisper large-v3-turbo by OpenAI, fetched on demand from https://huggingface.co/ggerganov/whisper.cpp. MIT license,
-  Copyright (c) 2022 OpenAI.
-
-The text of the MIT license is the one above.
 
 ## Passwords that everybody tries first
 

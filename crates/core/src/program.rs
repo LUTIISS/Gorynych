@@ -15,33 +15,40 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWriteExt as _, BufReade
 use tokio::process::{Child, Command};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
+use crate::provider::Provider;
 use crate::word;
 
-/// What a session of these programs leaves in the environment of everything it runs: its identity and its private
-/// channels. A core that was itself started from such a session would hand them on, and the new conversation would
-/// take itself for a part of the old one and keep no history. The list is Luna's (see THIRD-PARTY.md).
-const INHERITED: &[&str] = &[
+/// What a session of these programs leaves in the environment of everything it runs: who it is, and the ways to talk to it. A core that was
+/// itself started out of such a session would hand them on, and a new conversation would take itself for a part of that one and keep no
+/// history. Seen with `env` inside of a command of Claude Code 2.1.332 and of Codex 0.178.0 on 2026-12-27; the last three stand in the source of
+/// Codex, for a command that it watches over. What the person has set up under other names of theirs stays.
+const OF_A_SESSION: &[&str] = &[
+    "AI_AGENT",
     "CLAUDECODE",
+    "CLAUDE_CODE_BRIDGE_SESSION_ID",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_CODE_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_EXECPATH",
     "CLAUDE_CODE_MESSAGING_SOCKET",
     "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_EFFORT",
     "CLAUDE_PID",
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_THREAD_ID",
-    "CODEX_SESSION_ID",
-    "CODEX_VERSION",
-    "CODEX_CI",
-    "CODEX_PERMISSION_PROFILE",
-    "CODEX_TOOL_CALL_ID",
     "CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS",
-    "CODEX_NETWORK_PROXY_ACTIVE",
-    "CODEX_NETWORK_PROXY_CREDENTIAL_BROKER_ACTIVE",
+    "CODEX_CI",
+    "CODEX_MANAGED_BY_NPM",
+    "CODEX_MANAGED_PACKAGE_ROOT",
     "CODEX_SANDBOX",
     "CODEX_SANDBOX_NETWORK_DISABLED",
-    "CODEX_HOME",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "CODEX_TOOL_CALL_ID",
+    "CODEX_VERSION",
+    "CODEX_NETWORK_PROXY_ACTIVE",
+    "CODEX_NETWORK_PROXY_CREDENTIAL_BROKER_ACTIVE",
+    "CODEX_PERMISSION_PROFILE",
 ];
 
 /// With a key in the environment a program would bill that instead of using the subscription.
@@ -116,7 +123,9 @@ fn shell_path() -> Option<String> {
 /// A command with a clean environment. It is the leader of its own group, so that all of it can be ended at once.
 pub fn command(program: &Path) -> Command {
     let mut run = Command::new(program);
-    for name in INHERITED.iter().chain(KEYS) {
+    // Which account it is for is said anew every time.
+    let folders = Provider::ALL.into_iter().filter_map(Provider::folder_variable);
+    for name in OF_A_SESSION.iter().chain(KEYS).copied().chain(folders) {
         run.env_remove(name);
     }
     if std::env::var_os(STAND_INS).is_none() {
@@ -453,6 +462,25 @@ mod tests {
     use std::time::Duration;
 
     use super::{Program, ask, command, letters, next_line, works};
+
+    #[test]
+    fn a_new_conversation_knows_nothing_of_the_session_that_has_started_the_app() {
+        let run = command(Path::new("/usr/bin/env"));
+        let taken_away = |name: &str| run.as_std().get_envs().any(|(one, value)| one == name && value.is_none());
+        let of_a_session = [
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_MESSAGING_TOKEN",
+            "CLAUDE_PID",
+            "CODEX_THREAD_ID",
+            "CODEX_SANDBOX",
+        ];
+        let of_an_account = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
+        for name in of_a_session.into_iter().chain(of_an_account) {
+            assert!(taken_away(name), "{name}");
+        }
+        assert!(!taken_away("CLAUDE_CODE_USE_BEDROCK"), "that is what the person has set up");
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_program_that_writes_faster_than_it_is_read_has_to_wait() {
