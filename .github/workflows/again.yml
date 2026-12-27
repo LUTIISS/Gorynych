@@ -7,7 +7,7 @@ name: Again
 
 on:
   workflow_run:
-    workflows: [Mac, First day, Weekly]
+    workflows: [Mac, First day, Weekly, Lock, iPhone]
     types: [completed]
 
 permissions: {}

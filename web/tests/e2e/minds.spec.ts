@@ -179,8 +179,11 @@ for (const [where, width, height] of [["on a phone that lies on its side", 844, 
     expect(over).toEqual([]);
     const lines = await panel(page).locator(".h-px").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
     expect(lines).toEqual([1, 1]);
-    await forAll.scrollIntoViewIfNeeded();
-    await expect(forAll).toBeInViewport({ ratio: 1 });
+    // The panel is drawn anew when news of the limits come, and then the button is another one.
+    await expect(async () => {
+      await forAll.scrollIntoViewIfNeeded({ timeout: 1000 });
+      await expect(forAll).toBeInViewport({ ratio: 1, timeout: 500 });
+    }).toPass();
   });
 }
 

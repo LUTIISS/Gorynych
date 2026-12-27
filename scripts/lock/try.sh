@@ -115,6 +115,8 @@ tunnel_up
 lock close all /Applications/Safari.app; is 'a VPN whose server nobody can see could not come back' 6 $?
 sudo route -q -n add -host $server "$router" > /dev/null
 time lock close all /Applications/Safari.app; is 'the whole net is closed' 0 $?
+# What was open before the lock is cut off now, and says goodbye once, without a word in it.
+sleep 5
 sudo pfctl -a $name -sr 2> /dev/null | wc -l; sudo pfctl -a $name -t closed -T show 2> /dev/null
 watch "$to_all"
 tunnel_down

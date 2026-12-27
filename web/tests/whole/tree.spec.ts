@@ -81,7 +81,7 @@ test("a chat takes its memory along to another project", async ({ page, desk }) 
   await question.getByRole("button", { name: word("Перенести", "Move"), exact: true }).click();
   await expect(page.locator("main header").getByRole("link", { name: "Другой" })).toBeVisible();
   await say(page, "среда");
-  await expect(lane(page, "Codex").last()).toContainText("/Другой");
+  await expect(lane(page, "Codex").last()).toContainText(/папка=\S*Другой/);
   await say(page, "который раз");
   await expect(lane(page, "Codex").last()).toContainText("раз 3");
 });
