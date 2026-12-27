@@ -1,4 +1,4 @@
-//! What was made in a chat: the files that agents have made or changed there, and those that they were given. Programs say of an
+//! The files of a chat: what agents have made or changed there, what they were given, and what they have looked into. Programs say of an
 //! edit which file it was, but a deck comes out of a script, and nobody says so. What can be known of it is when the file has
 //! changed: an agent speaks of it, and it has changed since the person asked.
 
@@ -16,7 +16,7 @@ use crate::kinds::{self, Kind};
 use crate::model::{Body, ChatEvent};
 use crate::papers::{Paper, Reach, WRITES, moment, places};
 
-/// A file that agents have made or changed in a chat, or that they were given there.
+/// A file that agents have made or changed in a chat, that they were given there, or have looked into.
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Made {
@@ -31,6 +31,12 @@ pub struct Made {
     /// Who it was. Without it the person has given it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub member_id: Option<String>,
+    /// Everybody who has looked into it, the first one first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub used_by: Vec<String>,
+    /// The person has given it, whatever has become of it since.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub given: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
@@ -39,6 +45,8 @@ pub enum How {
     Made,
     Changed,
     Given,
+    /// It was there, and an agent has only looked into it.
+    Used,
 }
 
 #[derive(Clone)]
@@ -47,6 +55,8 @@ struct Last {
     at: String,
     how: How,
     member: Option<String>,
+    used: Vec<String>,
+    given: bool,
 }
 
 /// What is known of one chat so far. Only what has come since is read again.
@@ -71,6 +81,8 @@ pub(crate) struct Maker {
 
 /// Nobody goes through more than this.
 const MOST: usize = 500;
+/// Of what was only looked into. An agent may go through a whole repository, and that must not hide what was given and made.
+const MOST_USED: usize = 300;
 /// So many events are looked through in one go.
 const TOGETHER: usize = 200;
 /// In milliseconds. A file is written and then spoken of, and the two clocks may differ by a little.
@@ -127,11 +139,22 @@ impl Shelf {
             };
             let last = self.files.get(&path);
             let is_given = last.is_some_and(|last| last.how == How::Given);
-            let Some(how) = done(event, paper, self.asked, is_given) else { continue };
+            let mut used = last.map(|last| last.used.clone()).unwrap_or_default();
+            let Some(how) = done(event, paper, self.asked, is_given) else {
+                if matches!(event.body, Body::Tool { failed: false, .. }) && !path.is_dir() {
+                    self.look(path, event, member, used);
+                }
+                continue;
+            };
             // Whoever has made it goes on with it: that is still their own.
             let is_own = last.is_some_and(|last| last.how == How::Made && last.member.as_ref() == Some(member));
             let how = if is_own { How::Made } else { how };
-            self.files.insert(path, Last { seq: event.seq, at: event.at.clone(), how, member: Some(member.clone()) });
+            used.retain(|one| one != member);
+            let given = last.is_some_and(|last| last.given);
+            self.files.insert(
+                path,
+                Last { seq: event.seq, at: event.at.clone(), how, member: Some(member.clone()), used, given },
+            );
         }
         if matches!(event.body, Body::User { .. } | Body::Relay { .. }) {
             self.asked = event.at.parse().ok();
@@ -140,17 +163,52 @@ impl Shelf {
     }
 
     fn give(&mut self, path: PathBuf, event: &ChatEvent) {
-        let last = Last { seq: event.seq, at: event.at.clone(), how: How::Given, member: None };
-        self.files.entry(path).or_insert(last);
+        let used = self.files.get(&path).map(|last| last.used.clone()).unwrap_or_default();
+        let last = Last { seq: event.seq, at: event.at.clone(), how: How::Given, member: None, used, given: true };
+        // What somebody has only looked into before is what the person gives them now.
+        if self.files.get(&path).is_none_or(|last| last.how == How::Used) {
+            self.files.insert(path, last);
+        }
+    }
+
+    /// An agent has read it, or has named it in a command that has changed nothing in it.
+    fn look(&mut self, path: PathBuf, event: &ChatEvent, member: &str, mut used: Vec<String>) {
+        if !used.iter().any(|one| one == member) {
+            used.push(member.to_owned());
+        }
+        match self.files.get_mut(&path) {
+            // Whoever has made it looks into it all the time.
+            Some(last) if last.how != How::Used => {
+                if last.member.as_deref() != Some(member) {
+                    last.used = used;
+                }
+            }
+            _ => {
+                let last = Last {
+                    seq: event.seq,
+                    at: event.at.clone(),
+                    how: How::Used,
+                    member: Some(member.to_owned()),
+                    used,
+                    given: false,
+                };
+                self.files.insert(path, last);
+            }
+        }
     }
 
     /// Those that are still there, the newest first.
     fn all(&self) -> Vec<Made> {
         let mut files: Vec<_> = self.files.iter().collect();
         files.sort_by_key(|(_, last)| std::cmp::Reverse(last.seq));
-        let made = files.into_iter().filter_map(|(path, last)| {
+        let mut looked_into = 0;
+        let made = files.into_iter().filter_map(move |(path, last)| {
             let about = std::fs::metadata(path).ok().filter(Metadata::is_file)?;
             let name = path.file_name()?.to_string_lossy().into_owned();
+            looked_into += usize::from(last.how == How::Used);
+            if last.how == How::Used && looked_into > MOST_USED {
+                return None;
+            }
             Some(Made {
                 path: path.to_string_lossy().into_owned(),
                 kind: kinds::by_name(&name),
@@ -160,14 +218,16 @@ impl Shelf {
                 how: last.how,
                 at: last.at.clone(),
                 member_id: last.member.clone(),
+                used_by: last.used.clone(),
+                given: last.given,
             })
         });
-        made.take(MOST).collect()
+        made.take(MOST + MOST_USED).collect()
     }
 }
 
 impl Core {
-    /// What was made, changed or given in a chat, the newest first.
+    /// What was made, changed, given or looked into in a chat, the newest first.
     pub async fn papers_of_chat(self: &Arc<Self>, chat: &str) -> Result<Vec<Made>> {
         let mut shelf = self.desk().shelf(chat);
         loop {

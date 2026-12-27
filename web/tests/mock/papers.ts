@@ -119,6 +119,17 @@ export class Papers {
     return this.disk.get(path)!;
   }
 
+  /** By the path: who has only looked into it in this chat. */
+  readonly looks = new Map<string, Map<string, string[]>>();
+
+  private lookedInto(chatId: string): PaperOfChat[] {
+    return [...(this.looks.get(chatId) ?? [])].map(([path, usedBy]) => {
+      const { kind, size = 0 } = this.disk.get(path)!;
+      const at = this.core.events.at(-1)!.at;
+      return { path, name: path.split("/").at(-1)!, kind, size, changed: at, how: "used", at, memberId: usedBy[0], usedBy };
+    });
+  }
+
   /** What was made or changed by agents in a chat, and what the person has named there. The newest first. */
   private ofChat(chatId: string): PaperOfChat[] {
     const found = new Map<string, PaperOfChat>();
@@ -129,12 +140,13 @@ export class Papers {
         const by = this.disk.get(path)?.by ?? memberId;
         if (by === undefined && found.has(path)) continue;
         const how = by === undefined ? "given" : found.get(path)?.memberId ? "changed" : "made";
+        const given = how === "given" || found.get(path)?.given;
         // Behind all that came before.
         found.delete(path);
-        found.set(path, { path, name, kind, size, changed, how, at, memberId: by });
+        found.set(path, { path, name, kind, size, changed, how, at, memberId: by, given });
       }
     }
-    return [...found.values()].toReversed();
+    return [...found.values(), ...this.lookedInto(chatId)].toReversed();
   }
 
   /** Bytes, or something to be sent as JSON. `chatId`: undefined when somebody goes through the folder of a project. */

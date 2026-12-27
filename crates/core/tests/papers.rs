@@ -6,6 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use common::Desk;
+use gorynych_core::made::How;
 use gorynych_core::model::*;
 use gorynych_core::papers::{Paper, Sight, Why};
 use gorynych_core::{Core, Paths};
@@ -26,8 +27,12 @@ struct Chat {
 
 impl Chat {
     async fn new() -> Self {
+        Self::with(&["claude/own"]).await
+    }
+
+    async fn with(accounts: &[&str]) -> Self {
         let desk = Desk::new().await;
-        let chat = desk.chat(&["claude/own"]);
+        let chat = desk.chat(accounts);
         let desktop = desk.data.join("../Рабочий стол");
         std::fs::create_dir(&desktop).unwrap();
         Self { desktop: desktop.canonicalize().unwrap(), desk, chat }
@@ -521,7 +526,7 @@ async fn whoever_has_made_a_file_is_known_also_when_another_one_speaks_of_it() {
 
 #[test(flavor = "multi_thread")]
 async fn everything_that_was_made_in_a_chat_is_in_one_list_the_newest_first() {
-    let here = Chat::new().await;
+    let here = Chat::with(&["claude/own", "codex/own"]).await;
     let core = &here.desk.core;
     let brief = here.put(&here.desktop, "бриф.txt", "1");
     let deck = here.put(&here.desktop, "deck.txt", "1");
@@ -563,6 +568,30 @@ async fn everything_that_was_made_in_a_chat_is_in_one_list_the_newest_first() {
     assert_eq!(list().await, more);
     std::fs::remove_file(old).unwrap();
     assert_eq!(list().await, [more[0].clone(), more[2].clone()]);
+    // What somebody has really looked into is there as well, with everybody who has, and stays behind what was given or made.
+    let call = here.put(&here.desk.folder, "созвон.md", "1");
+    written_at(&call, 0);
+    let read = |title: &str| Body::Tool {
+        id: "t".into(),
+        name: "Чтение".into(),
+        title: title.into(),
+        about: None,
+        whole: None,
+        detail: None,
+        failed: false,
+    };
+    here.event_at(Some(0), 14, read("созвон.md"));
+    here.event_at(Some(1), 15, read("созвон.md"));
+    here.event_at(Some(1), 16, read(&brief));
+    let all = core.papers_of_chat(&here.chat.id).await.unwrap();
+    let of = |name: &str| all.iter().find(|one| one.name == name).unwrap();
+    let ids: Vec<String> = here.chat.members.iter().map(|member| member.id.clone()).collect();
+    assert_eq!((of("созвон.md").how, &of("созвон.md").used_by, of("созвон.md").given), (How::Used, &ids, false));
+    // The person has given this one, and it is found among those also after an agent has changed it.
+    assert_eq!(
+        (of("бриф.txt").how, &of("бриф.txt").used_by[..], of("бриф.txt").given),
+        (How::Changed, &ids[1..], true)
+    );
     // A file that the person has sent lies in the data of the app.
     let sent = core.keep_file("снимок.txt", b"1", None).unwrap();
     core.say_with(&here.chat.id, "вот", std::slice::from_ref(&sent.id), &[here.chat.members[0].id.clone()]).unwrap();

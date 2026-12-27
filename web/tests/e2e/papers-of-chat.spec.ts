@@ -28,7 +28,7 @@ test("everything that was made in a chat is one press away, and says who has mad
   await page.goto(`${core.url}/chat/safari`);
   await button(page).click();
   await expect(list(page).getByRole("heading", { name: "Сегодня" })).toBeVisible();
-  await expect(list(page).getByRole("listitem")).toHaveText([/план\.md.*Codex изменил, /, /для_Антона\.pdf.*Claude сделал, /, /бриф\.docx.*От тебя, /]);
+  await expect(list(page).getByRole("listitem")).toHaveText([/план\.md.*Codex изменил, /, /для_Антона\.pdf.*Claude сделал, /]);
   await row(page, "RU_AIK").click();
   await allDrawn(seenIn(page));
   if (wide(page)) {
@@ -47,6 +47,33 @@ test("everything that was made in a chat is one press away, and says who has mad
   await seenIn(page).getByRole("button", { name: "Написать о файле" }).click();
   await expect(messageBox(page)).toHaveValue("«план.md»: ");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("what the person has attached, what agents have read and what they have made are three things, in the panel as well", async ({ page, core }) => {
+  work(core);
+  const [claude, codex] = [core.actor("safari", 0).id, core.actor("safari", 1).id];
+  core.papers.put(`${PROJECT}/созвон.md`, { kind: "markdown", text: "Созвон" });
+  core.papers.put(`${PROJECT}/web/app.ts`, { kind: "code", text: "1" });
+  core.papers.looks.set("safari", new Map([[`${PROJECT}/созвон.md`, [claude, codex]], [`${PROJECT}/web/app.ts`, [claude]]]));
+  await page.goto(`${core.url}/chat/safari`);
+  await button(page).click();
+  const group = (name: string) => list(page).getByRole("radio", { name });
+  await expect(group("Сделали 2")).toBeChecked();
+  await group("От тебя 1").check();
+  await expect(list(page).getByRole("listitem")).toHaveText([/бриф\.docx.*От тебя, /]);
+  await group("Читали 2").check();
+  await expect(list(page).getByRole("listitem")).toHaveText([/созвон\.md.*Читали Claude и Codex, /]);
+  await list(page).getByRole("button", { name: "Код: 1" }).click();
+  await expect(row(page, "app.ts")).toBeVisible();
+
+  if (!wide(page)) return;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  core.state.settings = { ...core.state.settings, overview: { shown: true, face: "chat" } };
+  await page.goto(`${core.url}/chat/safari`);
+  const files = page.getByRole("complementary", { name: "Сводка" }).getByRole("region", { name: "Файлы чата" });
+  await expect(files.getByRole("listitem")).toHaveText([/Прикреплено тобой1бриф\.docx/, /Читали агенты2созвон\.md/, /Сделали агенты2план\.md/]);
+  await files.getByRole("button", { name: /Читали агенты/ }).click();
+  await expect(group("Читали 2")).toBeChecked();
 });
 
 test("the list shows the same preview, beside itself, and the keyboard walks through it", async ({ page, core, isMobile }) => {

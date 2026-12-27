@@ -1,4 +1,4 @@
-import { Files, X } from "lucide-react";
+import { ChevronRight, Files, X } from "lucide-react";
 import { Dialog, Popover } from "radix-ui";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pageAddress, readPapersOfChat } from "@/api/calls";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Handle, useFocusReturn } from "@/components/ui/dialog";
 import { menuPanel } from "@/components/ui/menu";
 import { isAtBeginning, usePullDown } from "@/components/ui/pull-down";
+import { Segmented } from "@/components/ui/segmented";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { useMedia, useNow, WIDE } from "@/lib/hooks";
@@ -20,13 +21,14 @@ import { createShelves } from "@/state/shelves";
 import { usePeople } from "@/thread/people";
 import { text } from "@/text";
 import type { Wanted } from "./desk";
+import { groupFor, groups, isIn } from "./groups";
 import { KindIcon } from "./kinds";
 import { MiddleName } from "./middle-name";
 import { closePreview, pageInPreview, pointAt, pointAway, pointed, showByKeys } from "./pointed";
 import { useOpenPaper } from "./use-open";
 
 /** What agents have made in each chat, and what they were given. For so long nobody asks again if nothing has happened there. */
-const papersOfChats = createShelves((chatId: string) => readPapersOfChat(chatId).then(({ papers }) => papers), 60_000);
+export const papersOfChats = createShelves((chatId: string) => readPapersOfChat(chatId).then(({ papers }) => papers), 60_000);
 
 /** In the head of a chat: everything that has been made there, one press away. */
 export function PapersButton({ chatId }: { chatId: string }) {
@@ -112,9 +114,10 @@ function Sheet({ onClose, children }: { onClose(): void; children: ReactNode }) 
 function PapersOfChat({ chatId }: { chatId: string }) {
   const { value, problem } = papersOfChats.useOne(chatId);
   const now = useNow();
-  const { leave } = useOverlay();
+  const { leave, subject, replace } = useOverlay();
   const isWide = useMedia(WIDE);
   const open = useOpenPaper(chatId);
+  const [showsCode, setShowsCode] = useState(false);
 
   // An agent goes on working while somebody looks at the list.
   const last = useData((data) => data.history[chatId]?.events.at(-1)?.seq);
@@ -132,8 +135,13 @@ function PapersOfChat({ chatId }: { chatId: string }) {
     },
     [isWide, leave, open],
   );
-  const days = useMemo(() => byDay(value ?? [], now), [value, now]);
   const words = text.papers.ofChat;
+  const group = groupFor(value ?? [], subject);
+  const inIt = useMemo(() => (value ?? []).filter((paper) => isIn(paper, group)), [value, group]);
+  // Of what was read, a repository is most of it, and a call or a brief is what one looks for.
+  const code = group === "used" ? inIt.filter(({ kind }) => kind === "code") : [];
+  const isFolded = code.length > 0 && code.length < inIt.length;
+  const days = useMemo(() => byDay(isFolded ? inIt.filter(({ kind }) => kind !== "code") : inIt, now), [inIt, isFolded, now]);
 
   if (!value) {
     return (
@@ -144,7 +152,17 @@ function PapersOfChat({ chatId }: { chatId: string }) {
   }
   if (value.length === 0) return <p className="px-4 pt-3 pb-4 text-small text-soft-foreground">{words.none}</p>;
   return (
-    <div data-list-of-files className="scroller quiet-scrollbar min-h-0 flex-1 px-1.5 pb-2" onKeyDown={walk}>
+    <>
+      <div className="shrink-0 px-3 pt-3 pb-1 [&>div]:w-full [&_label]:flex-1 [&_label]:px-2">
+        <Segmented
+          label={words.title}
+          value={group}
+          options={groups.map((one) => ({ value: one, label: `${words.groups[one]} ${value.filter((paper) => isIn(paper, one)).length}` }))}
+          onChange={(next) => replace("papers", next)}
+        />
+      </div>
+      <div data-list-of-files className="scroller quiet-scrollbar min-h-0 flex-1 px-1.5 pb-2" onKeyDown={walk}>
+        {inIt.length === 0 ? <p className="px-2.5 pt-3 pb-2 text-small text-soft-foreground">{words.nothing[group]}</p> : null}
       {days.map(({ day, papers }) => (
         <section key={day} aria-label={day}>
           <h3 className="px-2.5 pt-3 pb-1 text-small text-muted-foreground">{day}</h3>
@@ -155,7 +173,28 @@ function PapersOfChat({ chatId }: { chatId: string }) {
           </ul>
         </section>
       ))}
-    </div>
+        {isFolded ? (
+          <section aria-label={words.code(code.length)}>
+            <button
+              type="button"
+              aria-expanded={showsCode}
+              onClick={() => setShowsCode(!showsCode)}
+              className="mt-2 flex h-control w-full items-center gap-2 rounded-lg px-2.5 text-start text-small text-muted-foreground hover:bg-hover hover:text-foreground"
+            >
+              <ChevronRight className={cn("size-3.5 transition-transform duration-150", showsCode && "rotate-90")} />
+              {words.code(code.length)}
+            </button>
+            {showsCode ? (
+              <ul>
+                {code.map((paper) => (
+                  <Row key={paper.path} chatId={chatId} paper={paper} onChoose={choose} />
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -186,11 +225,13 @@ interface RowProps {
 }
 
 function Row({ chatId, paper, onChoose }: RowProps) {
-  const { path, name, kind, how, at, memberId } = paper;
+  const { path, name, kind, how, at, memberId, usedBy = [] } = paper;
   const people = usePeople();
   const words = text.papers.ofChat;
   const wanted: Wanted = { path, name, kind, by: memberId };
-  const who = memberId === undefined ? words.fromYou : words[how === "changed" ? "changed" : "made"](people.name(memberId));
+  const readers = usedBy.length > 0 ? words.used(usedBy.map(people.name)) : undefined;
+  const who =
+    how === "used" ? (readers ?? "") : memberId === undefined ? words.fromYou : words[how === "changed" ? "changed" : "made"](people.name(memberId));
   return (
     <li>
       <button
@@ -217,6 +258,7 @@ function Row({ chatId, paper, onChoose }: RowProps) {
           <MiddleName name={name} />
           <span className="block truncate text-small text-muted-foreground tabular-nums">
             {who}, {clock(at)}
+            {how !== "used" && readers ? `. ${readers}` : null}
           </span>
         </span>
       </button>

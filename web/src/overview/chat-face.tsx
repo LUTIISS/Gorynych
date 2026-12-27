@@ -1,11 +1,15 @@
 import {
+  BookOpen,
+  FilePen,
   Files,
   GitBranch,
   GitCommitHorizontal,
   GitPullRequest,
   Hourglass,
   ListEnd,
+  type LucideIcon,
   MessageSquarePlus,
+  Paperclip,
   Timer,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -33,6 +37,8 @@ import { asMarkdown } from "@/overview/markdown";
 import { cover, Row } from "@/overview/row";
 import { FirstTime, NotLoaded, NotWritten } from "@/overview/states";
 import { useAnswering } from "@/overview/take-over";
+import { groups, isIn, type PaperGroup } from "@/papers/groups";
+import { papersOfChats } from "@/papers/of-chat";
 import { useBeginChat } from "@/project/begin-chat";
 import { peopleOf } from "@/shell/chat-row";
 import { titleOf } from "@/state/chat-actions";
@@ -140,6 +146,7 @@ export function ChatFace({ chat, say, leave }: ChatFaceProps) {
           <About about={brief.about} problem={unsaved[ABOUT]} />
         </Theme>
       ) : null}
+      <FilesOfIt chat={chat} />
       <Behind chat={chat} traces={traces} />
       {isThere ? <HandOver chat={chat} brief={brief} traces={traces} leave={leave} /> : null}
     </SheetContext>
@@ -314,6 +321,44 @@ function About({ about, problem }: { about: string; problem: string | undefined 
 }
 
 const sign = "text-muted-foreground";
+
+const signs: Record<PaperGroup, LucideIcon> = { given: Paperclip, used: BookOpen, made: FilePen };
+
+/** The files of the chat, by whose they are: what the person has attached, what agents have read, what they have made. */
+function FilesOfIt({ chat }: { chat: Chat }) {
+  const overlay = useOverlay();
+  const { value } = papersOfChats.useOne(chat.id);
+  // Agents touch files all the time. When somebody has finished is soon enough to count them anew.
+  const point = useData((data) => data.history[chat.id]?.events.findLast(({ body }) => body.kind === "turn" || body.kind === "user")?.seq);
+  useEffect(() => {
+    void papersOfChats.load(chat.id, true);
+  }, [chat.id, point]);
+  if (!value?.length) return null;
+  const words = text.papers.ofChat;
+  return (
+    <Theme name={words.title}>
+      <ul>
+        {groups.map((group) => {
+          const all = value.filter((paper) => isIn(paper, group));
+          const Sign = signs[group];
+          if (all.length === 0) return null;
+          // The names of the documents say more than a number. Code has too many of them.
+          const names = all.filter(({ kind }) => kind !== "code").slice(0, 2);
+          return (
+            <Row key={group} mark={<Sign aria-hidden="true" className={sign} />}>
+              <p className="flex justify-between gap-2">
+                <span className="truncate">{words.about[group]}</span>
+                <span className="text-muted-foreground tabular-nums">{all.length}</span>
+              </p>
+              {names.length > 0 ? <p className="truncate text-muted-foreground">{names.map(({ name }) => name).join(", ")}</p> : null}
+              <button type="button" aria-label={`${words.about[group]}: ${all.length}`} onClick={() => overlay.open("papers", group)} className={cover} />
+            </Row>
+          );
+        })}
+      </ul>
+    </Theme>
+  );
+}
 
 /** What the Mac has counted: files, commits, a pull request, time. No model has a word in it. */
 function Behind({ chat, traces }: { chat: Chat; traces: Traces | undefined }) {
