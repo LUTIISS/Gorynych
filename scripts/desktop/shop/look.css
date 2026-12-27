@@ -11,6 +11,8 @@ header a[aria-current] { box-shadow: 0 2px 0 var(--clay); }
 .cart i { position: absolute; top: -9px; right: -9px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--green); color: #fff; font: 600 13px/22px ui-sans-serif, -apple-system, sans-serif; text-align: center; }
 .cart i[data-n="0"] { background: #b9b0a4; }
 .first { display: grid; grid-template-columns: 1.05fr 1fr; gap: 24px; align-items: center; padding: 40px 40px 56px; }
+/* Without a width of its own Safari draws it so large that it pushes the words down and is cut off at the edge of the window. */
+.first svg { display: block; width: 100%; }
 h1 { margin: 0; font: 600 clamp(34px, 5.4vw, 54px)/1.06 ui-serif, "New York", Georgia, serif; letter-spacing: -0.015em; text-wrap: balance; }
 p { margin: 18px 0 0; color: var(--soft); max-width: 26em; }
 .go { display: inline-block; margin-top: 26px; padding: 13px 22px; border-radius: 12px; background: var(--clay); color: #fff; font-weight: 600; }
