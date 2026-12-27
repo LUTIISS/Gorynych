@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo } from "react";
 import type { Project } from "@/api/types";
-import { FewSteps } from "@/history/history-part";
+import { later } from "@/lib/later";
 import { useSlow } from "@/lib/use-slow";
 import { type BlockId, useArrangement } from "@/overview/arrangement";
 import { Coming, FewNotes, FewTasks, FewTrees } from "@/overview/at-hand";
@@ -12,6 +12,9 @@ import { Lately } from "@/overview/lately";
 import { Plan } from "@/overview/plan";
 import { FirstTime, NotLoaded, NotWritten } from "@/overview/states";
 import { text } from "@/text";
+
+/** Whoever has no history in the overview does not wait for the drawing of it. */
+const FewSteps = later(() => import("@/later/places").then((file) => file.FewSteps));
 
 interface OverviewProps {
   project: Project;

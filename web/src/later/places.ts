@@ -12,6 +12,7 @@ export { LetIn } from "@/entrance/let-in";
 export { WhatIsLost } from "@/entrance/what-is-lost";
 export { FallDialog } from "@/falls/fall-window";
 export { FreshDialog } from "@/fresh/fresh-dialog";
+export { FewSteps } from "@/history/history-part";
 export { HistoryScreen } from "@/history/history-screen";
 export { LibraryScreen } from "@/library/library-screen";
 export { OverviewWindow } from "@/overview/window-screen";
