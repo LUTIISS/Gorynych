@@ -296,6 +296,10 @@ const EVERYDAY: [Act; 4] = [Act::Commit, Act::CommitMain, Act::Packages, Act::We
 
 /// Scripts call scripts, and some of them themselves.
 const DEEPEST: usize = 4;
+/// So deep nobody writes one line into another, and each of them costs a piece of the stack.
+const MOST_LINES: usize = 12;
+/// So many lines are read for one command, with all of its scripts. An agent waits for the answer.
+const MOST_WORK: usize = 4_000;
 const LARGEST_SCRIPT: u64 = 64 * 1024;
 /// Of a `Makefile` and of a `package.json`, where scripts have their names, and of a longer script of the shell: there only the words are looked
 /// at. A long one in another language is most likely packed together out of many, and has all sorts of words in it.
@@ -385,13 +389,17 @@ impl Extend<Act> for Found {
 
 impl Place<'_> {
     pub(super) fn look_through(&self, text: &str, found: &mut Found) {
-        let Some(steps) = shell::read(text) else {
+        self.work.set(self.work.get() + 1);
+        // One line may stand in another, and whoever wants to can write one that stands in itself: `X='eval "$X"'`. The shell would never come to an
+        // end with it, and the app would end with the stack.
+        let is_too_deep = self.lines >= MOST_LINES || self.work.get() > MOST_WORK;
+        let Some(steps) = (!is_too_deep).then(|| shell::read(text)).flatten() else {
             // It may be anything.
             found.insert(Act::Unclear);
             found.asks = true;
             return;
         };
-        let mut places = vec![Place { line: Line::default(), ..self.clone() }];
+        let mut places = vec![Place { line: Line::default(), lines: self.lines + 1, ..self.clone() }];
         for step in &steps {
             match step {
                 Step::Enter => {
@@ -455,8 +463,8 @@ impl Place<'_> {
 
     /// One command with its words, after those of the shell.
     fn one(&self, words: &[String], found: &mut Found) {
-        // `watch 'git push'`, or `$run` for a whole line. A path may have a space in it.
-        if words.first().is_some_and(|word| word.contains(' ') && !word.starts_with(['/', '.', '~'])) {
+        // `watch 'git push'`, or `$run` for a whole line. A path may have a space in it, and so may what only the shell knows: `${X/a b/c}`.
+        if words.first().is_some_and(|word| word.contains(' ') && !word.starts_with(['/', '.', '~', '$'])) {
             return self.look_through(&words.join(" "), found);
         }
         let mut own = Found::default();
