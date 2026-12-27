@@ -463,6 +463,23 @@ test("without scripts the rooms still say everything, with a picture, and offer 
   await page.close();
 });
 
+test("however large the screen is, the window stands beside the words and not on them", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a phone is never so wide");
+  for (const [width, height] of [[1440, 900], [2560, 1300], [3840, 2000]] as const) {
+    await page.setViewportSize({ width, height });
+    await come(page);
+    await page.locator("#news").scrollIntoViewIfNeeded();
+    const found = await page.evaluate(() => {
+      const all = (what: string) => [...document.querySelectorAll<HTMLElement>(what)].filter((one) => one.offsetWidth > 0).map((one) => one.getBoundingClientRect());
+      const [pane] = all("#news .shown .pane");
+      return { left: pane!.left, right: pane!.right, words: Math.max(...all("#news :is(h2, .lead, .piece)").map((one) => one.right)), edge: all(".tea ul")[0]!.right };
+    });
+    expect(found.left - found.words, `${width}`).toBeGreaterThan(40);
+    expect(found.left - found.words, `${width}`).toBeLessThan(160);
+    expect(Math.abs(found.right - found.edge), `${width}`).toBeLessThan(2);
+  }
+});
+
 test("whoever turns a tablet gets the windows for that side, and keeps the theme", async ({ page, isMobile }) => {
   test.skip(isMobile, "a phone has the same side both ways");
   await still(page);
