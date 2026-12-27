@@ -63,8 +63,9 @@ test("what goes too far is a quiet line in the chat, and one press allows it aft
 
   await allow(page, "git push origin main").click();
   await once(page).click();
-  await expect(messages(page).last()).toContainText("Разрешаю один раз: «git push origin main»");
   await expect(page.getByText("Разрешено: git push origin main")).toBeVisible();
+  // The agent hears it as a message. Here it would only cut its answer in two.
+  await expect(messages(page).filter({ hasText: "Разрешаю" })).toHaveCount(0);
   await expect(refused).toHaveCount(0);
   await expect(allow(page, "git push origin main")).toHaveCount(0);
   expect(core.sent("POST /api/refusals").at(-1)!.body).toEqual({ always: false });
@@ -96,7 +97,7 @@ test("what is allowed for the chat moves its line, and the mode says so at once"
   await allow(page, "gh pr create --draft --fill").click();
   await here(page).click();
   await expect(modeButton(page)).toHaveAccessibleName("Режим: Без вопросов, до черновика PR");
-  await expect(messages(page).last()).toContainText("Разрешаю в этом чате: «gh pr create --draft --fill»");
+  await expect(messages(page).filter({ hasText: "Разрешаю" })).toHaveCount(0);
   expect(core.state.bounds).toMatchObject({ everywhere: { finish: "commit" }, chats: { video: { finish: "draft" } } });
   await openBounds(page);
   await expect(line(page, "Черновик пул-реквеста")).toBeChecked();

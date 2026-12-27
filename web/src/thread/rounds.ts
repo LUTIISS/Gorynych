@@ -1,4 +1,5 @@
 import type { ChatEvent, EventBody } from "@/api/types";
+import { isPermission } from "./permission";
 import { unanswered } from "./unanswered";
 
 /**
@@ -53,7 +54,7 @@ interface Track {
  * own. A turn without a message happens too, when something left running in the background comes to an end. What was said
  * into an answer has a mark at the place where it was read, and from there on the answer belongs to that message. When that
  * message was put aside (`Chat.versions`), the answer has ended at the mark. What comes from a terminal may have messages without a turn
- * (`unanswered.ts`).
+ * (`unanswered.ts`). A yes to what was refused is a message as well, and begins nothing: whoever it is for goes on where they were.
  *
  * `several`: messages with more than one version. Each is known by the message before it, so that another version takes its
  * place on the page instead of coming as something new: the arrows between them stay under the hand.
@@ -66,6 +67,7 @@ export function buildThread(events: ChatEvent[], several?: ReadonlySet<number>):
   /** The message before. */
   let last = 0;
   const never = unanswered(events);
+  const permissions = new Set<number>();
 
   const track = (memberId: string): Track => {
     let found = tracks.get(memberId);
@@ -87,6 +89,11 @@ export function buildThread(events: ChatEvent[], several?: ReadonlySet<number>):
 
   for (const event of events) {
     const { body, memberId } = event;
+
+    if (isPermission(body)) {
+      permissions.add(event.seq);
+      continue;
+    }
 
     if (body.kind === "user" || body.kind === "relay") {
       const round: Round = {
@@ -112,6 +119,7 @@ export function buildThread(events: ChatEvent[], several?: ReadonlySet<number>):
 
     const member = track(memberId);
     if (body.kind === "read") {
+      if (permissions.has(body.of)) continue;
       const round = rounds.get(body.of);
       // It may not have said a word yet to the message that it was answering.
       const before = body.during === undefined ? undefined : (member.open ?? rounds.get(body.during));

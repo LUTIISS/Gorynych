@@ -60,7 +60,7 @@ export function Refused({ refusal, memberId = "", times, done }: RefusedProps) {
     <div className="flex items-start gap-2 text-small text-muted-foreground">
       <Icon aria-hidden="true" className="mt-px size-4 shrink-0" />
       <div className="min-w-0 flex-1">
-        <p title={detail} className="wrap-anywhere">
+        <p title={detail} className={cn("wrap-anywhere", done && "line-clamp-2")}>
           {done ? (
             text.tools.allowed(what)
           ) : (

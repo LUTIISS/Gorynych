@@ -268,7 +268,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   return (
     <div className="group/thread relative flex min-h-0 flex-1 flex-col">
       {/* Isolated, or the heads of answers that stay in sight would lie over the buttons below */}
-      <div ref={view} className={cn("scroller unanchored quiet-scrollbar isolate min-h-0 flex-1", GUTTER)}>
+      <div ref={view} data-reads className={cn("scroller unanchored quiet-scrollbar isolate min-h-0 flex-1", GUTTER)}>
         <div ref={top} />
         <div ref={content} className={cn("mx-auto flex w-full flex-col gap-6 pt-3 pb-16 md:pt-6", threadWidth(chat))}>
           {more || hasAbove ? <Beyond status={status} failed={text.chat.olderFailed} onRetry={() => void loadOlder(chat.id)} /> : null}
@@ -398,7 +398,8 @@ function RoundView({ round, thread, answers, versions, today, alone, isLastOwn, 
   const versionsOf = (memberId?: string) =>
     versions.find((one) => one.seq === question?.seq && one.memberId === memberId);
   return (
-    <div className="@container/round flex min-w-0 flex-col gap-2">
+    // One answer alone is as wide as in a chat with one, and stands over the field like there. At the left edge of three it looks torn off.
+    <div className={cn("@container/round flex min-w-0 flex-col gap-2", lanes.length === 1 && "mx-auto w-full max-w-read")}>
       {question?.body.kind === "user" ? (
         <div data-anchor={round.key}>
           <Broken where="question" instead={(trouble) => <Unshown words={plainWords(question)} trouble={trouble} />}>
@@ -425,7 +426,7 @@ function RoundView({ round, thread, answers, versions, today, alone, isLastOwn, 
           </Broken>
         </div>
       ) : null}
-      <div className={cn("lanes gap-2 md:gap-3", lanes.length === 1 && "max-w-read")}>
+      <div className="lanes gap-2 md:gap-3">
         {lanes.map((lane) => (
           <Broken key={lane.memberId} where="lane" instead={(trouble) => <Unshown words={wordsOfLane(lane)} trouble={trouble} />}>
             <LaneView

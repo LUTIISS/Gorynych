@@ -672,6 +672,20 @@ mod tests {
         InForce::new(vec![("For this chat", bounds)], false)
     }
 
+    /// The page knows a yes by its beginning, and leaves it out of the chat.
+    #[test]
+    fn the_page_knows_how_a_yes_begins() {
+        let (own, page) = (include_str!("bounds.rs"), include_str!("../../../web/src/thread/permission.ts"));
+        for beginning in [
+            "Разрешаю в этом чате: «",
+            "Разрешаю один раз: «",
+            "Go ahead, in this chat from now on: “",
+            "Go ahead, just this once: “",
+        ] {
+            assert!(own.contains(&format!("{beginning}{{}}")) && page.contains(beginning), "{beginning}");
+        }
+    }
+
     #[test]
     fn nothing_is_said_and_nothing_is_held_back_while_nothing_is_set() {
         for bounds in [Bounds::default(), line(Finish::Task)] {

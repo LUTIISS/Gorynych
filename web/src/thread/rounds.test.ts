@@ -40,6 +40,24 @@ const pairs = (events: ChatEvent[]) =>
     part.type === "round" ? [[textOf(part), part.lanes.flatMap(({ events }) => events.flatMap(({ body }) => (body.kind === "answer" ? [body.text] : [])))]] : [],
   );
 
+describe("a yes to what was refused", () => {
+  const yes = (to: string) => say("Разрешаю в этом чате: «git push»", to);
+
+  it("begins no round of its own: the answer goes on where it was, beside the others", () => {
+    const first = say("Проверьте", "a", "b");
+    const allowed = yes("a");
+    const events = [first, answer("a", "Смотрю"), allowed, add({ kind: "read", of: allowed.seq }, "a"), answer("a", "Готово"), end("a"), answer("b", "Вижу"), end("b")];
+    expect(pairs(events)).toEqual([["Проверьте", ["Смотрю", "Готово", "Вижу"]]]);
+    // Also when it was through already, and begins once more because of it.
+    const late = [say("Проверьте", "a"), answer("a", "Нельзя"), end("a"), yes("a"), answer("a", "Сделал"), end("a"), say("Дальше", "a"), answer("a", "Да"), end("a")];
+    expect(pairs(late)).toEqual([["Проверьте", ["Нельзя", "Сделал"]], ["Дальше", ["Да"]]]);
+  });
+
+  it("is known by how the core says it, and no message that the person writes is taken for one", () => {
+    expect(pairs([say("Разрешаю в этом чате всё", "a"), answer("a", "Хорошо"), end("a")])).toEqual([["Разрешаю в этом чате всё", ["Хорошо"]]]);
+  });
+});
+
 describe("a chat that comes from a terminal", () => {
   const asked = (text: string) => [say(text, "a"), answer("a", `ответ: ${text}`), end("a")];
 
