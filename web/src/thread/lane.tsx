@@ -71,7 +71,7 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
     >
       <header
         className={cn(
-          "flex items-center gap-3 px-3.5 md:px-4",
+          "flex items-center gap-3 px-3.5 @max-sm:gap-2 md:px-4",
           alone ? "pt-1" : "sticky top-0 z-10 h-control border-b bg-card",
         )}
       >
@@ -84,7 +84,8 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
             {role}
           </span>
         ) : null}
-        {works ? <span className={cn("min-w-0 truncate text-small text-muted-foreground", judged.verdict && "@max-md:hidden")}>{works}</span> : null}
+        {/* Where all of it has no room this alone gives way, by so much more that nothing else is even a hair too narrow for its words */}
+        {works ? <span className={cn("min-w-0 shrink-99999 truncate text-small text-muted-foreground", judged.verdict && "@max-md:hidden")}>{works}</span> : null}
         {judged.verdict ? (
           <Pill tone={judged.verdict === "good" ? "success" : "warning"} className="ms-auto shrink-0">
             {text.check[judged.verdict]}

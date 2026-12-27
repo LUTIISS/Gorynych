@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { modelsOfClaude } from "../mock/minds.ts";
+import { antigravityOwn, chat, claudeOwn, claudeWork, codexOwn, Scribe } from "../mock/world.ts";
 import { hindrances, pastTheEdge } from "./checks.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { lanes, messageBox, send, setUp } from "./steps.ts";
@@ -266,6 +267,48 @@ test("the same choice stands wherever a member is set up", async ({ page, core }
   await step(scale(page), "Low").check();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("checkbox", { name: "Claude Основная" })).toHaveAccessibleDescription(/Opus 5\.6 · Low$/);
+});
+
+test("in a narrow head the model is read whole, and the account gives way unless there are two of one program", async ({ page, core, isMobile }) => {
+  // Two answers beside each other on a small Mac are as wide as one on a phone.
+  if (!isMobile) await page.setViewportSize({ width: 800, height: 700 });
+  for (const one of [chat("two", "Двое из одной программы", [claudeOwn(), claudeWork()]), chat("three", "Все трое", [claudeOwn(), codexOwn(), antigravityOwn()])]) {
+    const scribe = new Scribe(Date.now() - 3_600_000).ask(one, "Кто быстрее?");
+    for (const member of one.members) scribe.answer(member, "Я.").end(member);
+    const last = core.lastSeq;
+    core.events.push(...scribe.events.map((event) => ({ ...event, seq: last + event.seq })));
+    core.state.chats.push(one);
+  }
+  const head = (name: string) => lanes(page, name).last().locator("header");
+  /** Whether its words are there, and all of them: a hair too little room, and the last ones become three dots. */
+  const seenOf = (place: Locator) =>
+    place.evaluate((one) => {
+      const words = document.createRange();
+      words.selectNodeContents(one.querySelector(".font-semibold") ?? one);
+      const [room, wanted] = [one.getBoundingClientRect().width, words.getBoundingClientRect().width];
+      return { isSeen: room > 1, isWhole: wanted <= room + 0.01 };
+    });
+
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(head("Claude")).toBeVisible();
+  expect(await seenOf(head("Claude").getByText("Opus 5.6 · Medium"))).toEqual({ isSeen: true, isWhole: true });
+  // Those who listen still hear whose it is.
+  await expect(head("Claude").getByRole("heading")).toHaveAccessibleName("Claude Основная");
+  expect((await seenOf(head("Claude").getByText("Основная"))).isSeen).toBe(false);
+
+  await page.goto(`${core.url}/chat/two`);
+  for (const name of ["Основная", "Работа"]) {
+    await expect(head(`Claude ${name}`)).toBeVisible();
+    expect((await head(`Claude ${name}`).getByText(name).boundingBox())!.width).toBeGreaterThan(20);
+  }
+
+  // The marks of two others want room as well. Then the model is cut, and never the name or the time.
+  await page.goto(`${core.url}/chat/three`);
+  for (const name of ["Claude", "Codex", "Antigravity"]) {
+    await expect(head(name)).toBeVisible();
+    expect(await seenOf(head(name).locator("h2 .truncate")), name).toEqual({ isSeen: true, isWhole: true });
+    expect(await seenOf(head(name).locator("time")), `when ${name} has answered`).toEqual({ isSeen: true, isWhole: true });
+  }
 });
 
 test("it can be read and led by everybody, on every width", async ({ page, core }) => {

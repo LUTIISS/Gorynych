@@ -57,18 +57,22 @@ export function PeopleOfChat({ chat, children }: { chat: Chat; children: React.R
   return <PeopleContext value={people}>{children}</PeopleContext>;
 }
 
-/** The mark, the provider and, quieter, the name of the account. */
+/**
+ * The mark, the provider and, quieter, the name of the account. In a narrow head there is no room for that beside the model, and where nobody else is
+ * of the same program it tells nobody apart. So there only those who listen hear it.
+ */
 export function MemberName({ id, busy, className }: { id: string; busy?: boolean; className?: string }) {
-  const { person } = usePeople();
+  const { person, name } = usePeople();
   const found = person(id);
   if (!found) return <span className={cn("truncate font-medium", className)}>{text.chat.gone}</span>;
   const account = accountLabel(found);
+  const isAlone = name(id) === providerNames[found.provider];
   return (
     <span className={cn("flex min-w-0 items-center gap-2", className)}>
       <ProviderMark provider={found.provider} busy={busy} />
       <span className="min-w-0 truncate">
         <span className="font-semibold">{providerNames[found.provider]}</span>
-        {account ? <span className="text-muted-foreground"> {account}</span> : null}
+        {account ? <span className={cn("text-muted-foreground", isAlone && "@max-sm:sr-only")}> {account}</span> : null}
       </span>
     </span>
   );
