@@ -58,6 +58,20 @@ export interface Version {
 
 export const versions: Version[] = [
   {
+    version: "0.18.0",
+    pieces: [
+      {
+        icon: "sparkles",
+        title: ["Роль по одной фразе", "A role out of one sentence"],
+        text: [
+          "Напиши, кто тебе нужен, и модель придумает роль: имя, за что отвечает, чего не трогает. Тринадцать уже готовы: Сыщик, Скептик, Редактор и другие. А по названиям чатов она подскажет, кого не хватает.",
+          "Say whom you need, and a model writes the role: a name, what it answers for, what it leaves alone. Thirteen are ready, like Detective, Skeptic and Editor. And from the titles of your chats it tells who is missing.",
+        ],
+        to: "/settings/roles",
+      },
+    ],
+  },
+  {
     version: "0.17.0",
     day: "2026-12-27",
     pieces: [

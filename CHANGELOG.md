@@ -3,6 +3,10 @@
 The app shows the same after an update, and keeps all of it in the settings under “What’s New”. The whole notes of a version, with everything that was
 mended, are at its release.
 
+## 0.18.0, not released yet
+
+- **A role out of one sentence.** Say whom you need, and a model writes the role: a name, what it answers for, what it leaves alone. Thirteen are ready, like Detective, Skeptic and Editor. And from the titles of your chats it tells who is missing.
+
 ## [0.17.0](https://github.com/LUTIISS/Gorynych/releases/tag/v0.17.0), December 27, 2026
 
 - **Max can be your usual.** Beside the field you see which model will answer and how hard it will think. Choose Max once, and all chats think like that. Claude Code itself keeps it only until the session ends.
