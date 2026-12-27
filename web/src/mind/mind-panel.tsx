@@ -1,18 +1,18 @@
 import { Check, ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { Mind, Model } from "@/api/types";
+import type { Mind, Model, Provider } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { menuLine } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
 import { language } from "@/lib/language";
 import { useData } from "@/state/data";
-import { setUsualMinds, takeUsualEverywhere } from "@/state/minds";
+import { setUsualMinds, takeUsualEverywhere, useOthers } from "@/state/minds";
 import { programNames, text } from "@/text";
-import { asUsual, chatsWithOther, type Choices, choose, differs, firstOf, hasOwn, keptIn, thinks, wordsOf } from "./mind";
+import { asEver, asUsual, chatsOf, type Choices, choose, differs, firstOf, hasOwn, isAnew, isElse, NOTHING, type Thinks, usually, wordsOf } from "./mind";
 import { toTheScale } from "./mind-button";
 import { Scale } from "./scale";
-import { type Subject, useMinds } from "./subject";
+import type { Subject } from "./subject";
 
 export interface MindPanelProps {
   subjects: Subject[];
@@ -46,7 +46,7 @@ export function MindPanel({ subjects, onChoose, isForAll }: MindPanelProps) {
             isAlone={isAlone}
             isOpen={isAlone || open === subject.id}
             onOpen={() => setOpen(open === subject.id ? undefined : subject.id)}
-            onPress={(press) => onChoose({ [subject.id]: choose(subject.own, subject.usual, press) })}
+            onPress={(press) => onChoose({ [subject.id]: choose(subject, press) })}
           />
         </div>
       ))}
@@ -203,77 +203,88 @@ function ModelRow({ group, model, isChosen, onChoose }: { group: string; model: 
   );
 }
 
+/** In a sentence, where a line must not end in the middle of a name. */
+const inOnePiece = (now: Thinks) => wordsOf(now).replaceAll(" ", "\u00a0");
+
+/** What it costs when another model goes on with a conversation. Nothing where nobody is to do so. */
+const priceOf = (programs: Provider[]) => (programs.length > 0 ? text.mind.anew(programs.includes("codex")) : undefined);
+
 /** Where that comes from, and what else it may hold for. */
 function Foot({ subjects, onChoose, isForAll }: MindPanelProps) {
   const chats = useData((data) => data.chats);
-  const minds = useMinds();
-  /** The person has just said that it is usual, and then the other chats are the next question. */
+  /** The person has just said that it is usual, and then the chats that have begun are the next question. */
   const [isMade, setMade] = useState(false);
   // The settings are kept first, and by then the form may have been drawn once more.
   const latest = useRef(onChoose);
   useLayoutEffect(() => {
     latest.current = onChoose;
   });
+  const providers = [...new Set(subjects.map(({ program }) => program.provider))];
+  const { who, anew } = useOthers(providers, isMade);
   const words = text.mind;
   const [only, ...rest] = subjects;
   if (!only) return null;
   const isAlone = rest.length === 0;
-  const owners = subjects.filter(({ own, usual }) => differs(own, usual));
-  const providers = [...new Set(subjects.map(({ program }) => program.provider))];
-  const hasUsual = subjects.some(({ usual }) => hasOwn(usual));
-  const isKept = isAlone && keptIn(only.program, only.keeps) !== undefined;
-  const asSetUp = isKept ? words.asBefore : isAlone ? words.asProgram(programNames[only.program.provider]) : words.asPrograms;
-
-  const others = isMade ? chatsWithOther(chats, providers, minds, subjects.map(({ id }) => id)) : 0;
-
-  const goBack = () => latest.current(Object.fromEntries(owners.map(({ id }) => [id, {}])));
-  const makeUsual = async () => {
-    const minds = Object.fromEntries(owners.map(({ own, usual, program, keeps }) => [program.provider, asUsual(own, usual, keptIn(program, keeps))]));
-    // Only then does nobody here need anything of their own.
-    if (!(await setUsualMinds(minds))) return;
-    goBack();
-    setMade(true);
-  };
+  const asSetUp = isAlone ? words.asProgram(programNames[only.program.provider]) : words.asPrograms;
 
   if (isForAll) {
     return hasOwn(only.own) ? (
       <Line>
-        <Act onClick={goBack}>{words.backToProgram(programNames[only.program.provider])}</Act>
+        <Act onClick={() => onChoose({ [only.id]: NOTHING })}>{words.backToProgram(programNames[only.program.provider])}</Act>
       </Line>
     ) : (
-      <Line says={asSetUp} />
+      <Line says={[asSetUp]} />
     );
   }
+
+  const owners = subjects.filter(isElse);
+  const isAsUsual = ["", wordsOf(only.now)].includes(wordsOf(usually(only)));
+  const price = priceOf(subjects.filter((one) => isAnew(one, one.now)).map(({ program }) => program.provider));
+
   if (owners.length === 0) {
+    const others = chatsOf(chats, who.filter(({ id }) => subjects.every((one) => one.id !== id)));
+    const isNow = anew.length > 0 ? words.usualForNew : words.usualNow;
+    const itself = subjects.some((one) => hasOwn(one.usual)) ? words.usual : asSetUp;
     return (
-      <Line says={isMade ? words.usualNow : hasUsual ? words.usual : asSetUp}>
+      <Line says={[isMade ? isNow : isAlone && !isAsUsual ? words.asBefore : itself, isMade ? priceOf(anew) : price]}>
         {others > 0 ? <Act onClick={() => void takeUsualEverywhere(providers).then(() => setMade(false))}>{words.others(others)}</Act> : null}
       </Line>
     );
   }
-  const usually = wordsOf(thinks(only.program, {}, only.usual, only.keeps));
-  const isSame = usually === "" || usually === wordsOf(only.now);
+
+  const makeUsual = async () => {
+    const minds = Object.fromEntries(owners.map((one) => [one.program.provider, asUsual(one, one.now)]));
+    if (!(await setUsualMinds(minds))) return;
+    // What has just become usual is no choice of anybody here any more, but for a model that their conversation does not have yet.
+    latest.current(Object.fromEntries(owners.map((one) => [one.id, choose({ ...one, usual: minds[one.program.provider] ?? NOTHING }, NOTHING)])));
+    setMade(true);
+  };
+  const usual = inOnePiece(usually(only));
+  const isChosen = subjects.some(differs);
+  const here = isAlone && !isAsUsual ? words.onlyHere(usual) : words.chosenHere;
+  const kept = words.keptHere(isAlone ? usual : owners.map((one) => words.one(one.name, inOnePiece(usually(one)))).join(", "));
   return (
-    <Line says={isAlone && !isSame ? words.onlyHere(usually) : words.chosenHere}>
+    <Line says={[isChosen ? here : kept, price]}>
       {/* Of two of one program it would not be clear whose is meant */}
       {providers.length === subjects.length ? (
-        <Act isMain onClick={() => void makeUsual()}>
+        <Act isMain={isChosen} onClick={() => void makeUsual()}>
           {words.forAll}
         </Act>
       ) : null}
-      <Act onClick={goBack}>{words.back}</Act>
+      <Act onClick={() => onChoose(Object.fromEntries(owners.map((one) => [one.id, asEver(one)])))}>{words.back}</Act>
     </Line>
   );
 }
 
-function Line({ says, children }: { says?: string; children?: ReactNode }) {
+function Line({ says = [], children }: { says?: (string | undefined)[]; children?: ReactNode }) {
+  const whole = says.filter(Boolean).join(" ");
   return (
     <>
       <div className={menuLine} />
       <div className="flex flex-col gap-1.5 px-1 pt-1 pb-1">
-        {says ? (
+        {whole ? (
           <p role="status" className="px-1.5 py-0.5 text-pretty text-muted-foreground">
-            {says}
+            {whole}
           </p>
         ) : null}
         <div className="flex flex-wrap gap-1 px-1.5 empty:hidden">{children}</div>

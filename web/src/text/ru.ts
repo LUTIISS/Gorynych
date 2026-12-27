@@ -467,6 +467,8 @@ const text = {
 
     /** At the foot of the panel: where that comes from, and what else it may hold for. */
     onlyHere: (usual: string) => `Только в этом чате. Обычно ${usual}.`,
+    /** Nobody has chosen it here. The conversation has begun with it, and it keeps its model. */
+    keptHere: (usual: string) => `Как и было в этом разговоре. Обычно ${usual}.`,
     chosenHere: "Выбрано для этого чата.",
     usual: "Как обычно у тебя.",
     asProgram: (program: string) => `Так настроен ${program}.`,
@@ -476,8 +478,12 @@ const text = {
     back: "Как обычно",
     backToProgram: (program: string) => `Как настроен ${program}`,
     usualNow: "Теперь так обычно: в новых чатах и там, где не выбрано другое.",
-    others: (n: number) => `И в ${n} ${plural(n, "чате", "чатах", "чатах")}, где выбрано другое`,
-    isEverywhere: (n: number) => `Теперь как обычно ещё в ${n} ${plural(n, "чате", "чатах", "чатах")}. Сообщения и память на месте.`,
+    /** The same when there are chats that have begun with another model. What that costs is said behind it: `anew`. */
+    usualForNew: "Теперь так обычно. В начатых чатах модель остаётся прежней.",
+    anew: (canCompact: boolean) =>
+      `С другой моделью разговор читается заново, и это стоит лимита.${canCompact ? " Codex может сначала сжать его до пересказа." : ""}`,
+    others: (n: number) => `И в ${n} ${plural(n, "чате", "чатах", "чатах")}, где сейчас другое`,
+    isEverywhere: (n: number) => `Теперь как обычно ещё в ${n} ${plural(n, "чате", "чатах", "чатах")}. Все сообщения на месте.`,
     undo: "Вернуть",
     notEverywhere: (problem: string) => `В других чатах ничего не поменялось. ${problem}`,
     notBack: (problem: string) => `Вернуть не получилось. ${problem}`,
@@ -512,8 +518,9 @@ const text = {
     },
 
     /** The same in the settings, where it is chosen once for all chats. */
-    usually: "Для новых чатов и для всех, где не выбрано другое. В одном чате это меняется прямо у поля.",
-    own: (n: number) => `Другое выбрано в ${n} ${plural(n, "чате", "чатах", "чатах")}.`,
+    usually:
+      "Для новых чатов. В начатых модель остаётся прежней, а сколько думать, меняется и там, если не выбрано другое. В одном чате всё меняется прямо у поля.",
+    own: (n: number) => `Другое сейчас в ${n} ${plural(n, "чате", "чатах", "чатах")}.`,
     takeAll: "Сделать как обычно",
   },
 

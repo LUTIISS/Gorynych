@@ -395,6 +395,7 @@ export const en: Words = {
       lacks: (level) => `This model has no ${level}, so it takes the nearest one.`,
 
       onlyHere: (usual) => `Only in this chat. Usually ${usual}.`,
+      keptHere: (usual) => `As it has been in this conversation. Usually ${usual}.`,
       chosenHere: "Chosen for this chat.",
       usual: "As you usually have it.",
       asProgram: (program) => `This is how ${program} is set up.`,
@@ -404,8 +405,10 @@ export const en: Words = {
       back: "Back to usual",
       backToProgram: (program) => `As ${program} is set up`,
       usualNow: "This is your usual now, in new chats and wherever nothing else is chosen.",
-      others: (n) => `Also in ${count(n, "chat")} with another choice`,
-      isEverywhere: (n) => `${count(n, "more chat")} now ${n === 1 ? "does" : "do"} as usual. Messages and memory are untouched.`,
+      usualForNew: "This is your usual now. Chats that have begun keep their model.",
+      anew: (canCompact) => `Another model reads the whole conversation again, and that counts against your limits.${canCompact ? " Codex may compact it first." : ""}`,
+      others: (n) => `Also in ${count(n, "chat")} that ${n === 1 ? "has" : "have"} something else`,
+      isEverywhere: (n) => `${count(n, "more chat")} now ${n === 1 ? "does" : "do"} as usual. All messages are still there.`,
       undo: "Undo",
       notEverywhere: (problem) => `Nothing has changed in the other chats. ${problem}`,
       notBack: (problem) => `That could not be undone. ${problem}`,
@@ -432,8 +435,9 @@ export const en: Words = {
         effort: { hint: "[low, high, max]", description: "Choose how hard it thinks" },
       },
 
-      usually: "For new chats, and for all that have nothing of their own. In a chat the button at the field changes it.",
-      own: (n) => `${count(n, "chat")} ${n === 1 ? "has" : "have"} another choice.`,
+      usually:
+        "For new chats. Those that have begun keep their model and take only the effort along, unless they have their own. In a chat the button at the field changes both.",
+      own: (n) => `${count(n, "chat")} ${n === 1 ? "has" : "have"} something else right now.`,
       takeAll: "Make them as usual",
     },
 

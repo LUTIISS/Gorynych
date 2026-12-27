@@ -2,26 +2,19 @@ import type { Account, Member, Mind, Provider } from "@/api/types";
 import { useData } from "@/state/data";
 import { readMinds, useMindOf } from "@/state/minds";
 import { useSetting } from "@/state/settings";
-import { type Minds, NOTHING, type Program, thinks, type Thinks } from "./mind";
+import { type Minds, NOTHING, type Program, thinks, type Thinks, type Whose } from "./mind";
 
 /** Somebody for whom a model is chosen: a member of a chat, a subscription in a form, or everybody of a program. */
-export interface Subject {
+export interface Subject extends Whose {
   /** Of the member, of the subscription, or the program itself. */
   id: string;
   name: string;
-  program: Program;
   /** The program is being asked right now what it has. */
   isAsked: boolean;
-  /** What is chosen for this one. */
-  own: Mind;
-  /** What this one does otherwise. */
-  usual: Mind;
-  /** What its conversation goes on with (api/types.ts). */
-  keeps?: Mind;
   now: Thinks;
 }
 
-interface Whose {
+interface Somebody {
   id: string;
   name: string;
   provider: Provider;
@@ -30,7 +23,7 @@ interface Whose {
   keeps?: Mind;
 }
 
-export function subjectOf({ id, name, provider, account, own, keeps }: Whose, minds: Minds): Subject {
+export function subjectOf({ id, name, provider, account, own, keeps }: Somebody, minds: Minds): Subject {
   const program: Program = account ?? { provider, models: [] };
   const usual = minds[provider] ?? NOTHING;
   return { id, name, program, isAsked: account?.status === "checking", own, usual, keeps, now: thinks(program, own, usual, keeps) };

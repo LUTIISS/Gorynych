@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Chat, Level, Member, Mind, Model, Provider } from "@/api/types";
-import { asUsual, chatsWithOther, choose, firstOf, hasOwn, keptIn, mostOf, pressOf, type Program, thinks, wordsOf, worksWith } from "./mind";
+import type { Chat, Level, Mind, Model, Provider } from "@/api/types";
+import { asEver, asUsual, chatsOf, choose, differs, firstOf, hasOwn, isAnew, isElse, mostOf, pressOf, type Program, thinks, type Whose, wordsOf, worksWith } from "./mind";
 
 const NAMES: Record<string, string> = { xhigh: "Extra high" };
 const level = (id: string): Level => ({ id, name: NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice(1) });
@@ -48,6 +48,13 @@ describe("what will work", () => {
     expect(says(claude, { model: "gone" }, { effort: "max" })).toBe("gone · Max");
   });
 
+  it("is the model that a conversation has whatever becomes usual, and the usual effort", () => {
+    const usual = { model: "opus", effort: "low" };
+    expect(says(claude, {}, usual, { model: "claude-opus-4-6-of-its-program" })).toBe("claude-opus-4-6-of-its-program · Low");
+    expect(says(claude, {}, usual, { model: "older" })).toBe("Opus 4.6 · Low");
+    expect(says(claude, { model: "opus" }, {}, { model: "older" })).toBe("Opus 5.6 · Extra high");
+  });
+
   it("is what the conversation has worked with when nobody has ever said anything to it", () => {
     expect(says(claude, {}, {}, { model: "older", effort: "max" })).toBe("Opus 4.6 · High");
     expect(says(codex, {}, {}, { model: "gpt-5", effort: "low" })).toBe("GPT-5 · Low");
@@ -64,6 +71,8 @@ describe("what will work", () => {
   it("is one model with a level where each level was a model of its own", () => {
     const google: Program = { provider: "antigravity" as Provider, models: [model("gemini-4", "Gemini 4", ["low", "high"], "high")] };
     expect(says(google, { model: "gemini-4-low" }, { effort: "high" })).toBe("Gemini 4 · Low");
+    // As the update has made it usual, and then the person has said how hard it is to think.
+    expect(says(google, {}, { model: "gemini-4-low", effort: "high" })).toBe("Gemini 4 · High");
   });
 });
 
@@ -73,20 +82,47 @@ it("says what really works in words, also when no list explains it", () => {
 });
 
 describe("a press", () => {
+  const whose = (own: Mind, usual: Mind = {}, keeps?: Mind): Whose => ({ program: claude, own, usual, keeps });
+  const seen = (one: Whose) => thinks(one.program, one.own, one.usual, one.keeps);
+
   it("that chooses the usual one leaves nothing of its own", () => {
     const usual = { model: "opus", effort: "max" };
-    expect(choose({}, usual, { effort: "low" })).toEqual({ effort: "low" });
-    expect(choose({ effort: "low" }, usual, { effort: "max" })).toEqual({});
-    expect(choose({ effort: "low" }, usual, { model: "older" })).toEqual({ model: "older", effort: "low" });
-    expect(hasOwn(choose({}, {}, { effort: "medium" }))).toBe(true);
+    expect(choose(whose({}, usual), { effort: "low" })).toEqual({ effort: "low" });
+    expect(choose(whose({ effort: "low" }, usual), { effort: "max" })).toEqual({});
+    expect(choose(whose({ effort: "low" }, usual), { model: "older" })).toEqual({ model: "older", effort: "low" });
+    expect(hasOwn(choose(whose({}), { effort: "medium" }))).toBe(true);
   });
 
-  it("makes usual what is chosen, and leaves the rest to the program", () => {
-    expect(asUsual({ effort: "max" }, {})).toEqual({ effort: "max" });
-    // But for the model of an old conversation: whoever says "like this" means what they see.
-    expect(asUsual({ effort: "max" }, {}, keptIn(claude, { model: "older" }))).toEqual({ model: "older", effort: "max" });
-    expect([keptIn(claude, { model: "claude-opus-5-6" }), keptIn(claude, undefined), keptIn(claude, { model: "gone" })]).toEqual([undefined, undefined, undefined]);
-    expect(asUsual({ model: "older" }, { model: "opus", effort: "max" })).toEqual({ model: "older", effort: "max" });
+  it("names the model in a conversation, which keeps its own otherwise", () => {
+    const usual = { model: "opus", effort: "max" };
+    const old = whose({}, usual, { model: "older" });
+    expect(choose(old, { model: "opus" })).toEqual({ model: "opus" });
+    expect(choose({ ...old, own: { model: "opus" } }, { model: "older" })).toEqual({});
+    expect([isElse(old), differs(old), asEver(old)]).toEqual([true, false, { model: "opus" }]);
+    // Chosen there, and there is no answer from it yet. "As usual" is what the conversation has anyway.
+    expect(asEver(whose({ model: "haiku" }, usual, { model: "claude-opus-5-6" }))).toEqual({});
+    expect(isElse(whose({ model: "opus" }, usual, { model: "older" }))).toBe(false);
+    expect(isElse(whose({ effort: "max" }, usual, { model: "opus" }))).toBe(false);
+    // "As usual" has named what the program takes by itself, because nobody has said yet what is usual.
+    expect(isElse(whose({ model: "opus" }, {}, { model: "older" }))).toBe(false);
+  });
+
+  it("has its price where another model is to read a conversation that has begun", () => {
+    const old = whose({ model: "haiku" }, {}, { model: "claude-opus-5-6" });
+    expect(isAnew(old, seen(old))).toBe(true);
+    for (const own of [{}, { model: "opus" }, { effort: "max" }]) expect(isAnew({ ...old, own }, seen({ ...old, own }))).toBe(false);
+    expect(isAnew(whose({ model: "haiku" }), seen(whose({ model: "haiku" })))).toBe(false);
+  });
+
+  it("makes usual what is seen, and leaves the rest to the program", () => {
+    const make = (one: Whose) => asUsual(one, seen(one));
+    expect(make(whose({ effort: "max" }))).toEqual({ effort: "max" });
+    expect(make(whose({ effort: "max" }, {}, { model: "claude-opus-5-6" }))).toEqual({ effort: "max" });
+    expect(make(whose({ effort: "max" }, {}, { model: "older" }))).toEqual({ model: "older", effort: "max" });
+    expect(make(whose({ effort: "max" }, {}, { model: "gone" }))).toEqual({ effort: "max" });
+    expect(make(whose({ model: "older" }, { model: "opus", effort: "max" }))).toEqual({ model: "older", effort: "max" });
+    // Codex keeps the effort of a conversation from a terminal, and that is seen as well.
+    expect(make({ program: codex, own: {}, usual: {}, keeps: { model: "gpt-5", effort: "high" } })).toEqual({ model: "gpt-5", effort: "high" });
   });
 });
 
@@ -115,17 +151,8 @@ it("offers the most to whoever thinks less, and nothing to whoever does so alrea
   expect(mostOf(thinks(ultra, { effort: "ultra" }))).toBeUndefined();
 });
 
-it("counts the chats that have another choice, and not those where the usual one was only said once more", () => {
-  const chat = (id: string, ...members: Partial<Member>[]) => ({ id, members: members.map((one, place) => ({ id: `${id}${place}`, provider: "claude", ...one })) }) as Chat;
-  const minds = { claude: { model: "opus", effort: "max" } };
-  const chats = [
-    chat("same", { model: "opus" }),
-    chat("nothing", {}),
-    chat("lower", { model: "opus", effort: "low" }, { effort: "low" }),
-    chat("model", { model: "haiku" }),
-    chat("codex", { provider: "codex", effort: "low" }),
-    { ...chat("thrown", { effort: "low" }), deletedAt: "2026-12-27" },
-  ];
-  expect(chatsWithOther(chats, ["claude"], minds)).toBe(2);
-  expect(chatsWithOther(chats, ["claude", "codex"], minds, ["model0"])).toBe(2);
+it("counts the chats of those who do something else, and none twice or from the trash", () => {
+  const chat = (id: string, ...members: string[]) => ({ id, members: members.map((id) => ({ id })) }) as Chat;
+  const chats = [chat("two", "a", "b"), chat("one", "c"), chat("other", "d"), { ...chat("thrown", "e"), deletedAt: "2026-12-27" }];
+  expect(chatsOf(chats, ["a", "b", "c", "e", "gone"].map((id) => ({ id })))).toBe(2);
 });

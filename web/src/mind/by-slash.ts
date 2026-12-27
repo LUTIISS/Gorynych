@@ -10,9 +10,9 @@ export function mindsBySlash(subjects: Subject[], onChoose: (minds: Choices) => 
     name: what,
     ...words[what],
     run(rest) {
-      const chosen = subjects.flatMap(({ id, own, usual, program, now }) => {
-        const press = pressOf(what, rest, program, now);
-        return press ? [[id, choose(own, usual, press)] as const] : [];
+      const chosen = subjects.flatMap((subject) => {
+        const press = pressOf(what, rest, subject.program, subject.now);
+        return press ? [[subject.id, choose(subject, press)] as const] : [];
       });
       if (chosen.length > 0) onChoose(Object.fromEntries(chosen));
       else onOpen();

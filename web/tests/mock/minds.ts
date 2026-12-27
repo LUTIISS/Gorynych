@@ -1,5 +1,5 @@
 import type { HadMind, Level, Member, Mind, Model, Provider, Works } from "../../src/api/types.ts";
-import { differs, hasOwn, type Minds, NOTHING, thinks, worksWith } from "../../src/mind/mind.ts";
+import { asEver, hasOwn, isAnew, isElse, type Minds, NOTHING, thinks, usually, type Whose, worksWith } from "../../src/mind/mind.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 
@@ -38,6 +38,8 @@ export const modelsOfCodex = (): Model[] => [
 
 export const modelsOfAntigravity = (): Model[] => [{ id: "gemini", name: "Gemini 4 Pro", levels: levelsOf("low", "medium", "high"), usual: "high" }];
 
+const NONE = { model: undefined, effort: undefined };
+
 /**
  * What the programs would work with. It goes by the rule of the page, so it cannot find a mistake in it: whether the real core and the programs
  * do the same is asked in crates/core/tests/minds.rs.
@@ -53,10 +55,15 @@ export class PretendedMinds {
     return this.core.state.accounts.find(({ id }) => id === accountId) ?? { provider, models: [] };
   }
 
+  private whoseOf(member: Member): Whose {
+    const usual = (this.core.state.settings.minds as Minds | undefined)?.[member.provider] ?? NOTHING;
+    return { program: this.programOf(member), own: { model: member.model, effort: member.effort }, usual, keeps: member.keeps };
+  }
+
   /** By the names of the program. */
   of(member: Member): Mind {
-    const usual = (this.core.state.settings.minds as Minds | undefined)?.[member.provider] ?? NOTHING;
-    const { model, level } = thinks(this.programOf(member), member, usual, member.keeps);
+    const { program, own, usual, keeps } = this.whoseOf(member);
+    const { model, level } = thinks(program, own, usual, keeps);
     return { model: model?.id, effort: level?.id };
   }
 
@@ -73,11 +80,25 @@ export class PretendedMinds {
     return next.model !== member.works.model || next.effort !== member.works.effort;
   }
 
+  /** Until a model is usual, nobody misses it in an old conversation. */
+  private othersOf(provider: Provider) {
+    const theirs = this.core.state.chats.flatMap(({ members }) => members).filter((member) => member.provider === provider);
+    const whose = theirs.map((member) => ({ member, whose: this.whoseOf(member) }));
+    return whose.filter(({ whose }) => isElse(whose) && (hasOwn(whose.own) || whose.usual.model !== undefined));
+  }
+
+  others(provider: Provider): HadMind[] {
+    return this.othersOf(provider).map(({ member, whose }) => {
+      const [now, usual] = [thinks(whose.program, whose.own, whose.usual, whose.keeps), usually(whose)];
+      const isAnother = now.model?.id !== usual.model?.id;
+      const model = isAnother ? now.model?.id : member.model;
+      return { id: member.id, ...(model && { model }), ...(member.effort && { effort: member.effort }), ...(isAnother && isAnew(whose, usual) && { anew: true }) };
+    });
+  }
+
   everywhere(provider: Provider): HadMind[] {
-    const theirs = this.core.state.chats.flatMap(({ members }) => members).filter((member) => member.provider === provider && hasOwn(member));
-    const usual = (this.core.state.settings.minds as Minds | undefined)?.[provider];
-    const had = theirs.filter((member) => differs(member, usual)).map(({ id, model, effort }) => ({ id, ...(model && { model }), ...(effort && { effort }) }));
-    for (const { id } of theirs) this.core.setMember(id, { model: undefined, effort: undefined });
+    const had = this.others(provider);
+    for (const { member, whose } of this.othersOf(provider)) this.core.setMember(member.id, { ...NONE, ...asEver(whose) });
     return had;
   }
 

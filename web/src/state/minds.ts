@@ -1,12 +1,13 @@
-import { changeMember, mindsBack, mindsEverywhere } from "@/api/calls";
+import { useEffect, useState } from "react";
+import { changeMember, mindsBack, mindsEverywhere, readOtherMinds } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Member, Mind, Provider } from "@/api/types";
+import type { HadMind, Member, Mind, Provider } from "@/api/types";
 import { shortName } from "@/lib/names";
 import { chatsOf, type Choices, type Minds } from "@/mind/mind";
 import { text } from "@/text";
-import { data } from "./data";
+import { data, useData } from "./data";
 import { showNotice } from "./notice";
-import { setSettings, setting } from "./settings";
+import { setSettings, setting, useSetting } from "./settings";
 import { createStore, useStore } from "./store";
 import { createWishes } from "./wishes";
 
@@ -54,7 +55,43 @@ export function setUsualMinds(minds: Minds) {
   return setSettings({ minds: next.length > 0 ? Object.fromEntries(next) : null });
 }
 
-/** Every chat of these programs takes the usual one from now on. Nothing is lost by it, and it can be taken back for as long as that is said. */
+/** Whoever does something else than usual, and the programs of those for whom that would be another model in a conversation that has begun. */
+export interface Others {
+  who: HadMind[];
+  anew: Provider[];
+}
+
+const NOBODY: Others = { who: [], anew: [] };
+
+/** Only the Mac knows it: it looks into conversations that nobody has opened for long. While it does, and when it cannot say, that is nobody. */
+export function useOthers(providers: Provider[], isAsked = true): Others {
+  const [others, setOthers] = useState(NOBODY);
+  const whose = providers.join();
+  const usual = JSON.stringify(useSetting("minds", readMinds));
+  const chosen = useData(({ chats }) => {
+    const theirs = chats.flatMap(({ members }) => members).filter(({ provider, model, effort }) => (model ?? effort) && providers.includes(provider));
+    return theirs.map(({ id, model, effort }) => [id, model, effort].join(" ")).join();
+  });
+  useEffect(() => {
+    if (!isAsked) return;
+    let isWanted = true;
+    const all = whose.split(",").map(async (one) => {
+      const provider = one as Provider;
+      return { provider, who: await readOtherMinds(provider) };
+    });
+    void Promise.all(all).then(
+      (each) =>
+        isWanted && setOthers({ who: each.flatMap(({ who }) => who), anew: each.filter(({ who }) => who.some(({ anew }) => anew)).map(({ provider }) => provider) }),
+      () => isWanted && setOthers(NOBODY),
+    );
+    return () => {
+      isWanted = false;
+    };
+  }, [whose, isAsked, usual, chosen]);
+  return isAsked ? others : NOBODY;
+}
+
+/** Every chat of these programs does as usual from now on. No message is lost by it, and it can be taken back for as long as that is said. */
 export async function takeUsualEverywhere(providers: Provider[]) {
   try {
     const had = (await Promise.all(providers.map(mindsEverywhere))).flat();

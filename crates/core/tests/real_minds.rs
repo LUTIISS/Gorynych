@@ -12,6 +12,7 @@ use common::{Desk, member};
 use gorynych_core::mind::MindChange;
 use gorynych_core::model::*;
 use real::{Asked, Daemons, asked, furnish, pretended_model_that_notes, real_programs};
+use serde_json::json;
 use tokio::test;
 
 /// Says something, and gives what its model was asked for and what stands at the answer.
@@ -61,6 +62,24 @@ async fn the_real_programs_take_what_was_chosen_with_the_next_message_and_say_wh
         let change = MindChange { model: Some(Some(second.into())), effort: Some(Some("medium".into())) };
         desk.core.change_mind(&id, &change).unwrap();
         assert_eq!(says(&mut desk, &chat, &asked_for, "три").await, is(second, "medium", "Medium"), "{account}, both");
+
+        // Another model becomes usual. That is for new chats: a conversation keeps the one that it has, whether anybody has ever named it or not, and
+        // takes the effort along. A program that is started anew hears the same.
+        let new = NewMember { mode: Mode::Full, ..member(&account) };
+        let silent = desk.core.create_chat(&desk.project, &[new], None).unwrap();
+        let its_own = says(&mut desk, &silent, &asked_for, "сам").await.0.0;
+        assert_ne!(its_own, second, "{account}: or this would say nothing");
+        let usual = json!({ name: { "model": if its_own == first { second } else { first }, "effort": "low" } });
+        desk.core.set(&[("minds".to_owned(), usual)].into_iter().collect()).unwrap();
+        desk.core.change_mind(&id, &MindChange { model: Some(None), effort: Some(None) }).unwrap();
+        for when in ["with the program that is there", "after a new start"] {
+            let now = says(&mut desk, &chat, &asked_for, "четыре").await;
+            assert_eq!(now, is(second, "low", "Low"), "{account}, {when}");
+            // This one has no steps to choose from.
+            let now = says(&mut desk, &silent, &asked_for, "и ты").await.0.0;
+            assert_eq!(now, its_own, "{account}, {when}");
+            desk.restart();
+        }
         println!("{account}: {:?}", asked_for.lock().unwrap());
     }
 }

@@ -42,7 +42,7 @@ use crate::line::{Given, leave_line, wait_in_line};
 use crate::log;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
-use crate::mind::{self, Beside, MindChange, Minds};
+use crate::mind::{self, Beside, Mind, MindChange, Minds};
 use crate::model::*;
 use crate::notes;
 use crate::papers;
@@ -2137,8 +2137,17 @@ impl Core {
         self.lock().now_does(self, id, state);
     }
 
-    pub(crate) fn set_session(&self, id: &str, session: Option<&str>) {
-        let _ = self.lock().store.write(|to| to.set_session(id, session));
+    /// A conversation begins or is taken up, and this is what it was told to think with. Both at once, because it keeps that model from here on.
+    pub(crate) fn begins(&self, id: &str, session: &str, told: &Mind) {
+        let _ = self.lock().store.write(|to| {
+            to.set_session(id, Some(session))?;
+            let Some(member) = to.member(id)?.filter(|member| member.beside.told != *told) else { return Ok(()) };
+            to.keep_beside(id, &Beside { told: told.clone(), ..member.beside })
+        });
+    }
+
+    pub(crate) fn lost_session(&self, id: &str) {
+        let _ = self.lock().store.write(|to| to.set_session(id, None));
     }
 
     pub(crate) fn write(self: &Arc<Self>, id: &str, text: &str) {

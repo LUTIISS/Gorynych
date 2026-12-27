@@ -1,9 +1,10 @@
-import type { Account, Chat, HadMind, Level, Member, Mind, Model, Provider } from "@/api/types";
+import type { Account, Chat, HadMind, Level, Mind, Model, Provider } from "@/api/types";
 
 /**
  * Which model works, and how hard it thinks. For the person that is one decision. What was chosen for one member counts first, then what they
- * usually want (the setting `minds`), then what the program does by itself. The core tells the programs by the same rule
- * (crates/core/src/mind.rs), so the page can say beforehand what will work.
+ * usually want (the setting `minds`), then what the program does by itself. Only the model stays with a conversation that has begun: another one
+ * would have to read all of it again. The core tells the programs by the same rule (crates/core/src/mind.rs), so the page can say beforehand what
+ * will work.
  */
 
 /** What there is to choose from. */
@@ -63,17 +64,26 @@ export function modelOf(models: Model[], id: string): Known | undefined {
 
 const named = (id: string | undefined) => (id === PROGRAMS_OWN ? undefined : id || undefined);
 
-/** `works`: what a conversation goes on with to which nobody has ever said anything. */
-export function thinks({ provider, models, usual: programs }: Program, own: Mind, usual: Mind = NOTHING, works?: Mind): Thinks {
+/** The name that a model has in the list, however it was called. */
+const listed = (models: Model[], id: string) => modelOf(models, id)?.model.id ?? id;
+
+/** A choice by the names of the list, with the level apart also where it was a part of the name. */
+function inParts(models: Model[], { model, effort }: Mind): Mind {
+  const id = named(model);
+  return id === undefined ? { effort } : { model: listed(models, id), effort: effort ?? modelOf(models, id)?.level };
+}
+
+/** `keeps`: what a conversation goes on with by itself. */
+export function thinks({ provider, models, usual: programs }: Program, own: Mind, usual: Mind = NOTHING, keeps?: Mind): Thinks {
   const known = (id: string | undefined) => (id === undefined ? undefined : modelOf(models, id));
-  // The usual one may be one that this subscription does not have. What was chosen here stays, also when it has left the list.
-  const usually = named(usual.model);
-  const chosen = named(own.model) ?? (models.length === 0 || known(usually) ? usually : undefined);
-  const id = chosen ?? works?.model ?? programs;
+  const [chosen, usually] = [inParts(models, own), inParts(models, usual)];
+  // The usual one may be one that this subscription does not have. What it has already stays, also when it has left the list.
+  const forNew = models.length === 0 || known(usually.model) ? usually.model : undefined;
+  const id = chosen.model ?? keeps?.model ?? forNew ?? programs;
   const found = known(id);
-  const wanted = own.effort ?? (chosen ? found?.level : undefined) ?? usual.effort;
+  const wanted = chosen.effort ?? usually.effort;
   // Codex and Antigravity keep the effort with the conversation. Claude Code looks into its settings each time.
-  const kept = chosen === undefined && provider !== "claude" ? works?.effort : undefined;
+  const kept = chosen.model === undefined && provider !== "claude" ? keeps?.effort : undefined;
   if (!found) return { name: id, level: wanted ? levelCalled(wanted) : undefined };
   const { model } = found;
   const { levels = [] } = model;
@@ -95,14 +105,71 @@ export const hasOwn = ({ model, effort }: Mind): boolean => named(model) !== und
 
 const clean = ({ model, effort }: Mind): Mind => ({ ...(named(model) && { model }), ...(effort && { effort }) });
 
-/** After a press. What is the same as usual is no choice of its own: it goes along when the usual one changes. */
-export function choose(own: Mind, usual: Mind, press: Mind): Mind {
-  const next = { ...own, ...press };
+/** Whose choice it is. */
+export interface Whose {
+  program: Program;
+  /** What is chosen for this one. */
+  own: Mind;
+  /** What the person usually wants of this program. */
+  usual: Mind;
+  /** What its conversation goes on with by itself (api/types.ts). */
+  keeps?: Mind;
+}
+
+/** What a new chat would begin with. */
+export const usually = ({ program, usual }: Whose): Thinks => thinks(program, NOTHING, usual);
+
+const keptBy = ({ program, keeps }: Whose) => (keeps?.model === undefined ? undefined : listed(program.models, keeps.model));
+
+/** The model of a conversation that goes on with another one than a new chat would begin with. */
+export function keptIn(whose: Whose): string | undefined {
+  const kept = keptBy(whose);
+  return kept === undefined || kept === usually(whose).model?.id ? undefined : kept;
+}
+
+/** Whether another model is to go on with a conversation than the one that it has. */
+export const isAnew = (whose: Whose, now: Thinks): boolean => now.model !== undefined && ![undefined, now.model.id].includes(keptBy(whose));
+
+/**
+ * After a press. What this one would do anyway is no choice of its own: an effort goes along when the usual one changes, and so does the model
+ * before the first message. After it the conversation keeps its model.
+ */
+export function choose(whose: Whose, press: Mind): Mind {
+  const next = { ...whose.own, ...press };
+  const [kept, usual] = [keptBy(whose), whose.usual];
   return clean({
-    model: next.model === usual.model ? undefined : next.model,
+    model: next.model === (kept ?? usual.model) ? undefined : next.model,
     effort: next.effort === usual.effort ? undefined : next.effort,
   });
 }
+
+/** Whether something else than usual was chosen for this one. The usual said once more is nothing else. */
+export function differs({ program, own, usual }: Whose): boolean {
+  const [chosen, usually] = [inParts(program.models, own), inParts(program.models, usual)];
+  const isElse = (one: string | undefined, other: string | undefined) => one !== undefined && one !== other;
+  return isElse(chosen.model, usually.model ?? program.usual) || isElse(chosen.effort, usually.effort);
+}
+
+/** Whether a new chat would begin with something else: that was chosen here, or the conversation has begun with another model. */
+export const isElse = (whose: Whose): boolean => differs(whose) || (named(whose.own.model) === undefined && keptIn(whose) !== undefined);
+
+/** What "as usual" chooses. A conversation keeps its model by itself, so there the usual one has to be named. */
+export const asEver = (whose: Whose): Mind => (keptIn(whose) === undefined ? NOTHING : clean({ model: usually(whose).model?.id }));
+
+/** What is seen here becomes the usual one. What nobody has chosen the program goes on deciding by itself. */
+export function asUsual(whose: Whose, { model, level }: Thinks): Mind {
+  const { program, own, usual } = whose;
+  const kept = keptIn(whose);
+  return clean({
+    // One that has left the list is for nobody else.
+    model: named(own.model) ?? (kept !== undefined && modelOf(program.models, kept) ? kept : usual.model),
+    effort: own.effort ?? usual.effort ?? (level?.id === model?.usual ? undefined : level?.id),
+  });
+}
+
+/** In how many chats those are who do something else, or did. */
+export const chatsOf = (chats: Chat[], theirs: HadMind[]): number =>
+  chats.filter(({ deletedAt, members }) => deletedAt === undefined && members.some(({ id }) => theirs.some((one) => one.id === id))).length;
 
 /** By the id of whom they are for. What is empty is as usual. */
 export type Choices = Record<string, Mind>;
@@ -115,29 +182,6 @@ export const withMinds = <T extends Mind>(form: Record<string, T>, minds: Choice
       return [id, mind ? { ...one, model: mind.model, effort: mind.effort } : one];
     }),
   );
-
-/** The model of a conversation that goes on with another one than its program would take now, because nobody has ever said which. */
-export function keptIn({ models, usual }: Program, keeps: Mind | undefined): string | undefined {
-  const [kept, own] = [keeps?.model, usual].map((id) => (id === undefined ? undefined : modelOf(models, id)?.model.id));
-  return kept !== own ? kept : undefined;
-}
-
-/** What is seen here becomes the usual one. What nobody has chosen the program goes on deciding by itself. `kept`: see `keptIn`. */
-export const asUsual = (own: Mind, usual: Mind, kept?: string): Mind =>
-  clean({ model: named(own.model) ?? usual.model ?? kept, effort: own.effort ?? usual.effort });
-
-/** Whether this is another choice than the usual one. The same said once more is none. */
-export const differs = (own: Mind, usual: Mind = NOTHING): boolean => hasOwn(choose(own, usual, NOTHING));
-
-const chatsWith = (chats: Chat[], isMeant: (member: Member) => boolean): number =>
-  chats.filter(({ deletedAt, members }) => deletedAt === undefined && members.some(isMeant)).length;
-
-/** In how many chats somebody of these programs has something else than usual. `here` are those who are not counted. */
-export const chatsWithOther = (chats: Chat[], providers: Provider[], minds: Minds, here: string[] = []): number =>
-  chatsWith(chats, (member) => providers.includes(member.provider) && differs(member, minds[member.provider]) && !here.includes(member.id));
-
-/** In how many chats those are who had it. */
-export const chatsOf = (chats: Chat[], had: HadMind[]): number => chatsWith(chats, ({ id }) => had.some((one) => one.id === id));
 
 const said = (words: string) => words.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 

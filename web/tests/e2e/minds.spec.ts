@@ -15,6 +15,7 @@ const step = (of: Locator, name: string) => of.getByRole("radio", { name, exact:
 const asked = (core: MockCore) => core.sent("PATCH /api/members").map(({ body }) => body);
 const mind = (core: MockCore, chat: string) => core.chat(chat).members.map(({ model, effort }) => ({ model, effort }));
 const says = (what: string) => `Модель и сколько думать. ${what}`;
+const PRICE = "С другой моделью разговор читается заново, и это стоит лимита.";
 
 test("what works stands at the field, and one press changes how hard it thinks", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/video`);
@@ -74,14 +75,52 @@ test("one press makes it usual for all new chats, another one for those that are
   await expect.poll(() => mind(core, "video")).toEqual([{ model: undefined, effort: undefined }]);
   await expect(button(page)).toHaveAccessibleName(says("Opus 5.6 Max"));
 
-  await panel(page).getByRole("button", { name: "И в 1 чате, где выбрано другое" }).click();
+  await expect(panel(page)).not.toContainText(PRICE);
+  await panel(page).getByRole("button", { name: "И в 1 чате, где сейчас другое" }).click();
   await expect.poll(() => mind(core, "safari")[0]).toEqual({ model: undefined, effort: undefined });
-  await expect(page.getByText("Теперь как обычно ещё в 1 чате. Сообщения и память на месте.")).toBeVisible();
+  await expect(page.getByText("Теперь как обычно ещё в 1 чате. Все сообщения на месте.")).toBeVisible();
   await page.getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect.poll(() => mind(core, "safari")[0]).toEqual({ model: undefined, effort: "low" });
 
   await page.goto(`${core.url}/new`);
   await expect(button(page)).toHaveAccessibleDescription(/Claude Основная: Opus 5\.6 · Max/);
+});
+
+test("a chat that has begun keeps its model when another one becomes usual, and one press brings it along when its price is known", async ({ page, core }) => {
+  core.actor("video").finish();
+  const old = core.state.chats.filter(({ id, deletedAt, members }) => id !== "video" && !deletedAt && members.some(({ provider, keeps }) => provider === "claude" && keeps));
+  expect(old.length).toBeGreaterThan(1);
+  await page.goto(`${core.url}/chat/video`);
+  await button(page).click();
+  await models(page).getByRole("radio", { name: /^Fable 5\.2/ }).click();
+  await expect(panel(page)).toContainText(`Только в этом чате. Обычно Opus 5.6 · Medium. ${PRICE}`);
+  await panel(page).getByRole("button", { name: "Так во всех новых чатах" }).click();
+  await expect.poll(() => core.state.settings.minds).toEqual({ claude: { model: "fable" } });
+  await expect(panel(page)).toContainText(`Теперь так обычно. В начатых чатах модель остаётся прежней. ${PRICE}`);
+  // Here it was chosen, so here it is.
+  await expect(button(page)).toHaveAccessibleName(says("Fable 5.2 High"));
+  await expect.poll(() => mind(core, "video")).toEqual([{ model: "fable", effort: undefined }]);
+  expect(core.minds.of(core.chat("safari").members[0]!)).toEqual({ model: "claude-opus-5-6", effort: "medium" });
+
+  await panel(page).getByRole("button", { name: `И в ${old.length} чатах, где сейчас другое` }).click();
+  await expect.poll(() => mind(core, "safari")[0]).toEqual({ model: "fable", effort: undefined });
+  await page.getByRole("button", { name: "Вернуть", exact: true }).click();
+  await expect.poll(() => mind(core, "safari")[0]).toEqual({ model: "claude-opus-5-6", effort: undefined });
+});
+
+test("in an old chat it is seen what is usual by now, and that is one press away", async ({ page, core }) => {
+  core.state.settings.minds = { claude: { model: "fable" }, codex: { effort: "high" } };
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(button(page)).toHaveAccessibleDescription("Claude: Opus 5.6 · Medium. Codex: GPT-6 Codex · High");
+  await button(page).click();
+  await expect(panel(page)).toContainText("Как и было в этом разговоре. Обычно Claude: Fable 5.2 · High.");
+  await panel(page).getByRole("button", { name: "Как обычно" }).click();
+  await expect(button(page)).toHaveAccessibleDescription("Claude: Fable 5.2 · High. Codex: GPT-6 Codex · High");
+  await expect(panel(page)).toContainText(`Как обычно у тебя. ${PRICE}`);
+  await expect.poll(() => mind(core, "safari")).toEqual([
+    { model: "fable", effort: undefined },
+    { model: undefined, effort: undefined },
+  ]);
 });
 
 test("an old chat says which model it goes on with, and what one sees there is what becomes usual", async ({ page, core }) => {
@@ -90,10 +129,11 @@ test("an old chat says which model it goes on with, and what one sees there is w
   await page.goto(`${core.url}/chat/video`);
   await expect(button(page)).toHaveAccessibleName(says("Opus 5.5 Extra high"));
   await button(page).click();
-  await expect(panel(page)).toContainText("Как и было в этом разговоре.");
+  await expect(panel(page)).toContainText("Как и было в этом разговоре. Обычно Opus 5.6 · Medium.");
+  await expect(panel(page)).not.toContainText(PRICE);
   await step(scale(page), "Max").click();
   await expect(button(page)).toHaveAccessibleName(says("Opus 5.5 Max"));
-  await expect(panel(page)).toContainText("Только в этом чате. Обычно Opus 5.5 · Extra high.");
+  await expect(panel(page)).toContainText("Только в этом чате. Обычно Opus 5.6 · Medium.");
   await panel(page).getByRole("button", { name: "Так во всех новых чатах" }).click();
   await expect.poll(() => core.state.settings.minds).toEqual({ claude: { model: "opus", effort: "max" } });
   await expect(button(page)).toHaveAccessibleName(says("Opus 5.5 Max"));
@@ -295,14 +335,17 @@ test("in the settings one line for each program says what is usual, and brings t
   core.setMember(core.chat("safari").members[0]!.id, { model: "haiku" });
   await page.goto(`${core.url}/settings/chats`);
   const claude = page.getByRole("button", { name: "Модель и сколько думать: Claude: Opus 5.6 · Medium" });
-  await expect(page.getByText("Так настроен Claude Code. Другое выбрано в 1 чате.")).toBeVisible();
+  await expect(page.getByText("Так настроен Claude Code. Другое сейчас в 1 чате.", { exact: true })).toBeVisible();
   await claude.click();
   await step(scale(page), "Max").click();
   await models(page).getByRole("radio", { name: /^Fable 5\.2/ }).click();
   await page.keyboard.press("Escape");
   await expect.poll(() => core.state.settings.minds).toEqual({ claude: { model: "fable", effort: "max" } });
+  // Now it is another one for all that have begun, and that has its price.
+  await expect(page.getByText(PRICE)).toBeVisible();
   await page.getByRole("button", { name: "Сделать как обычно: Claude" }).click();
-  await expect.poll(() => mind(core, "safari")[0]).toEqual({ model: undefined, effort: undefined });
+  await expect.poll(() => mind(core, "safari")[0]).toEqual({ model: "fable", effort: undefined });
+  await expect(page.getByText(PRICE)).toHaveCount(0);
   await page.getByRole("button", { name: "Модель и сколько думать: Claude: Fable 5.2 · Max" }).click();
   await panel(page).getByRole("button", { name: "Как настроен Claude Code" }).click();
   await expect.poll(() => core.state.settings.minds ?? null).toBeNull();

@@ -3,9 +3,9 @@ import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { Card, Line } from "@/settings/parts";
 import { useData } from "@/state/data";
-import { setUsualMinds, takeUsualEverywhere } from "@/state/minds";
+import { setUsualMinds, takeUsualEverywhere, useOthers } from "@/state/minds";
 import { programNames, providerNames, text } from "@/text";
-import { chatsWithOther, hasOwn, NOTHING } from "./mind";
+import { chatsOf, hasOwn, NOTHING } from "./mind";
 import { MindSelect } from "./mind-button";
 import { subjectOf, useMinds } from "./subject";
 
@@ -37,9 +37,13 @@ function UsualMind({ provider }: { provider: Provider }) {
   const theirs = accounts.filter((account) => account.provider === provider);
   const account = theirs.find((one) => one.own && one.models.length > 0) ?? theirs.find(({ models }) => models.length > 0) ?? theirs[0];
   const subject = subjectOf({ id: provider, name, provider, account, own }, {});
-  const others = chatsWithOther(chats, [provider], minds);
-  const isSet = hasOwn(own);
-  const from = [isSet ? undefined : text.mind.asProgram(programNames[provider]), others > 0 ? text.mind.own(others) : undefined];
+  const { who, anew } = useOthers([provider]);
+  const others = chatsOf(chats, who);
+  const from = [
+    hasOwn(own) ? undefined : text.mind.asProgram(programNames[provider]),
+    others > 0 ? text.mind.own(others) : undefined,
+    others > 0 && anew.length > 0 ? text.mind.anew(provider === "codex") : undefined,
+  ];
   return (
     <div className="flex flex-col gap-2.5 px-4 py-3 md:flex-row md:items-center md:justify-between md:gap-6">
       <div className="flex min-w-0 items-start gap-2.5">

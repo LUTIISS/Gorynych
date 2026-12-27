@@ -242,13 +242,68 @@ async fn whoever_is_in_the_middle_of_an_answer_hears_it_with_the_next_message() 
     assert_eq!(thinks(&mut desk, &chat).await, "claude-opus-5-5 high");
 }
 
+/// With another model Claude reads the whole conversation again, and Codex may compact it first. Nobody has asked for that by changing a setting.
 #[test(flavor = "multi_thread")]
-async fn a_choice_that_is_taken_back_does_not_stay_in_the_conversation() {
+async fn a_conversation_keeps_its_model_whatever_becomes_usual_and_takes_the_effort_along() {
+    let mut desk = Desk::new().await;
+    for (account, program, had, then, words) in [
+        ("claude/own", "claude", "claude-opus-4-6", "opus", ["claude-opus-4-6 low", "claude-opus-4-6 max"]),
+        ("codex/own", "codex", "gpt-5.5", "gpt-x", ["gpt-5.5 low", "gpt-5.5 xhigh"]),
+        ("antigravity/own", "antigravity", "gemini-4", "gemini-b", ["gemini-4 low", "gemini-4 xhigh"]),
+    ] {
+        known(&mut desk, account).await;
+        usually(&desk, json!({ program: { "model": had, "effort": "low" } }));
+        let chat = desk.chat(&[account]);
+        assert_eq!(thinks(&mut desk, &chat).await, words[0], "{account}");
+        usually(&desk, json!({ program: { "model": then, "effort": "max" } }));
+        let now = desk.core.chat(&chat.id).unwrap().members.remove(0);
+        assert_eq!((now.model, now.keeps), (None, Some(mind(had, ""))), "{account}: and the page knows it");
+        assert_eq!(thinks(&mut desk, &chat).await, words[1], "{account}");
+        desk.falls(&chat).await;
+        assert_eq!(thinks(&mut desk, &chat).await, words[1], "{account}, when it is taken up again");
+        let new = desk.chat(&[account]);
+        assert!(thinks(&mut desk, &new).await.starts_with(full(then)), "{account}: a new one takes the usual one");
+        // Nor does it change when nothing is usual any more.
+        usually(&desk, json!({}));
+        assert!(thinks(&mut desk, &chat).await.starts_with(had), "{account}");
+        assert_eq!(notes(&desk, &chat), Vec::<String>::new(), "{account}");
+    }
+}
+
+/// That its conversation has begun is known a moment before its program says what it works with.
+#[test(flavor = "multi_thread")]
+async fn nobody_hears_in_the_middle_of_a_first_answer_that_the_next_one_will_be_another() {
+    let mut desk = Desk::new().await;
+    for (account, program, model) in [
+        ("claude/own", "claude", "claude-opus-4-6"),
+        ("codex/own", "codex", "gpt-5.5"),
+        ("antigravity/own", "antigravity", "gemini-4"),
+    ] {
+        known(&mut desk, account).await;
+        usually(&desk, json!({ program: { "model": model, "effort": "low" } }));
+        let chat = desk.chat(&[account]);
+        desk.say(&chat, "привет");
+        let mut was_later = false;
+        desk.until("the end of the answer", |push| match push {
+            Push::Chat { chat: now } if now.id == chat.id => {
+                was_later |= now.members[0].later;
+                None
+            }
+            Push::Event { event: ChatEvent { body: Body::Turn { .. }, .. } } => Some(()),
+            _ => None,
+        })
+        .await;
+        assert!(!was_later, "{account}");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn an_effort_that_is_taken_back_does_not_stay_in_the_conversation() {
     let mut desk = Desk::new().await;
     for (account, chosen, usual) in [
-        ("claude/own", ("claude-opus-4-6", "max"), "claude-opus-5-5 medium"),
-        ("codex/own", ("gpt-5.5", "xhigh"), "gpt-x low"),
-        ("antigravity/own", ("gemini-4", "low"), "gemini-a"),
+        ("claude/own", ("claude-opus-4-6", "max"), "claude-opus-4-6 medium"),
+        ("codex/own", ("gpt-5.5", "xhigh"), "gpt-5.5 medium"),
+        ("antigravity/own", ("gemini-4", "low"), "gemini-4 high"),
     ] {
         known(&mut desk, account).await;
         let chat = desk.chat(&[account]);
@@ -263,7 +318,8 @@ async fn a_choice_that_is_taken_back_does_not_stay_in_the_conversation() {
                 desk.falls(&chat).await;
             }
             let back = choose(&desk, &id, Some(""), Some(""));
-            assert_eq!((back.model, back.effort, back.keeps), (None, None, None), "{account}: the page says the usual");
+            let keeps = Some(mind(chosen.0, ""));
+            assert_eq!((back.model, back.effort, back.keeps), (None, None, keeps), "{account}: and the page says so");
             assert_eq!(thinks(&mut desk, &chat).await, usual, "{account}, a new start: {is_new_start}");
         }
     }
@@ -317,7 +373,7 @@ async fn all_chats_take_the_usual_one_at_once_and_get_back_what_they_had() {
         })
     };
     let had = desk.core.all_as_usual(Provider::Claude).unwrap();
-    let was = |id: &str, mind: Mind| Had { id: id.into(), mind };
+    let was = |id: &str, mind: Mind| Had { id: id.into(), mind, anew: false };
     assert_eq!(had, [was(&ids[0], mind("opus", "low")), was(&ids[1], mind("haiku", ""))]);
     assert_eq!(now(&desk), [mind("", ""), mind("", ""), mind("gpt-x", "low")], "Codex is somebody else");
     assert_eq!(desk.core.chat(&same.id).unwrap().members[0].effort, None);
@@ -330,6 +386,69 @@ async fn all_chats_take_the_usual_one_at_once_and_get_back_what_they_had() {
     choose(&desk, &ids[1], None, Some("high"));
     desk.core.as_they_were(&had).unwrap();
     assert_eq!(now(&desk), [mind("opus", "low"), mind("", "high"), mind("gpt-x", "low")]);
+}
+
+/// Conversations that have begun. One has been told its model, one was never told any, and one was not opened since the update.
+#[test(flavor = "multi_thread")]
+async fn old_chats_take_the_usual_model_only_when_the_person_says_so_and_it_is_known_beforehand_which_ones_that_are() {
+    let mut desk = Desk::new().await;
+    let id = claude(&mut desk, json!({ "model": "claude-opus-4-6" })).await;
+    let [named, silent, unopened, same] = [0; 4].map(|_| desk.chat(&[&id]));
+    choose(&desk, &named.members[0].id, Some("haiku"), None);
+    choose(&desk, &same.members[0].id, Some("opus"), None);
+    for chat in [&named, &silent, &unopened, &same] {
+        thinks(&mut desk, chat).await;
+    }
+    // As it was before the update: nobody has noted anything, and the program has written it into its file.
+    desk.falls(&unopened).await;
+    let member = unopened.members[0].id.clone();
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    let session: String =
+        disk.query_row("SELECT session FROM member WHERE id = ?", [&member], |row| row.get(0)).unwrap();
+    disk.execute("DELETE FROM own WHERE name = 'mind ' || ?", [&member]).unwrap();
+    let drawer = desk.data.join("accounts/claude/x/projects/somewhere");
+    std::fs::create_dir_all(&drawer).unwrap();
+    let line = json!({ "type": "assistant", "message": { "model": "claude-opus-4-6" } });
+    std::fs::write(drawer.join(format!("{session}.jsonl")), format!("{line}\n")).unwrap();
+
+    let others = |desk: &Desk| {
+        let mut others = desk.core.others(Provider::Claude).unwrap();
+        others.sort_by_key(|one| one.mind.model.clone());
+        others
+    };
+    let had = |chat: &Chat, model: &str| Had { id: chat.members[0].id.clone(), mind: mind(model, ""), anew: true };
+    usually(&desk, json!({ "claude": { "effort": "high" } }));
+    let chosen = others(&desk);
+    assert_eq!(
+        chosen,
+        [had(&named, "haiku"), had(&same, "opus")],
+        "until a model is usual only a choice is another one"
+    );
+
+    usually(&desk, json!({ "claude": { "model": "opus" } }));
+    let both = [&silent, &unopened].map(|chat| had(chat, "claude-opus-4-6"));
+    let mut now = others(&desk);
+    now.sort_by_key(|one| (one.mind.model.clone(), one.id != silent.members[0].id));
+    assert_eq!(now, [both[0].clone(), both[1].clone(), had(&named, "haiku")]);
+    // Another subscription may have other models, and would only hear that there is no such one.
+    usually(&desk, json!({ "claude": { "model": "of-another-subscription" } }));
+    assert_eq!(others(&desk), [had(&named, "haiku"), had(&same, "opus")], "they go back to what the program takes");
+    usually(&desk, json!({ "claude": { "model": "opus" } }));
+
+    let mut were = desk.core.all_as_usual(Provider::Claude).unwrap();
+    were.sort_by_key(|one| (one.mind.model.clone(), one.id != silent.members[0].id));
+    assert_eq!((were, others(&desk)), (now.clone(), vec![]));
+    assert_eq!(thinks(&mut desk, &silent).await, "claude-opus-5-5 medium");
+    assert_eq!(thinks(&mut desk, &named).await, "claude-opus-5-5 medium");
+
+    desk.core.as_they_were(&now).unwrap();
+    assert_eq!(thinks(&mut desk, &unopened).await, "claude-opus-4-6 medium");
+    assert_eq!(
+        thinks(&mut desk, &silent).await,
+        "claude-opus-5-5 medium",
+        "it was answered since then, and that is newer"
+    );
+    assert_eq!(thinks(&mut desk, &same).await, "claude-opus-5-5 medium");
 }
 
 /// The model of the last chat went on to the next one until then, and nobody said so.
@@ -356,9 +475,8 @@ async fn after_the_update_the_model_that_was_taken_last_is_the_usual_one_and_tha
     forget(&desk.data);
     desk.restart();
     assert_eq!(desk.core.setting("minds"), Some(json!({ "claude": { "model": "claude-opus-4-6" } })));
-    // Nobody had chosen it in that chat, so it goes along when the usual one changes. Another one stays.
     let model = |chat: &Chat| desk.core.chat(&chat.id).unwrap().members.remove(0).model;
-    assert_eq!((model(&older), model(&last)), (some("haiku"), None));
+    assert_eq!((model(&older), model(&last)), (some("haiku"), some("claude-opus-4-6")), "no chat has changed");
     assert_eq!(desk.core.setting("mindsAreNew"), Some(json!(true)));
     desk.core
         .set(&[("minds".to_owned(), Value::Null), ("mindsAreNew".to_owned(), Value::Null)].into_iter().collect())
@@ -368,6 +486,38 @@ async fn after_the_update_the_model_that_was_taken_last_is_the_usual_one_and_tha
         desk.core.setting("minds").is_none() && desk.core.setting("mindsAreNew").is_none(),
         "the person has said no"
     );
+}
+
+/// Up to 0.16 a chat had a model written into it only when somebody had ever chosen one. The older ones simply went on.
+#[test(flavor = "multi_thread")]
+async fn after_the_update_the_first_message_in_an_old_chat_goes_to_the_model_that_it_had() {
+    let mut desk = Desk::new().await;
+    for (account, had, words) in [
+        ("claude/own", "claude-opus-4-6".to_owned(), "claude-opus-4-6 medium"),
+        ("codex/own", json!({ "model": "gpt-5.5", "effort": "low" }).to_string(), "gpt-5.5 low"),
+        ("antigravity/own", "gemini-4-low".to_owned(), "gemini-4 low"),
+    ] {
+        known(&mut desk, account).await;
+        // With the settings of the program Codex takes its model from them each time, before the update as well.
+        let new = NewMember { mode: Mode::Ask, ..member(account) };
+        let old = desk.core.create_chat(&desk.project, &[new], None).unwrap();
+        let id = old.members[0].id.clone();
+        thinks(&mut desk, &old).await;
+        desk.falls(&old).await;
+        std::fs::write(kept_by_the_stand_in(&desk, &id), had).unwrap();
+        let last = desk.chat(&[account]);
+        choose(&desk, &last.members[0].id, Some("haiku"), None);
+        desk.say(&last, "привет");
+        desk.turns(&[&last.members[0].id]).await;
+        let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+        disk.execute("DELETE FROM own WHERE name = 'minds taken over' OR name = 'mind ' || ?", [&id]).unwrap();
+        drop(disk);
+        desk.core.set(&[("minds".to_owned(), Value::Null)].into_iter().collect()).unwrap();
+        desk.restart();
+        let program = account.split('/').next().unwrap();
+        assert_eq!(desk.core.setting("minds").unwrap()[program]["model"], "haiku", "{account}");
+        assert_eq!(thinks(&mut desk, &old).await, words, "{account}");
+    }
 }
 
 /// After a start every program is asked anew, and that takes some seconds.
@@ -410,5 +560,5 @@ async fn whoever_opens_an_old_chat_sees_what_it_goes_on_with_before_the_first_an
     choose(&desk, &member, Some("opus"), Some("low"));
     thinks(&mut desk, &chat).await;
     desk.core.learn_minds(&chat.id).unwrap();
-    assert_eq!(keeps(&desk), None);
+    assert_eq!(keeps(&desk), Some(mind("opus", "")));
 }

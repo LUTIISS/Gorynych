@@ -31,6 +31,7 @@ import type {
   Outside,
   Pauses,
   Project,
+  Provider,
   Push,
   Question,
   Repeat,
@@ -270,8 +271,12 @@ export class MockCore {
     this.events = world.events ?? [];
     this.devices = world.devices ?? [device("mac", "Mac")];
     this.folders = world.folders ?? {};
-    // Whoever is at it when the page opens has said long ago what works.
-    for (const member of this.state.chats.flatMap(({ members }) => members)) if (member.state !== "idle") member.works = this.minds.of(member);
+    // Whoever is at it when the page opens has said long ago what works. And whoever has ever answered goes on with the model of that answer.
+    const answered = new Set(this.events.map(({ memberId }) => memberId));
+    for (const member of this.state.chats.flatMap(({ members }) => members)) {
+      if (member.state !== "idle") member.works = this.minds.of(member);
+      if (answered.has(member.id)) member.keeps = { model: this.minds.of(member).model };
+    }
   }
 
   // Life of the server
@@ -568,7 +573,10 @@ export class MockCore {
     Object.assign(member, change);
     if (member.state === "idle") member.works = undefined;
     // Its program says it as soon as it begins.
-    else if (member.state === "working") member.works ??= this.minds.of(member);
+    else if (member.state === "working") {
+      member.works ??= this.minds.of(member);
+      member.keeps = { ...member.keeps, model: member.works.model };
+    }
     this.pushChat(member.chatId);
   }
 
@@ -1142,6 +1150,8 @@ export class MockCore {
         if (model !== undefined || effort !== undefined) this.setMember(id, { later: this.minds.isLater(this.member(id)) || undefined });
         return this.member(id);
       }
+      case "GET minds/:id":
+        return this.minds.others(url.searchParams.get("provider") as Provider);
       case "POST minds/:id":
         if (id === "everywhere") return this.minds.everywhere(body.provider);
         this.minds.back(body as unknown as HadMind[]);

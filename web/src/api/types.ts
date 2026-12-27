@@ -33,9 +33,11 @@ export interface Works {
   effort?: string;
 }
 
-/** What a member had of its own before it was given the usual. */
+/** What a member does that is not as usual, and has again when it is given back. */
 export interface HadMind extends Mind {
   id: string;
+  /** As usual would be another model for a conversation that has begun, and that one has to read all of it. */
+  anew?: true;
 }
 
 export interface LimitWindow {
@@ -218,12 +220,12 @@ export interface Member {
   accountId: string;
   provider: Provider;
   accountName: string;
-  /** What was chosen for this one. Without it the usual of its program holds, the setting `minds`. */
+  /** What was chosen for this one. Without it a conversation keeps its model, and the rest is as usual: the setting `minds`. */
   model?: string;
   effort?: string;
   /** What works in the answer that is being written, as the program has said it. */
   works?: Mind;
-  /** What its conversation goes on with: the model and the effort, each as long as nobody has ever said which to take. */
+  /** What its conversation goes on with by itself: the model that it has, and its effort as long as nobody has ever said which to take. */
   keeps?: Mind;
   mode: Mode;
   /** "waiting" means it has asked the person something. */

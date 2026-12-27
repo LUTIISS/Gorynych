@@ -990,8 +990,11 @@ async fn a_model_and_its_effort_are_chosen_with_a_chat_and_for_one_member_and_al
     let path = format!("/api/members/{}", claude["id"].as_str().unwrap());
     let changed = send("PATCH", &path, json!({ "effort": "low" })).await.body;
     assert_eq!((&changed["model"], &changed["effort"]), (&json!("opus"), &json!("low")), "the other one stays");
+    let others = async || desk.look(&phone, "/api/minds/others?provider=claude").await.body;
+    assert_eq!(others().await, json!([{ "id": claude["id"], "model": "opus", "effort": "low" }]));
     let had = send("POST", "/api/minds/everywhere", json!({ "provider": "claude" })).await.body;
     assert_eq!(had, json!([{ "id": claude["id"], "model": "opus", "effort": "low" }]));
+    assert_eq!(others().await, json!([]));
     let member = async || desk.look(&phone, "/api/state").await.body["chats"][0]["members"][0].clone();
     assert!(member().await.get("effort").is_none() && member().await.get("model").is_none());
     assert_eq!(send("POST", "/api/minds/back", had).await.status, StatusCode::OK);

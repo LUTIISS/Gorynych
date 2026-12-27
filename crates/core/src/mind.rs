@@ -1,6 +1,10 @@
 //! Which model works, and how hard it thinks. For the person that is one decision. It can be made for one member of a chat, or once for
-//! everybody of a program who has nothing of its own: the setting `minds`. Whatever nobody has decided the program does as it is set up on this
-//! Mac, and `checks.rs` asks it what that is. `web/src/mind/mind.ts` goes by the same rule, so the page says beforehand what will work.
+//! everybody of a program: the setting `minds`. Whatever nobody has decided the program does as it is set up on this Mac, and `checks.rs` asks it
+//! what that is. `web/src/mind/mind.ts` goes by the same rule, so the page says beforehand what will work.
+//!
+//! A conversation keeps its model until the person names another one. With another one Claude reads all of it again, and Codex 0.178.0 made a
+//! summary of it before it went from gpt-5.5 to gpt-6 (tried on 2026-12-27). So the usual model is for new conversations, and only the usual effort,
+//! with which nothing is lost, holds for those that have begun as well.
 //!
 //! What has really worked only the program knows. It says so (`Out::Works`), and that stands at the answer.
 //!
@@ -78,7 +82,7 @@ pub struct Beside {
     /// What its conversation has worked with last, by the names of the program.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub works: Option<Mind>,
-    /// What it was told to take then. A conversation goes on with that, also when nobody wants it any more.
+    /// What it was told to take when it began, or with its last message. The model stays that one.
     #[serde(skip_serializing_if = "Mind::is_empty")]
     pub told: Mind,
 }
@@ -151,24 +155,39 @@ fn found<'a>(models: &'a [Model], id: &str) -> Option<(&'a Model, Option<&'a str
 /// How Claude Code calls its own choice in its list. It is the same as choosing nothing.
 const PROGRAMS_OWN: &str = "default";
 
+/// The name that a model has in the list, however it was called.
+fn listed(models: &[Model], id: String) -> String {
+    found(models, &id).map(|(model, _)| model.id.clone()).unwrap_or(id)
+}
+
+/// The usual one may be one that this subscription does not have.
+fn is_there(models: &[Model], id: &str) -> bool {
+    models.is_empty() || found(models, id).is_some()
+}
+
+/// A choice by the names of the list, with the level apart also where it was a part of the name.
+fn in_parts(models: &[Model], Mind { model, effort }: Mind) -> Mind {
+    let model = model.filter(|id| !id.is_empty() && id != PROGRAMS_OWN);
+    let level = model.as_ref().and_then(|id| found(models, id)?.1.map(str::to_owned));
+    Mind { model: model.map(|id| listed(models, id)), effort: effort.or(level) }
+}
+
 /// What the program is told. The choice for this one counts before the usual one, and what is missing here it does as it is set up.
 ///
-/// `had`: what its conversation was told until now. When that is not wanted any more, it has to hear by name what the program takes by itself. One to
-/// which nobody has said anything goes on with the model that it has.
+/// `had`: what its conversation was told until now. The model stays that one, and an effort that nobody wants any more is taken back by saying by
+/// name what the program does by itself. Where nobody has ever named a model none is named now either, and the conversation goes on with the one that
+/// it has: `settings_of` leaves the usual one out.
 pub fn decide(own: &Mind, usual: &Mind, had: &Beside, account: &Account) -> Mind {
     let models = account.models.as_slice();
-    let known = |id: &str| found(models, id);
-    let is_named = |id: &&String| !id.is_empty() && *id != PROGRAMS_OWN;
-    // What was chosen here stays, also when it has left the list. The usual one may be one that this subscription does not have.
-    let usual_model = || usual.model.as_ref().filter(is_named).filter(|id| models.is_empty() || known(id).is_some());
-    let named = own.model.as_ref().filter(is_named).or_else(usual_model);
-    let named = named.or_else(|| had.told.model.as_ref().and(account.usual.as_ref()));
+    let known = |id: &String| found(models, id).map(|(model, _)| model);
+    let [own, usual] = [own, usual].map(|mind| in_parts(models, mind.clone()));
+    // What it has already stays, also when it has left the list.
+    let usual_model = usual.model.filter(|id| is_there(models, id));
+    let named = own.model.or_else(|| had.told.model.clone()).or(usual_model);
     let its_own = || had.works.as_ref().and_then(|works| works.model.as_ref());
-    let of = named.or_else(its_own).or(account.usual.as_ref()).and_then(|id| known(id));
-    let (model, level) = of.unzip();
+    let model = named.as_ref().or_else(its_own).or(account.usual.as_ref()).and_then(known);
     let itself = || model.and_then(|model| model.usual.clone());
-    let chosen = own.effort.clone().or(level.flatten().filter(|_| named.is_some()).map(str::to_owned));
-    let wanted = chosen.or_else(|| usual.effort.clone()).or_else(|| had.told.effort.as_ref().and(itself()));
+    let wanted = own.effort.or(usual.effort).or_else(|| had.told.effort.as_ref().and(itself()));
     let effort = match model {
         Some(model) => wanted.and_then(|wanted| fitting(&model.levels, &wanted)),
         // Right after a start nobody has said yet what there is. It was in the list when it was chosen.
@@ -177,8 +196,7 @@ pub fn decide(own: &Mind, usual: &Mind, had: &Beside, account: &Account) -> Mind
     // There every level is a model of its own, so one has to be named with it.
     let has_to_be_named = account.provider == Provider::Antigravity && named.is_some();
     let effort = effort.or_else(|| itself().filter(|_| has_to_be_named));
-    let name = |id: &String| known(id).map_or_else(|| id.clone(), |(model, _)| model.id.clone());
-    Mind { model: named.map(name), effort }
+    Mind { model: named.map(|id| listed(models, id)), effort }
 }
 
 /// The setting, out of what was known before there was one: a model for each program.
@@ -277,12 +295,6 @@ pub(crate) fn lightly(account: &Account, model: Option<&str>) -> Mind {
     Mind { model: Some(found.id.clone()), effort: level.map(str::to_owned) }
 }
 
-/// Whether this is another choice than the usual one. The same said once more is none.
-fn differs(own: &Mind, usual: &Mind) -> bool {
-    let is_another = |own: &Option<String>, usual: &Option<String>| own.is_some() && own != usual;
-    is_another(&own.model, &usual.model) || is_another(&own.effort, &usual.effort)
-}
-
 impl Mind {
     fn is_empty(&self) -> bool {
         *self == Self::default()
@@ -307,9 +319,11 @@ impl Inner {
 
     /// What the program of a member is started with at this moment.
     pub(crate) fn settings_of(&self, member: &MemberRow) -> Settings {
-        let own = Mind { model: member.model.clone(), effort: member.beside.effort.clone() };
-        let usual = self.usual_mind(member.account.provider);
-        Settings { mind: decide(&own, &usual, &member.beside, &self.account_of(member)), mode: member.mode }
+        let account = self.account_of(member);
+        let mut usual = in_parts(&account.models, self.usual_mind(member.account.provider));
+        // The usual model is for conversations that begin.
+        usual.model = usual.model.filter(|_| member.session.is_none());
+        Settings { mind: decide(&own_of(member), &usual, &member.beside, &account), mode: member.mode }
     }
 
     /// For the pages: what works in the answer that is being written.
@@ -318,14 +332,12 @@ impl Inner {
         member.beside.works.clone().filter(|_| is_said)
     }
 
-    /// For the pages: what a conversation goes on with, each part as long as nobody has ever said which to take.
+    /// For the pages: what a conversation goes on with by itself. Its model stays, and its effort only as long as nobody has ever said which to take.
     pub(crate) fn keeps_of(member: &MemberRow) -> Option<Mind> {
         let Beside { works, told, .. } = &member.beside;
-        let works = works.as_ref().filter(|_| member.session.is_some())?;
-        let keeps = Mind {
-            model: works.model.clone().filter(|_| told.model.is_none()),
-            effort: works.effort.clone().filter(|_| told.effort.is_none()),
-        };
+        let works = works.clone().filter(|_| member.session.is_some()).unwrap_or_default();
+        let effort = works.effort.filter(|_| told.effort.is_none());
+        let keeps = Mind { model: told.model.clone().or(works.model), effort };
         (!keeps.is_empty()).then_some(keeps)
     }
 
@@ -382,12 +394,20 @@ pub struct MindChange {
     pub effort: Option<Option<String>>,
 }
 
-/// What a member had of its own before it was given the usual.
+/// What a member does that is not as usual, and has again when it is given back.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Had {
     pub id: String,
     #[serde(flatten)]
     pub mind: Mind,
+    /// As usual would be another model for a conversation that has begun, and that has its price.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anew: bool,
+}
+
+/// What was chosen for this one.
+fn own_of(member: &MemberRow) -> Mind {
+    Mind { model: member.model.clone(), effort: member.beside.effort.clone() }
 }
 
 impl Core {
@@ -395,18 +415,23 @@ impl Core {
     /// it into the file of the conversation. Whoever was ever told which model to take is told it with every message, and needs no such look.
     pub fn learn_minds(&self, chat: &str) -> Result<()> {
         let members = self.lock().store.members(chat)?;
-        for member in members.iter().filter(|member| !member.busy && member.beside.told.model.is_none()) {
-            let Some(works) = self.last_of(member) else { continue };
-            let inner = self.lock();
-            // Meanwhile its program may have said something, and that is newer.
-            let is_as_it_was = inner.store.member(&member.id)?.is_some_and(|now| now.beside == member.beside);
-            if is_as_it_was && member.beside.works.as_ref() != Some(&works) {
-                inner.store.write(|to| {
-                    to.keep_beside(&member.id, &Beside { works: Some(works), ..member.beside.clone() })?;
-                    to.tell(Push::Chat { chat: inner.chat(chat)? });
-                    Ok(())
-                })?;
-            }
+        members.iter().filter(|member| member.beside.told.model.is_none()).try_for_each(|member| self.look_up(member))
+    }
+
+    fn look_up(&self, member: &MemberRow) -> Result<()> {
+        if member.busy {
+            return Ok(());
+        }
+        let Some(works) = self.last_of(member) else { return Ok(()) };
+        let inner = self.lock();
+        // Meanwhile its program may have said something, and that is newer.
+        let is_as_it_was = inner.store.member(&member.id)?.is_some_and(|now| now.beside == member.beside);
+        if is_as_it_was && member.beside.works.as_ref() != Some(&works) {
+            inner.store.write(|to| {
+                to.keep_beside(&member.id, &Beside { works: Some(works), ..member.beside.clone() })?;
+                to.tell(Push::Chat { chat: inner.chat(&member.chat)? });
+                Ok(())
+            })?;
         }
         Ok(())
     }
@@ -439,32 +464,56 @@ impl Core {
         chat.members.into_iter().find(|member| member.id == id).context("no member")
     }
 
-    /// All chats of a program take the usual one, now and whenever it changes. What they had is given back, so that this can be undone.
-    pub fn all_as_usual(self: &Arc<Self>, provider: Provider) -> Result<Vec<Had>> {
+    /// Everybody of a program who does something else than usual.
+    pub fn others(&self, provider: Provider) -> Result<Vec<Had>> {
+        self.learn_of(provider)?;
         let inner = self.lock();
         let usual = inner.usual_mind(provider);
-        let own = |member: &MemberRow| Mind { model: member.model.clone(), effort: member.beside.effort.clone() };
-        let theirs: Vec<MemberRow> = inner
-            .store
-            .everyone()?
-            .into_iter()
-            .filter(|one| one.account.provider == provider && !own(one).is_empty())
-            .collect();
-        let had = theirs.iter().map(|member| Had { id: member.id.clone(), mind: own(member) });
-        let had = had.filter(|had| differs(&had.mind, &usual)).collect();
-        inner.give_minds(theirs.iter().map(|member| (member, Mind::default())))?;
-        Ok(had)
+        let everyone = inner.store.everyone()?;
+        let theirs = everyone.iter().filter(|member| member.account.provider == provider);
+        Ok(theirs.filter_map(|member| inner.beside_the_usual(member, &usual).0).collect())
+    }
+
+    /// All chats of a program do as usual from now on. What they had is given back, so that this can be undone.
+    pub fn all_as_usual(self: &Arc<Self>, provider: Provider) -> Result<Vec<Had>> {
+        self.learn_of(provider)?;
+        let inner = self.lock();
+        let usual = inner.usual_mind(provider);
+        let mut everyone = inner.store.everyone()?;
+        everyone.retain(|member| member.account.provider == provider);
+        let (had, needs): (Vec<_>, Vec<_>) =
+            everyone.iter().map(|member| inner.beside_the_usual(member, &usual)).unzip();
+        inner.give_minds(everyone.iter().zip(needs).filter(|(member, needs)| own_of(member) != *needs))?;
+        Ok(had.into_iter().flatten().collect())
     }
 
     /// Everybody gets back what they had. Whoever has left since, or was given something else, is passed over.
     pub fn as_they_were(self: &Arc<Self>, had: &[Had]) -> Result<()> {
         let inner = self.lock();
         let mut theirs = Vec::new();
-        for Had { id, mind } in had {
-            let is_untouched = |member: &MemberRow| member.model.is_none() && member.beside.effort.is_none();
+        for Had { id, mind, .. } in had {
+            let is_untouched = |member: &MemberRow| {
+                own_of(member) == inner.beside_the_usual(member, &inner.usual_mind(member.account.provider)).1
+            };
             theirs.extend(inner.store.member(id)?.filter(is_untouched).map(|member| (member, mind.clone())));
         }
         inner.give_minds(theirs.iter().map(|(member, mind)| (member, mind.clone())))
+    }
+
+    /// Conversations that nobody has opened since the update: which model they have stands in their files. It only matters once there is a usual one.
+    fn learn_of(&self, provider: Provider) -> Result<()> {
+        let everyone = {
+            let inner = self.lock();
+            if inner.usual_mind(provider).model.is_none() {
+                return Ok(());
+            }
+            inner.store.everyone()?
+        };
+        let is_unknown = |member: &&MemberRow| {
+            let Beside { works, told, .. } = &member.beside;
+            member.account.provider == provider && works.is_none() && told.model.is_none()
+        };
+        everyone.iter().filter(is_unknown).try_for_each(|member| self.look_up(member))
     }
 
     /// What the program has said that it works with, in its own names.
@@ -510,7 +559,8 @@ impl Core {
     }
 
     /// Until now a new chat took the model of the last one, and nobody said so. That is the usual one from now on, so nothing changes for anybody
-    /// by an update. Only once, and only where there are chats: whoever begins with this version has nothing to take over.
+    /// by an update: the old chats keep what they have. Only once, and only where there are chats: whoever begins with this version has nothing to
+    /// take over.
     pub(crate) fn take_over_minds(&self) -> Result<()> {
         let inner = self.lock();
         if inner.store.own(TAKEN_OVER)?.is_some() {
@@ -529,21 +579,11 @@ impl Core {
             }
         }
         let has_chats = !chats.is_empty();
-        // It was written into every chat, and nobody had chosen it there. Now they go along when the usual one changes.
-        let is_the_same = |member: &MemberRow| {
-            let usual = usual.get(&member.account.provider).and_then(Option::as_deref);
-            member.model.as_deref().is_some_and(|model| model == PROGRAMS_OWN || Some(model) == usual)
-        };
-        let along: Vec<MemberRow> = inner.store.everyone()?.into_iter().filter(is_the_same).collect();
         let usual = of_models(usual.into_iter().filter_map(|(provider, model)| Some((provider, model?))));
+        let kept = inner.store.settings()?;
         inner.store.write(|to| {
-            if !to.settings()?.contains_key(USUAL) {
-                if let Some(usual) = &usual {
-                    to.set(USUAL, Some(usual))?;
-                }
-                for member in &along {
-                    to.set_mind(member, &Mind { model: None, effort: member.beside.effort.clone() })?;
-                }
+            if let Some(usual) = usual.filter(|_| !kept.contains_key(USUAL)) {
+                to.set(USUAL, Some(&usual))?;
             }
             if has_chats {
                 to.set(IS_NEW, Some(&true.into()))?;
@@ -554,6 +594,30 @@ impl Core {
 }
 
 impl Inner {
+    /// What a member does that is not as usual, if there is anything, and what it has to have of its own so as to do as usual. The effort goes along
+    /// by itself, and so does the model of whoever has not begun. A conversation keeps its model, so there the usual one has to be named.
+    fn beside_the_usual(&self, member: &MemberRow, usual: &Mind) -> (Option<Had>, Mind) {
+        let Account { models, usual: of_the_program, .. } = self.account_of(member);
+        let [own, usual] = [own_of(member), usual.clone()].map(|mind| in_parts(&models, mind));
+        let kept = Self::keeps_of(member).and_then(|keeps| keeps.model).map(|model| listed(&models, model));
+        let has_begun = kept.is_some() || member.session.is_some();
+        let usual_model = usual.model.filter(|id| is_there(&models, id));
+        // As long as nobody has said which model is usual, nobody misses it in an old conversation either.
+        let is_asked = own.model.is_some() || usual_model.is_some();
+        let usual_model = usual_model.or(of_the_program.map(|id| listed(&models, id)));
+        let needs = usual_model.clone().filter(|model| has_begun && is_asked && kept.as_ref() != Some(model));
+
+        let by_itself = if has_begun { kept.clone() } else { usual_model };
+        let [now, then] = [own.model.clone(), needs.clone()].map(|model| model.or_else(|| by_itself.clone()));
+        let is_another = now != then;
+        let thinks_else = own.effort.is_some() && own.effort != usual.effort;
+        let anew = is_another && has_begun && then != kept;
+        // By its name also where nobody has ever named it. Then it is that one again, whatever has answered in between.
+        let mind = Mind { model: if is_another { now } else { own.model }, effort: own.effort };
+        let had = (is_another || thinks_else).then(|| Had { id: member.id.clone(), mind, anew });
+        (had, Mind { model: needs, effort: None })
+    }
+
     fn give_minds<'a>(&self, all: impl Iterator<Item = (&'a MemberRow, Mind)>) -> Result<()> {
         self.store.write(|to| {
             let mut chats = Vec::new();
@@ -683,13 +747,18 @@ mod tests {
     /// Tried with Claude Code 2.1.332 and Codex 0.178.0 on 2026-12-27, with a model that only pretends: a conversation that is taken up goes on with
     /// the model that it had last, whatever the settings say by now. Codex keeps the effort as well.
     #[test]
-    fn whoever_takes_a_choice_back_gets_what_the_program_takes_by_itself_and_not_the_last_one() {
+    fn a_conversation_keeps_its_model_and_an_effort_that_is_not_wanted_any_more_is_taken_back() {
         let had = |told: Mind| Beside { works: Some(mind("full-older", "max")), told, ..new() };
         let both = had(mind("older", "max"));
-        assert_eq!(decide(&NOTHING, &NOTHING, &both, &claude()), mind("opus", "xhigh"));
-        assert_eq!(decide(&mind("", "low"), &NOTHING, &both, &claude()), mind("opus", "low"));
-        assert_eq!(decide(&NOTHING, &mind("older", ""), &both, &claude()), mind("older", "high"));
-        // It goes on with the model that it has, and the levels of that one count.
+        assert_eq!(decide(&NOTHING, &NOTHING, &both, &claude()), mind("older", "high"));
+        assert_eq!(
+            decide(&NOTHING, &mind("opus", "low"), &both, &claude()),
+            mind("older", "low"),
+            "it is for new ones"
+        );
+        assert_eq!(decide(&mind("opus", ""), &NOTHING, &both, &claude()), mind("opus", "xhigh"), "the person says so");
+        assert_eq!(decide(&NOTHING, &NOTHING, &had(mind("gone", "")), &claude()), mind("gone", ""));
+        // Nobody has ever named a model here, so nobody does now, and the levels of the one that it has count.
         assert_eq!(
             decide(&NOTHING, &NOTHING, &had(mind("", "max")), &claude()),
             mind("", "high"),
@@ -705,6 +774,8 @@ mod tests {
             account(Provider::Antigravity, vec![model("gemini-4", &["low", "high"], Some("high"))], Some("gemini-4"));
         assert_eq!(decide(&mind("gemini-4", ""), &NOTHING, &new(), &google), mind("gemini-4", "high"));
         assert_eq!(decide(&mind("gemini-4-low", ""), &mind("", "high"), &new(), &google), mind("gemini-4", "low"));
+        // With the update such a name has become the usual one, and since then the person has said how hard it is to think.
+        assert_eq!(decide(&NOTHING, &mind("gemini-4-low", "high"), &new(), &google), mind("gemini-4", "high"));
         assert_eq!(decide(&NOTHING, &NOTHING, &new(), &google), NOTHING, "nobody has chosen anything");
     }
 

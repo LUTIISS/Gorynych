@@ -420,7 +420,7 @@ impl Work {
         }
         match out {
             Out::Session(session) => {
-                core.set_session(&id, Some(&session));
+                core.begins(&id, &session, &self.settings.mind);
                 self.session = Some(session);
                 if self.busy && self.asks.is_empty() {
                     core.set_state(&id, MemberState::Working);
@@ -437,7 +437,7 @@ impl Work {
             Out::SessionLost => {
                 self.agent = None;
                 self.take_back();
-                core.set_session(&id, None);
+                core.lost_session(&id);
                 self.session = None;
                 if self.stopping {
                     return self.finish(TurnStatus::Stopped, None);

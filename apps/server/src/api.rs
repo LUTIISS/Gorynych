@@ -261,6 +261,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/members/{id}/again", post(again))
         .route("/members/{id}/answer", post(answer_message))
         .route("/members/{id}/terminal", get(for_terminal))
+        .route("/minds/others", get(other_minds))
         .route("/minds/everywhere", post(minds_everywhere))
         .route("/minds/back", post(minds_back))
         .route("/sessions", get(sessions))
@@ -725,7 +726,12 @@ struct Whose {
     provider: Provider,
 }
 
-/// Nobody of this program has anything of their own any more. The answer is what they had, for whoever wants it back.
+/// Who does something else than usual. It may look into conversations that nobody has opened for long.
+async fn other_minds(State(server): Shared, Query(of): Query<Whose>) -> Answer<Vec<Had>> {
+    Ok(Json(tokio::task::spawn_blocking(move || server.core.others(of.provider)).await??))
+}
+
+/// Everybody of this program does as usual from now on. The answer is what they had, for whoever wants it back.
 async fn minds_everywhere(State(server): Shared, Json(of): Json<Whose>) -> Answer<Vec<Had>> {
     Ok(Json(tokio::task::spawn_blocking(move || server.core.all_as_usual(of.provider)).await??))
 }
