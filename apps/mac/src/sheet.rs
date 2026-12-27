@@ -10,7 +10,8 @@ use gorynych_core::papers::opens_in_its_program;
 use gorynych_core::{note, word};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSWindow, NSWorkspace,
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSWindow, NSWindowStyleMask,
+    NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSString, NSURL, NSURLQuarantinePropertiesKey};
 use tao::dpi::LogicalSize;
@@ -168,8 +169,18 @@ impl Sheet {
         self.window.set_focus();
     }
 
+    /// The page stays as it is. A window that fills the screen has a desk of its own there: only taken off it, it would leave that one behind, black and
+    /// empty. When it closes, macOS clears the desk away and goes back to the one before, and next time the window opens in its usual size.
     pub fn hide(&self) {
-        self.window.set_visible(false);
+        let window = self.native();
+        if !window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+            return self.window.set_visible(false);
+        }
+        // For tao a window that closes is gone, and it would not listen to it any more. It never throws one away by itself.
+        let listener = window.delegate();
+        window.setDelegate(None);
+        window.close();
+        window.setDelegate(listener.as_deref());
     }
 
     pub fn is_in_front(&self) -> bool {
