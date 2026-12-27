@@ -140,6 +140,11 @@ seen elsewhere.
 the app is back after a crash, no test of the parts can see. `scripts/desktop/behaves.sh` opens the app that was just built on a Mac of GitHub, presses
 and looks there (`scripts/desktop/behaves.ts`), with every push that touches the app (`.github/workflows/mac.yml`).
 
+**An iPhone in the home network.** Whether iOS believes the certificate of a Mac, and whether its Settings say what the three steps say, only iOS knows.
+`.github/workflows/iphone.yml`, started by hand in either language, lets an iPhone of the simulator go the whole way on a Mac of GitHub: a hand
+(`scripts/iphone`) reads the steps in Safari, installs the profile, switches the trust on and comes in with a link and a face. Every screen of it lies in
+the run. Do it after a change of the certificate or the steps, and with a new iOS.
+
 **A film of the real desktop.** Nobody can film the companion on a Mac that somebody works at. So `.github/workflows/desktop.yml`, started by hand,
 does it on a Mac of GitHub: `scripts/desktop/film.sh` makes a display as sharp as that of a MacBook, installs the released app, opens an invented
 shop in Safari, and `scripts/desktop/stage.ts` directs what the hand and the agents do. The hand really moves the pointer and types, so

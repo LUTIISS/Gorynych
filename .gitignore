@@ -9,3 +9,7 @@ node_modules
 
 # Notes and pictures that stay on this Mac
 /_handoff
+
+# What Xcode writes beside its projects
+xcuserdata
+project.xcworkspace
