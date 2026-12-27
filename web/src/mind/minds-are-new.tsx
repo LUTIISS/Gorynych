@@ -74,7 +74,11 @@ export function MindsAreNew({ subjects, onLook }: { subjects: Subject[]; onLook(
       <Stairs levels={only.now.model?.levels ?? []} value={only.now.level?.id} />
       <div className="min-w-0 flex-1 basis-48 py-1.5">
         <p className="font-medium text-pretty">{says()}</p>
-        <p className="text-pretty text-muted-foreground">{isAlone ? words.isNew(programNames[only.program.provider]) : words.areNew}</p>
+        <p className="text-pretty text-muted-foreground">
+          {isAlone ? words.isNew(programNames[only.program.provider]) : words.areNew}
+          {/* The press counts for every chat, so what it costs is said before it */}
+          {most ? ` ${words.costs}` : null}
+        </p>
       </div>
       {/* On a phone they stand under the words, with all of the width */}
       <span className="flex flex-wrap items-center gap-1 max-md:order-last max-md:w-full max-md:pb-1.5">

@@ -293,7 +293,7 @@ test("after the update one line at the first field says how hard it thinks now, 
   await page.goto(`${core.url}/chat/video`);
   const line = page.getByRole("status").filter({ hasText: "Теперь выбираешь ты." });
   await expect(line).toContainText("Claude сейчас думает на Medium");
-  await expect(line).toContainText("Так настроен Claude Code. Теперь выбираешь ты.");
+  await expect(line).toContainText("Так настроен Claude Code. Теперь выбираешь ты. Чем выше, тем дольше ждать и тем быстрее уходит лимит.");
   await expect.poll(() => core.state.settings.mindsAreNew ?? null).toBeNull();
   await expect(line).toBeVisible();
   await line.getByRole("button", { name: "Пусть думает на Max" }).click();
