@@ -74,11 +74,11 @@ done
 
 put_there() { sudo install -d -o root -g wheel -m 755 "$here"; sudo install -o root -g wheel -m 755 crates/core/src/lock.sh "$here/lock.sh"; }
 put_there
-lock close /Applications/Safari.app; is 'without a VPN it is not put up' 3 $?
+lock close agents /Applications/Safari.app; is 'without a VPN it is not put up' 3 $?
 is 'and nothing is written for it' no "$([ -e /etc/pf.anchors/$name ] && echo yes || echo no)"
 tunnel_up
-time lock close /Applications/Safari.app; is 'with a VPN it is' 0 $?
-sudo pfctl -sr 2> /dev/null; sudo pfctl -a $name -sr 2> /dev/null; sudo pfctl -a $name -t agents -T show 2> /dev/null | head -40; tail -4 /etc/pf.conf
+time lock close agents /Applications/Safari.app; is 'with a VPN it is' 0 $?
+sudo pfctl -sr 2> /dev/null; sudo pfctl -a $name -sr 2> /dev/null; sudo pfctl -a $name -t closed -T show 2> /dev/null | head -40; tail -4 /etc/pf.conf
 is 'through the VPN one gets there' yes "$(nc -z -G 5 160.79.104.10 443 > /dev/null 2>&1 && echo yes || echo no)"
 
 # --- the VPN falls ---
@@ -112,25 +112,11 @@ is 'and all is as it was' "$before" "$(now)"
 is 'nothing is left of it' '' "$(left)"
 
 put_there; tunnel_up
-lock close /Applications/Nobody.app; is 'it is put up once more' 0 $?
+lock close agents /Applications/Nobody.app; is 'it is put up once more' 0 $?
 for _ in $(seq 5); do lock keep; done
 is 'the app was thrown away, and the lock has gone with it' '' "$(left)"
 is 'here too all is as it was' "$before" "$(now)"
 tunnel_down
-
-# --- the same rules under the name of Apple ---
-
-if [ "${EXPLORE:-}" ]; then
-  tunnel_up
-  printf 'table <agents> { 160.79.104.0/23 %s }\nblock return out quick on en from any to <agents>\n' "$(echo $openai)" > "$work/rules"
-  sudo pfctl -E 2>&1 | grep Token; sudo pfctl -a com.apple/gorynych -f "$work/rules" 2>&1 | tail -1; sudo pfctl -a com.apple/gorynych -sr 2> /dev/null
-  tunnel_down
-  for one in $everybody; do
-    watch
-    said=$(visit "$one" https://claude.ai; visit "$one" https://chatgpt.com)
-    say "| under com.apple, $one | $(past) packets | $said |"
-  done
-fi
 
 say ''
 [ "$wrong" = 0 ] && say 'All as it should be.' || say "**$wrong are not as they should be.**"

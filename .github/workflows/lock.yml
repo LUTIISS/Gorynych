@@ -1,5 +1,5 @@
-# The lock that lets nobody on a Mac go to Anthropic and OpenAI past the VPN (crates/core/src/lock.sh), with the firewall of a real macOS. Every Monday
-# as well: the firewall is not something that Apple promises to anybody, and with a new macOS it may be another one.
+# The lock that lets nobody on a Mac go past the VPN (crates/core/src/lock.sh), with the firewall of a real macOS. Every Monday as well: the
+# firewall is not something that Apple promises to anybody, and with a new macOS it may be another one.
 name: Lock
 
 on:
@@ -10,9 +10,8 @@ on:
     - cron: "40 5 * * 1"
   workflow_dispatch:
     inputs:
-      explore:
-        description: also what happens with rules under another name
-        type: boolean
+      instead:
+        description: a script in base64 that runs instead of the trial, to look at something on a Mac that is thrown away
 
 permissions:
   contents: read
@@ -23,13 +22,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        macos: [macos-26, macos-15]
+        macos: ${{ fromJSON(inputs.instead && '["macos-26"]' || '["macos-26", "macos-15"]') }}
     runs-on: ${{ matrix.macos }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/lock/try.sh
+      - if: ${{ !inputs.instead }}
+        run: scripts/lock/try.sh
+      - if: ${{ inputs.instead }}
+        run: base64 -d <<< "$INSTEAD" > "$RUNNER_TEMP/instead.sh" && bash "$RUNNER_TEMP/instead.sh"
         env:
-          EXPLORE: ${{ inputs.explore && 'yes' || '' }}
+          INSTEAD: ${{ inputs.instead }}
