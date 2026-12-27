@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::common::Desk;
 
-fn git(folder: &Path, words: &[&str]) {
+pub fn git(folder: &Path, words: &[&str]) {
     let me = ["-c", "user.name=Тест", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null"];
     let done = Command::new("git").arg("-C").arg(folder).args(me).args(words).output().unwrap();
     assert!(done.status.success(), "{words:?}: {}", String::from_utf8_lossy(&done.stderr));

@@ -7,7 +7,7 @@ mod github;
 use std::collections::BTreeSet;
 
 use common::{Desk, member};
-use github::written;
+use github::{git, written};
 use gorynych_core::model::{LoginStep, Push};
 use gorynych_core::tasks::{Checks, Lacks, Task, Tasks};
 use serde_json::{Value, json};
@@ -76,6 +76,25 @@ async fn what_is_on_the_person_comes_from_everywhere_with_one_question() {
     let mine = desk.core.my_tasks(false).await.unwrap();
     assert_eq!(by_number(&mine, 3).chats, [chat.id], "its address tells which chat is about it");
     assert_eq!(desk.questions(), 1, "what lies on the Mac is no question to GitHub");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_task_belongs_to_the_folder_of_the_repository_and_not_to_a_working_copy_that_was_used_last() {
+    let desk = Desk::new().await;
+    desk.copy_of("studio/site");
+    // A working copy for something else stands on the list as a project of its own, and somebody works there.
+    let redesign = desk.folder.with_file_name("site-redesign");
+    git(&desk.folder, &["worktree", "add", "-q", "-b", "redesign", redesign.to_str().unwrap()]);
+    let redesign = desk.core.add_project(redesign.to_str().unwrap()).unwrap().id;
+    desk.core.create_chat(&redesign, &[member("claude/own")], None).unwrap();
+    let to_me = json!({ "assignees": to_me() });
+    desk.github(&json!({ "login": "me", "repositories": { "studio/site": {
+        "issues": [written("studio/site", "issues", 12, to_me.clone()), written("studio/site", "issues", 13, to_me)],
+    } } }));
+    let mine = desk.core.my_tasks(false).await.unwrap();
+    assert_eq!(by_number(&mine, 12).project_id.as_ref(), Some(&desk.project));
+    let read = desk.core.read_task(&by_number(&mine, 13).url, false).await.unwrap();
+    assert_eq!(read.task.project_id.as_ref(), Some(&desk.project));
 }
 
 #[test(flavor = "multi_thread")]

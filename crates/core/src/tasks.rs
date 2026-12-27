@@ -256,12 +256,16 @@ fn addresses_in(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// A repository, with how good this copy of it is for beginning something (`rank`).
+type Ranked = Option<(Repository, u8)>;
+
 /// What was heard the last time.
 #[derive(Default)]
 pub struct Heard {
     /// By project, and under an empty name what is on the person.
     kept: HashMap<String, Arc<tokio::sync::Mutex<Option<Kept>>>>,
-    places: HashMap<String, (Instant, Option<Repository>)>,
+    /// By folder.
+    places: HashMap<String, (Instant, Ranked)>,
     /// Which project a repository belongs to, by the name that it has now.
     pub(crate) projects: HashMap<String, String>,
     pub(crate) boards: boards::Heard,
@@ -427,11 +431,12 @@ impl Core {
         }
     }
 
-    /// Those of these projects, ids with folders, that are copies of a repository, in the same order.
+    /// Those of these projects, ids with folders, that are copies of a repository, in the same order. Only of several that are copies of one the best
+    /// comes first: a task that nobody has begun belongs there, and not where somebody has done another one last.
     pub(crate) async fn places(&self, projects: Vec<(String, String)>, anew: bool) -> Vec<(String, Repository)> {
         let few = Arc::new(Semaphore::new(6));
         let mut looking = JoinSet::new();
-        let mut found: Vec<(usize, String, Option<Repository>)> = Vec::new();
+        let mut found: Vec<(usize, String, Ranked)> = Vec::new();
         for (place, (project, folder)) in projects.into_iter().enumerate() {
             let known = self.heard_tasks().places.get(&folder).cloned();
             if let Some((_, repository)) = known.filter(|(when, _)| !anew && when.elapsed() < PLACE_FRESH) {
@@ -442,7 +447,11 @@ impl Core {
             looking.spawn(async move {
                 let _one = few.acquire_owned().await;
                 let repository = github::repository_of(Path::new(&folder)).await;
-                (place, project, folder, repository)
+                let ranked = repository.map(|repository| {
+                    let rank = rank(Path::new(&folder), &repository);
+                    (repository, rank)
+                });
+                (place, project, folder, ranked)
             });
         }
         while let Some(looked) = looking.join_next().await {
@@ -451,7 +460,9 @@ impl Core {
             found.push((place, project, repository));
         }
         found.sort_by_key(|(place, ..)| *place);
-        found.into_iter().filter_map(|(_, project, repository)| Some((project, repository?))).collect()
+        let found =
+            found.into_iter().filter_map(|(_, project, repository)| repository.map(|(is, rank)| (project, is, rank)));
+        best_first(found.collect())
     }
 
     /// What lies on the Mac about them changes all the time, so it is looked at every time.
@@ -497,9 +508,47 @@ impl Core {
     }
 }
 
+/// How good a copy of a repository is for beginning something new: the folder that has its name, then any other clone, and last a working copy that
+/// comes from one of those and was made for something else.
+fn rank(folder: &Path, repository: &Repository) -> u8 {
+    let own = repository.name.rsplit('/').next().unwrap_or_default();
+    let has_its_name = folder.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(own));
+    match folder.join(".git").is_file() {
+        true => 2,
+        false if has_its_name => 0,
+        false => 1,
+    }
+}
+
+fn best_first(mut places: Vec<(String, Repository, u8)>) -> Vec<(String, Repository)> {
+    for at in 0..places.len() {
+        let same = (at..places.len()).filter(|other| places[*other].1 == places[at].1);
+        let best = same.min_by_key(|other| places[*other].2).unwrap_or(at);
+        places[at..=best].rotate_right(1);
+    }
+    places.into_iter().map(|(project, repository, _)| (project, repository)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn of_several_copies_of_a_repository_the_one_that_all_others_come_from_is_the_first() {
+        let of = |name: &str| Repository { host: "github.com".into(), name: name.into() };
+        let place = |project: &str, name: &str, rank| (project.to_owned(), of(name), rank);
+        // In the order of their use: a working copy for some task was used last.
+        let places = vec![
+            place("redesign", "a/site", 2),
+            place("app", "a/app", 0),
+            place("clone", "a/site", 1),
+            place("site", "a/site", 0),
+        ];
+        let order = |places| best_first(places).into_iter().map(|(project, _)| project).collect::<Vec<_>>();
+        assert_eq!(order(places), ["site", "clone", "redesign", "app"]);
+        let places = vec![place("two", "a/site", 2), place("one", "a/site", 2)];
+        assert_eq!(order(places), ["two", "one"], "where none is better, the one that was used last");
+    }
 
     #[test]
     fn a_branch_belongs_to_the_task_whose_number_it_has() {

@@ -122,7 +122,10 @@ for one in $everybody; do echo "$one: $(visit "$one" https://example.com)"; done
 echo "a name: $(dig +short +time=2 +tries=1 apple.com 2>&1 | head -1)"
 is 'the VPN has fallen, and so many packets went out at all' 0 "$(past)"
 head -20 "$work/past"
-is 'the router beside this Mac answers' yes "$(ping -c 1 -t 3 "$router" > /dev/null 2>&1 && echo yes || echo no)"
+# This router answers no ping, so it only counts whether somebody gets to it.
+watch "icmp and dst host $router"
+ping -c 1 -t 2 "$router" > /dev/null 2>&1
+is 'one gets to the router beside this Mac' yes "$([ "$(past)" -gt 0 ] && echo yes || echo no)"
 watch "dst host $server"
 nc -u -w 1 $server 51820 <<< 'hello' > /dev/null 2>&1; nc -z -G 1 $server 443 > /dev/null 2>&1
 is 'the VPN can get to its server' yes "$([ "$(past)" -gt 0 ] && echo yes || echo no)"
