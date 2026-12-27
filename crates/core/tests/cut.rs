@@ -23,8 +23,12 @@ struct Alone {
 }
 
 impl Alone {
-    async fn with(desk: &Desk) -> Self {
-        Self { core: Some(desk.core.clone()), _turn: ALONE.lock().await }
+    /// The turn comes first: a core looks at the net and at the lock as soon as it is there.
+    async fn with(desk: impl Future<Output = Desk>) -> (Desk, Self) {
+        let turn = ALONE.lock().await;
+        let desk = desk.await;
+        let core = Some(desk.core.clone());
+        (desk, Self { core, _turn: turn })
     }
 }
 
@@ -56,8 +60,7 @@ async fn quiet(time: u64) {
 
 #[test(flavor = "multi_thread")]
 async fn whoever_is_in_the_middle_of_an_answer_stands_still_and_goes_on_with_the_same_words() {
-    let mut desk = Desk::new().await;
-    let _alone = Alone::with(&desk).await;
+    let (mut desk, _alone) = Alone::with(Desk::new()).await;
     let chat = desk.chat(&["claude/own", "codex/own"]);
     let ids: Vec<&str> = chat.members.iter().map(|one| one.id.as_str()).collect();
     desk.say(&chat, "медленно 12");
@@ -84,8 +87,7 @@ async fn whoever_is_in_the_middle_of_an_answer_stands_still_and_goes_on_with_the
 
 #[test(flavor = "multi_thread")]
 async fn what_is_said_while_the_net_is_cut_waits_and_is_answered_as_soon_as_it_is_open() {
-    let mut desk = Desk::new().await;
-    let _alone = Alone::with(&desk).await;
+    let (mut desk, _alone) = Alone::with(Desk::new()).await;
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
     desk.core.switch_net(true).unwrap();
@@ -105,8 +107,7 @@ async fn what_is_said_while_the_net_is_cut_waits_and_is_answered_as_soon_as_it_i
 #[test(flavor = "multi_thread")]
 async fn nobody_is_taken_for_dead_for_the_time_in_which_they_were_held() {
     // So long somebody rests before the program is closed.
-    let mut desk = Desk::with_patience(Duration::from_millis(600)).await;
-    let _alone = Alone::with(&desk).await;
+    let (mut desk, _alone) = Alone::with(Desk::with_patience(Duration::from_millis(600))).await;
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
     desk.say(&chat, "привет");
@@ -133,8 +134,7 @@ async fn nobody_is_taken_for_dead_for_the_time_in_which_they_were_held() {
 
 #[test(flavor = "multi_thread")]
 async fn an_app_that_is_opened_again_does_not_begin_to_talk_by_that() {
-    let mut desk = Desk::new().await;
-    let alone = Alone::with(&desk).await;
+    let (mut desk, alone) = Alone::with(Desk::new()).await;
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
     desk.core.switch_net(true).unwrap();
@@ -170,8 +170,7 @@ async fn becomes(desk: &Desk, by: Option<By>) {
 
 #[test(flavor = "multi_thread")]
 async fn without_the_vpn_nobody_goes_out_and_with_it_they_go_on() {
-    let mut desk = Desk::new().await;
-    let _alone = Alone::with(&desk).await;
+    let (mut desk, _alone) = Alone::with(Desk::new()).await;
     tunnel::pretend(Some(past()));
     let refused = desk.core.hold_to_the_vpn(true).unwrap_err();
     assert!(refused.to_string().contains("Сейчас VPN выключен"), "{refused}");
@@ -247,8 +246,7 @@ fn locked(desk: &Desk) -> Option<Lock> {
 
 #[test(flavor = "multi_thread")]
 async fn macos_closes_the_way_past_the_vpn_when_the_person_gives_the_password_and_says_why_not() {
-    let mut desk = Desk::new().await;
-    let _alone = Alone::with(&desk).await;
+    let (mut desk, _alone) = Alone::with(Desk::new()).await;
     lock::pretend(Some((PLACE.path().to_owned(), hands)));
     tunnel::pretend(Some(through([10, 8, 0, 2])));
 
@@ -293,8 +291,7 @@ async fn macos_closes_the_way_past_the_vpn_when_the_person_gives_the_password_an
 
 #[test(flavor = "multi_thread")]
 async fn a_lock_that_was_put_up_from_another_account_holds_the_agents_here_as_well() {
-    let desk = Desk::new().await;
-    let _alone = Alone::with(&desk).await;
+    let (desk, _alone) = Alone::with(Desk::new()).await;
     lock::pretend(Some((PLACE.path().to_owned(), hands)));
     tunnel::pretend(Some(through([10, 8, 0, 2])));
     std::fs::write(PLACE.path().join("scope"), "agents\n").unwrap();
