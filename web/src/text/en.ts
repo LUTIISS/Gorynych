@@ -23,7 +23,7 @@ const shortList = (names: string[]) => {
 
 export const en: Words = {
   modeNames: {
-    program: "As the program is set up",
+    program: "As set up in the program",
     ask: "Ask about everything",
     edits: "Edit on its own, ask about commands",
     auto: "Decide on its own",
@@ -41,7 +41,7 @@ export const en: Words = {
   },
 
   modeHints: {
-    program: "Follows the settings of the program itself.",
+    program: "Claude Code, Codex and Antigravity do as you have set them up yourself: ~/.claude/settings.json, ~/.codex/config.toml. Gorynych adds nothing to that.",
     ask: "Shows you every edit and every command first.",
     edits: "Changes files without asking, shows you commands first.",
     auto: "Edits and runs commands on its own. Asks before anything that cannot be undone: deleting what is not its own, git push, publishing, touching keys.",

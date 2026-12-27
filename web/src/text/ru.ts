@@ -81,7 +81,7 @@ const modeShortNames: Record<Mode, string> = {
 };
 
 const modeHints: Record<Mode, string> = {
-  program: "Берёт правила из настроек самой программы.",
+  program: "Claude Code, Codex и Antigravity делают так, как настроены у тебя сами: ~/.claude/settings.json, ~/.codex/config.toml. Горыныч ничего не добавляет.",
   ask: "Правки и команды сначала показывает тебе.",
   edits: "Меняет файлы без вопросов, команды показывает.",
   auto: "Правит и запускает команды сам. Спросит перед тем, что нельзя вернуть: удалить чужое, git push, опубликовать, трогать ключи.",
