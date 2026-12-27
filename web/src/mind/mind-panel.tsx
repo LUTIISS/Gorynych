@@ -38,7 +38,8 @@ export function MindPanel({ subjects, onChoose, isForAll }: MindPanelProps) {
   return (
     <div ref={box} className="flex min-h-0 flex-col">
       {subjects.map((subject, place) => (
-        <div key={subject.id} className={cn("flex flex-col", isAlone && "min-h-0", place > 0 && "mt-1")}>
+        // Alone it is no box of its own: where there is little room only the list of the models gives way, and after that all of it can be scrolled.
+        <div key={subject.id} className={cn(isAlone ? "contents" : "flex flex-col", place > 0 && "mt-1")}>
           {place > 0 ? <div className={menuLine} /> : null}
           <One
             subject={subject}

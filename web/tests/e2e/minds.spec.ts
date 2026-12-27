@@ -122,6 +122,28 @@ test("a new chat begins as usual, and what is chosen in it goes along with it", 
   await expect(button(page)).toHaveAccessibleName(says("Opus 5.6 Max"));
 });
 
+for (const [where, width, height] of [["on a phone that lies on its side", 844, 390], ["in a low window", 1280, 420]] as const) {
+  test(`${where} nothing in the panel lies on anything else, and all of it can be reached`, async ({ page, core }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${core.url}/chat/video`);
+    await button(page).click();
+    // Then it is as high as it can be: with two more buttons.
+    await step(scale(page), "Max").check({ force: true });
+    const forAll = panel(page).getByRole("button", { name: "Так во всех новых чатах" });
+    await expect(forAll).toBeAttached();
+    const over = await panel(page).evaluate((one) => {
+      const parts = [...one.querySelectorAll("[role=radiogroup], p, button")].filter((part) => part.closest("[role=radiogroup]") === null || part.matches("[role=radiogroup]"));
+      const boxes = parts.map((part) => ({ said: part.textContent!.slice(0, 30), ...part.getBoundingClientRect().toJSON() }) as DOMRect & { said: string });
+      return boxes.flatMap((box, place) => boxes.slice(place + 1).filter((next) => next.top < box.bottom - 1 && next.bottom > box.top + 1 && next.left < box.right && next.right > box.left).map((next) => `${box.said} | ${next.said}`));
+    });
+    expect(over).toEqual([]);
+    const lines = await panel(page).locator(".h-px").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+    expect(lines).toEqual([1, 1]);
+    await forAll.scrollIntoViewIfNeeded();
+    await expect(forAll).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test("in the middle of an answer it counts from the next message, and that is said", async ({ page, core }) => {
   core.actor("video").finish();
   await page.goto(`${core.url}/chat/video`);

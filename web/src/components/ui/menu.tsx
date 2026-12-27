@@ -31,7 +31,7 @@ export const menuItem = cn(
   "data-highlighted:bg-hover [&_svg]:size-4 [&_svg]:shrink-0",
 );
 
-export const menuLine = "mx-1.5 my-1 h-px bg-border";
+export const menuLine = "mx-1.5 my-1 h-px shrink-0 bg-border";
 
 /** The same actions behind a button and behind a right click, so that nobody has to know both ways. */
 type Kind = typeof DropdownMenu | typeof ContextMenu;
