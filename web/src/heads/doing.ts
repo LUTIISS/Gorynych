@@ -12,7 +12,7 @@ export function doingOf(member: Member, live: Live | undefined, isChecker: boole
 }
 
 export const postureOf: Record<Doing, Posture> = {
-  waits: "straight",
+  waits: "up",
   writes: "bowed",
   works: "bowed",
   checks: "narrow",

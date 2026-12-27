@@ -31,9 +31,10 @@ test("a head stands before a chat for everybody who works there, and how it hold
   core.actor("safari", 1).startTool({ id: "t", name: "Команда", title: "pnpm test" });
   await expect.poll(() => doing(page, "safari")).toEqual(["writes", "works"]);
 
-  // Whoever needs the person has it in its teeth, and stands first.
+  // Whoever needs the person asks with its fire, and is alone there: beside another head nobody could read that.
   core.actor("safari", 1).ask({ tool: "Команда", title: "git push" });
-  await expect.poll(() => doing(page, "safari")).toEqual(["waits", "writes"]);
+  await expect.poll(() => doing(page, "safari")).toEqual(["waits"]);
+  await expect(heads(page, "safari").locator(".fill-ball")).toBeVisible();
 });
 
 test("a head nods only while words come, and stands still the rest of the time", async ({ page, core, viewport }) => {

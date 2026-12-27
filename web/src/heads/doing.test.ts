@@ -8,7 +8,7 @@ const member = (id: string, more: Partial<Member> = {}) => ({ id, provider: "cla
 const live = (memberId: string, text: string, tool?: { id: string; name: string; title: string }) => ({ chatId: "c", memberId, block: 0, text, tool });
 
 describe("what a head does", () => {
-  it("holds what it asks in its teeth, whatever it has written before", () => {
+  it("asks, whatever it has written before", () => {
     expect(doingOf(member("a", { state: "waiting" }), live("a", "So far"), false)).toBe("waits");
   });
   it("bows while it writes and while it works, looks up while it thinks, and narrows its eye while it checks", () => {
