@@ -1,0 +1,35 @@
+# The lock that lets nobody on a Mac go to Anthropic and OpenAI past the VPN (crates/core/src/lock.sh), with the firewall of a real macOS. Every Monday
+# as well: the firewall is not something that Apple promises to anybody, and with a new macOS it may be another one.
+name: Lock
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/core/src/lock.sh", "scripts/lock/**", ".github/workflows/lock.yml"]
+  schedule:
+    - cron: "40 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      explore:
+        description: also what happens with rules under another name
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    if: github.repository == 'LUTIISS/Gorynych'
+    strategy:
+      fail-fast: false
+      matrix:
+        macos: [macos-26, macos-15]
+    runs-on: ${{ matrix.macos }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/lock/try.sh
+        env:
+          EXPLORE: ${{ inputs.explore && 'yes' || '' }}
