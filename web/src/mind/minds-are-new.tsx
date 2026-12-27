@@ -72,7 +72,7 @@ export function MindsAreNew({ subjects, onLook }: { subjects: Subject[]; onLook(
   return (
     <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card p-1.5 ps-3.5 text-small">
       <Stairs levels={only.now.model?.levels ?? []} value={only.now.level?.id} />
-      <div className="min-w-0 flex-1 basis-48 py-1.5">
+      <div className="min-w-0 flex-1 basis-40 py-1.5 md:basis-48">
         <p className="font-medium text-pretty">{says()}</p>
         <p className="text-pretty text-muted-foreground">
           {isAlone ? words.isNew(programNames[only.program.provider]) : words.areNew}

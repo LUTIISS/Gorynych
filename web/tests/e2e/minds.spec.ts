@@ -305,6 +305,18 @@ test("after the update one line at the first field says how hard it thinks now, 
   await expect(line).toHaveCount(0);
 });
 
+test("on the smallest phone the way to close that line stands beside its words", async ({ page, core }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  core.state.settings.mindsAreNew = true;
+  await page.goto(`${core.url}/chat/safari`);
+  const line = page.getByRole("status").filter({ hasText: "Теперь выбираешь ты." });
+  const [words, cross, most] = [line.getByText("Сейчас Claude и Codex думают на Medium"), line.getByRole("button", { name: "Закрыть" }), line.getByRole("button", { name: /^Пусть/ })];
+  const [at, beside, below] = await Promise.all([words, cross, most].map(async (one) => (await one.boundingBox())!));
+  expect(beside!.x).toBeGreaterThan(at!.x + 100);
+  expect(beside!.y).toBeLessThan(at!.y + at!.height);
+  expect(below!.y).toBeGreaterThan(beside!.y + beside!.height);
+});
+
 test("of several it says each, and offers the most only to those who think less", async ({ page, core }) => {
   core.state.settings.mindsAreNew = true;
   await page.goto(`${core.url}/chat/safari`);
