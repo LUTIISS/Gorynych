@@ -304,7 +304,8 @@ test("words are found where they were said, and a chat comes back from the trash
   const change = (body: object) =>
     page.request.patch(`${desk.url}/api/chats/${id}`, { data: body, headers: { "x-gorynych": "1" } });
   expect((await change({ deleted: true })).ok()).toBe(true);
-  expect(await found("ёлку")).toBe(0);
+  // In the trash as well: whoever looks for it may have thrown it away.
+  expect(await found("ёлку")).toBeGreaterThan(0);
   await page.goto(chat);
   await expect(page.getByText("Чат в корзине", { exact: false })).toBeVisible();
   await page.getByRole("main").getByRole("button", { name: "Вернуть", exact: true }).click();

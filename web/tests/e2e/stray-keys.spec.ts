@@ -37,7 +37,8 @@ test("a shortcut and an open menu keep their keys", async ({ page, long }) => {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(messageBox(page)).toHaveValue("");
-  await thread(page).click({ position: { x: 4, y: 4 } });
+  // Beside the edge that a mouse pulls the list by.
+  await thread(page).click({ position: { x: 24, y: 4 } });
   await page.keyboard.press("Enter");
   await page.keyboard.press("Backspace");
   await expect(messageBox(page)).toHaveValue("");
