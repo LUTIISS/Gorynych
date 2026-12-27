@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::Result;
 
 use crate::core::Core;
+use crate::fallen;
 use crate::log;
 use crate::member::Order;
 use crate::model::MemberState;
@@ -162,6 +163,7 @@ fn signed_in() -> Option<SystemTime> {
 impl Core {
     pub(crate) fn note_a_sudden_end(&self) -> Result<()> {
         let at = std::fs::metadata(self.data().join(SIGN)).and_then(|about| about.modified())?;
+        fallen::tell(at);
         let mut ends = sudden_ends(self)?;
         ends.push(jiff::Timestamp::try_from(at)?.to_string());
         let ends = &ends[ends.len().saturating_sub(MOST_ENDS)..];

@@ -155,7 +155,8 @@ impl Desk {
             Wish::Tell(_) | Wish::TakeBack(_) => {}
             Wish::Owner { tell, .. } => tell.send(false).unwrap(),
             Wish::Facts { at_login, tell } => {
-                let facts = Facts { at_login: at_login.unwrap_or_default(), notices: Some(true), keys: None };
+                let facts =
+                    Facts { at_login: at_login.unwrap_or_default(), notices: Some(true), keys: None, aside: None };
                 tell.send(Ok(facts)).unwrap();
             }
         }));

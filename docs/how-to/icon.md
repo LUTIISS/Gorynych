@@ -1,7 +1,8 @@
 # An icon to choose
 
-While the app is open the Dock shows the icon that the person has chosen (`apps/mac/src/dock.rs`). Afterwards the usual one is back: the
-bundle is signed together with its picture and never changed. A phone takes the icon at the moment in which the page is put on the Home
+While the app is open the Dock shows the icon that the person has chosen (`apps/mac/src/dock.rs`). For the time when it is closed the picture
+lies on the app as if somebody had put it there in the Finder. The bundle keeps its own and its signature holds: only `codesign --strict`
+minds, and that looks at a build and never at the app that runs. After an update it is laid there anew. A phone takes the icon at the moment in which the page is put on the Home
 Screen.
 
 ## Places

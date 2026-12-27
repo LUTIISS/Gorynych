@@ -204,6 +204,9 @@ pub struct Facts {
     /// The keys that open the slate of the companion are ours. `false`: another program has them. Missing while nobody wants them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keys: Option<bool>,
+    /// The companion on the desktop has stepped aside, because somebody else sees the screen as well.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aside: Option<bool>,
 }
 
 pub type App = Box<dyn Fn(Wish) + Send + Sync>;

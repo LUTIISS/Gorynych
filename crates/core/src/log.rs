@@ -135,19 +135,16 @@ pub(crate) fn stored(took: Duration, sql: &str) {
     }
 }
 
-/// The last run was cut off, and could not say so itself. macOS may have noted why.
+/// The last run was cut off, and could not say so itself. macOS says why, a little later (`fallen.rs`).
 pub(crate) fn sudden_end() {
-    if folder().is_none() {
-        return;
+    if folder().is_some() {
+        write_down("app", "the last run has ended all of a sudden", "", true);
     }
-    let reports = std::env::home_dir().unwrap_or_default().join("Library/Logs/DiagnosticReports");
-    let reports = std::fs::read_dir(reports).into_iter().flatten().flatten();
-    let is_ours = |name: &str| name.to_lowercase().starts_with("gorynych");
-    let mut ours: Vec<String> = reports.map(|file| file.file_name().to_string_lossy().into_owned()).collect();
-    ours.retain(|name| is_ours(name));
-    ours.sort();
-    let report = ours.last().map(|name| format!("the last report of macOS about it: {name}")).unwrap_or_default();
-    write_down("app", "the last run has ended all of a sudden", &report, true);
+}
+
+/// What macOS has written down of a fall. `trace` has been cleaned where it needed to be, and names of functions are nobody's secret.
+pub(crate) fn fell(what: &str, trace: &str) {
+    write_down("app", &format!("macOS says why it has fallen: {what}"), trace, true);
 }
 
 /// Something has happened, and nothing went wrong.

@@ -9,7 +9,7 @@ use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSApplicationDidChangeScreenParametersNotification, NSScreen, NSWindow, NSWorkspace,
+    NSApplicationDidChangeScreenParametersNotification, NSRunningApplication, NSScreen, NSWindow, NSWorkspace,
     NSWorkspaceActiveSpaceDidChangeNotification, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification,
 };
@@ -50,8 +50,17 @@ pub fn dock(all: &[Display]) -> Option<NSRect> {
     (dock.size.width > 0.0 && dock.size.height > 0.0).then_some(dock)
 }
 
-/// Whether somebody else sees this screen as well: in a call, in a recording, over the net. As far as macOS knows it.
+/// A dock with displays that no graphics card draws, and its driver takes the whole screen all the time to send it there. For macOS that is somebody
+/// who watches, from the first minute to the last.
+const DRIVER: &str = "com.displaylink.DisplayLinkUserAgent";
+
+/// Whether somebody else sees this screen as well: in a call, in a recording, over the net. As far as macOS knows it. Beside such a driver it knows
+/// nothing, and then he stays: he would never be seen at all.
 pub fn is_watched() -> bool {
+    says_so() && NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(DRIVER)).is_empty()
+}
+
+fn says_so() -> bool {
     type Ask = extern "C" fn() -> bool;
     static ASK: LazyLock<Option<Ask>> = LazyLock::new(|| {
         unpromised(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", c"SLSIsScreenWatcherPresent")

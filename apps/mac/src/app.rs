@@ -149,8 +149,8 @@ struct Desk {
     notices: Option<Notices>,
     /// What the icon in the menu bar shows.
     now: Now,
-    /// The one in the Dock.
-    icon: Option<String>,
+    /// The one in the Dock, as soon as it is known: without a name it is the usual one.
+    icon: Option<Option<String>>,
     /// The question about leaving is on the screen, or the app is leaving already.
     asking: bool,
     /// By the head of a window it can be moved.
@@ -307,7 +307,7 @@ impl Desk {
                     }
                 }
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
-                Event::UserEvent(Wish::Wear(icon)) => self.wear(icon),
+                Event::UserEvent(Wish::Wear(icon)) => self.wear(icon, core.data()),
                 Event::UserEvent(Wish::Speak) => {
                     let is_out = self.is_companion_out();
                     kept = Some((main_menu(login::is_on(), is_out), icon_in_the_menu_bar(self.now, is_out)));
@@ -446,7 +446,7 @@ impl Desk {
             let _ = replies.send_event(Wish::Reply(reply));
         });
         self.dress(theme_of(core.setting("theme").as_ref()));
-        self.wear(name_of(core.setting("icon").as_ref()));
+        self.wear(name_of(core.setting("icon").as_ref()), core.data());
         let Ok((first, mut pushes)) = server.everything() else { return };
         let (wishes, mut watch) = (self.wishes.clone(), Watch::default());
         let mut spoken = language::now();
@@ -617,12 +617,12 @@ impl Desk {
     }
 
     /// The settings are told as a whole, so mostly this is the icon that is there already.
-    fn wear(&mut self, icon: Option<String>) {
-        if self.icon == icon {
+    fn wear(&mut self, icon: Option<String>, data: &Path) {
+        if self.icon.as_ref() == Some(&icon) {
             return;
         }
-        match dock::wear(icon.as_deref()) {
-            Ok(()) => self.icon = icon,
+        match dock::wear(icon.as_deref(), data) {
+            Ok(()) => self.icon = Some(icon),
             Err(problem) => note!("the icon stays as it was: {problem:#}"),
         }
     }
@@ -754,6 +754,7 @@ impl Desk {
                 if companion.chosen().away != Away::No {
                     forget(core, Chosen::AWAY);
                 }
+                companion.come();
                 self.open_slate(None);
             }
             Touch::Left(left) => {
@@ -871,10 +872,11 @@ impl Desk {
                 }
                 let at_login = login::is_on();
                 let keys = self.shortcut.as_ref().and_then(Shortcut::works);
+                let aside = self.companion.as_ref().is_some_and(Companion::is_aside).then_some(true);
                 let tell = Cell::new(Some(tell));
                 let then = move |notices| {
                     if let Some(tell) = tell.take() {
-                        let _ = tell.send(Ok(Facts { at_login, notices, keys }));
+                        let _ = tell.send(Ok(Facts { at_login, notices, keys, aside }));
                     }
                 };
                 match &self.notices {

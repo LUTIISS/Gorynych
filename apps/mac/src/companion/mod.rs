@@ -70,6 +70,8 @@ pub struct Companion {
     drawn: Option<Drawn>,
     /// Only while he is on the desktop.
     stage: Option<Stage>,
+    /// The person has called him while somebody else sees the screen as well, and he stays until nobody does.
+    called: bool,
     look: Instant,
     /// He is made anew then.
     anew: Option<Instant>,
@@ -110,6 +112,7 @@ impl Companion {
             busy: None,
             drawn: None,
             stage: None,
+            called: false,
             look: Instant::now(),
             anew: None,
             speech: Speech::default(),
@@ -298,7 +301,18 @@ impl Companion {
 
     /// Somebody else sees the screen, and the person does not want him there then.
     fn is_watched(&self) -> bool {
-        !self.chosen.stays && world::is_watched()
+        !self.chosen.stays && !self.called && world::is_watched()
+    }
+
+    /// He is out and nobody sees him, because somebody else sees the screen. The page says so, or the person looks for him in vain.
+    pub fn is_aside(&self) -> bool {
+        self.chosen.there_now().is_some() && self.is_watched()
+    }
+
+    /// Whoever calls him wants to see him, whoever else does.
+    pub fn come(&mut self) {
+        self.called = world::is_watched();
+        self.appear();
     }
 
     fn leave(&mut self) {
@@ -524,6 +538,7 @@ impl Companion {
 
     /// Brings what is seen in line with what should be: he comes, goes, or is somebody else.
     fn appear(&mut self) {
+        self.called &= world::is_watched();
         let who = self.chosen.there_now().filter(|_| !self.is_watched()).map(str::to_owned);
         if self.drawn.as_ref().map(|drawn| &drawn.who) != who.as_ref() {
             self.leave();

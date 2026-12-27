@@ -1,6 +1,7 @@
 import { MessageSquare, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
 import { readApp } from "@/api/calls";
+import type { AppSetup } from "@/api/types";
 import { Figure } from "@/companion/figure";
 import type { Companion } from "@/companion/mood";
 import { callBack, letOut, refuse, useHidden, useWasOffered } from "@/companion/outside";
@@ -70,6 +71,9 @@ function Manners() {
   const words = text.companion;
   const hidden = useHidden();
   const stays = useSetting("companionStays", yes);
+  const keys = useKeysOf()("slate");
+  const window = useWindow(`${useSetting("companionKeys", unlessNo)} ${keys} ${stays} ${hidden}`);
+  const isAside = window?.aside === true && !stays;
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3">
       {hidden ? (
@@ -79,8 +83,15 @@ function Manners() {
             {words.show}
           </Button>
         </p>
+      ) : isAside ? (
+        <p className="flex min-h-control items-center justify-between gap-4">
+          <span className="min-w-0">{words.aside}</span>
+          <Button size="compact" onClick={() => void setSettings({ companionStays: true })}>
+            {words.showAnyway}
+          </Button>
+        </p>
       ) : null}
-      <Keys />
+      <Keys isTaken={window?.keys === false} />
       <Switch
         label={words.stepsAside}
         hint={words.stepsAsideHint}
@@ -92,11 +103,10 @@ function Manners() {
 }
 
 /** What opens his card from anywhere. Another program may have the same keys, and only macOS knows that. */
-function Keys() {
+function Keys({ isTaken }: { isTaken: boolean }) {
   const words = text.companion;
   const keys = useKeysOf()("slate");
   const isOn = useSetting("companionKeys", unlessNo);
-  const isTaken = useIsTaken(`${isOn} ${keys}`);
   return (
     <Switch
       label={words.keys(showCombo(keys))}
@@ -107,13 +117,13 @@ function Keys() {
   );
 }
 
-/** `wish`: what the person has chosen. The app hears of it a moment later than the settings are kept. */
-function useIsTaken(wish: string): boolean {
+/** What only the app knows. `wish`: what the person has chosen. The app hears of it a moment later than the settings are kept. */
+function useWindow(wish: string): AppSetup | undefined {
   const SOON = 400;
-  const [isTaken, setTaken] = useState(false);
+  const [facts, setFacts] = useState<AppSetup>();
   useEffect(() => {
-    const timer = setTimeout(() => void readApp().then(({ window }) => setTaken(window?.keys === false), () => {}), SOON);
+    const timer = setTimeout(() => void readApp().then(({ window }) => setFacts(window), () => {}), SOON);
     return () => clearTimeout(timer);
   }, [wish]);
-  return isTaken;
+  return facts;
 }

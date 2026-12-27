@@ -210,6 +210,17 @@ test("whoever was hidden until tomorrow is called back with one press, and stays
   await expect(page.getByText(word("Скрыт до завтра", "Hidden until tomorrow"))).toHaveCount(0);
 });
 
+test("whoever looks for him in vain reads that somebody else sees the screen, and can have him anyway", async ({ page, core }) => {
+  core.app = { atLogin: false, notices: true, aside: true };
+  core.state.settings = { companion: "cat", companionOut: true, companionOffered: true };
+  await page.goto(`${core.url}/settings/wardrobe`);
+  const why = page.getByText(word("Сейчас его не видно", "He is out of sight right now"));
+  await expect(why).toBeVisible();
+  await page.getByRole("button", { name: word("Показывать всё равно", "Show him anyway") }).click();
+  await expect(why).toHaveCount(0);
+  await expect.poll(() => core.state.settings.companionStays).toBe(true);
+});
+
 test("a browser has no desktop, so he stays over the field there, also while the app has him outside", async ({ page, core, viewport }) => {
   await byDay(page);
   core.state.settings = { companion: "ilya", companionOut: true };
