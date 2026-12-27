@@ -274,10 +274,14 @@ async fn a_list_does_not_dig_out_what_nobody_has_touched_for_a_week() {
     let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.execute("UPDATE chat SET updated = '2026-01-01T10:00:00.000Z' WHERE id = ?", [&old.id]).unwrap();
     desk.core.write_briefs(&[old.id.clone(), new.id.clone()], Cause::Seen).unwrap();
-    let making = |chat: &Chat| desk.core.brief(&chat.id).unwrap().making;
-    assert_eq!((making(&old), making(&new)), (false, true));
+    // The model may have written it already.
+    let is_begun = |chat: &Chat| {
+        let brief = desk.core.brief(&chat.id).unwrap();
+        brief.making || brief.at.is_some()
+    };
+    assert_eq!((is_begun(&old), is_begun(&new)), (false, true));
     desk.core.write_briefs(std::slice::from_ref(&old.id), Cause::Seen).unwrap();
-    assert!(making(&old), "whoever opens it comes back to it");
+    assert!(is_begun(&old), "whoever opens it comes back to it");
 }
 
 #[test(flavor = "multi_thread")]
