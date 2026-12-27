@@ -38,6 +38,8 @@ import { text } from "@/text";
 
 const RECENT = 8;
 const BY_TITLE = 6;
+/** What was deleted is found as well, after everything that was not. */
+const IN_TRASH = 3;
 const BY_PROJECT = 4;
 const BY_SKILL = 4;
 const BY_SETTING = 5;
@@ -73,13 +75,13 @@ export function SearchSurface({ words: kept, typed, onWords, onClose, onLeave }:
 
   const agreed = useAgreed();
   const byTitle = useMemo(() => {
-    const live = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
+    const [live, thrown] = [false, true].map((isThrown) => chats.filter((chat) => (placeOf(chat) === "trash") === isThrown).toSorted(newestFirst)) as [Chat[], Chat[]];
     const named = live.filter((chat) => matches(chat.title, words));
     // Also by the line that says where it stands: "waits for the key" is what one remembers of it.
     const standing = live.filter((chat) => agreed && matches(chat.stands ?? "", words) && !named.includes(chat));
     const shown = empty
       ? live.filter((chat) => !chat.archived).slice(0, RECENT)
-      : [...named, ...standing].slice(0, BY_TITLE);
+      : [...[...named, ...standing].slice(0, BY_TITLE), ...thrown.filter((chat) => matches(chat.title, words)).slice(0, IN_TRASH)];
     return shown.map((chat) => ({ kind: "chat" as const, chat }));
   }, [chats, words, empty, agreed]);
   const byProject = useMemo<Item[]>(() => {
@@ -316,7 +318,11 @@ function ChatFound({ chat, words, now }: { chat: Chat; words: string; now: numbe
         </span>
         <span className="flex gap-2 text-small text-muted-foreground">
           {project ? <span className={cn("truncate", stands && "max-w-1/3 shrink-0")}>{project}</span> : null}
-          {chat.archived ? <span className="shrink-0">{text.search.archived}</span> : null}
+          {chat.deletedAt ? (
+            <span className="shrink-0">{text.search.thrown}</span>
+          ) : chat.archived ? (
+            <span className="shrink-0">{text.search.archived}</span>
+          ) : null}
           {stands ? (
             <span className="min-w-0 truncate">
               <Marked text={stands} marks={marksOf(stands, words)} />
@@ -411,6 +417,7 @@ function HitFound({ item, now }: { item: Item; now: number }) {
         {member ? <ProviderMark provider={member.provider} className="size-3.5" /> : null}
         <span className="shrink-0 font-medium text-soft-foreground">{who}</span>
         <span className="min-w-0 flex-1 truncate">{titleOf(chat)}</span>
+        {chat.deletedAt ? <span className="shrink-0">{text.search.thrown}</span> : null}
         <time dateTime={hit.at} className="shrink-0 tabular-nums">
           {shortAgo(hit.at, now)}
         </time>

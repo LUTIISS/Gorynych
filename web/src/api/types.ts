@@ -451,11 +451,16 @@ export interface Paper {
 export interface PaperOfChat extends Pick<Paper, "path" | "name" | "kind"> {
   size: number;
   changed: string;
-  how: "made" | "changed" | "given";
+  /** `used`: it was there, and an agent has only looked into it. */
+  how: "made" | "changed" | "given" | "used";
   /** The last time. */
   at: string;
   /** Who it was. Without it the person has given it. */
   memberId?: string;
+  /** Everybody who has looked into it. */
+  usedBy?: string[];
+  /** The person has given it, whatever has become of it since. */
+  given?: boolean;
 }
 
 /** What has to be known of a file before it is shown. */
@@ -2023,6 +2028,8 @@ export interface AppSetup {
   notices?: boolean;
   /** The keys that call the companion on the desktop are ours. `false`: another program has them. Missing while nobody wants them. */
   keys?: boolean;
+  /** The companion on the desktop has stepped aside, because somebody else sees the screen as well. */
+  aside?: boolean;
 }
 
 /** What is wanted of the app on the slate that the companion on the desktop holds out (src/slate). `begun`: something was said in that chat. */

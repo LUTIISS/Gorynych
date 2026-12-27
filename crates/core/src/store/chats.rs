@@ -61,6 +61,15 @@ fn found(row: &Row) -> rusqlite::Result<ChatEvent> {
     Ok(ChatEvent { seq: row.get(0)?, chat_id: row.get(1)?, member_id: row.get(2)?, at: row.get(3)?, body })
 }
 
+/// Where words are looked for.
+#[derive(Clone, Copy)]
+pub enum Among<'a> {
+    Chat(&'a str),
+    /// All of them without the trash.
+    Chats,
+    Trash,
+}
+
 impl Store {
     pub fn chats(&self) -> Result<Vec<ChatRow>> {
         self.all(&format!("{CHAT} ORDER BY updated DESC"), [], chat)
@@ -232,8 +241,8 @@ impl Store {
         )
     }
 
-    /// What was said and has all of these words in it, the newest first: in one chat, or in all of them without the trash.
-    pub fn find(&self, words: &[String], chat: Option<&str>, most: usize) -> Result<Vec<ChatEvent>> {
+    /// What was said and has all of these words in it, the newest first.
+    pub fn find(&self, words: &[String], place: Among<'_>, most: usize) -> Result<Vec<ChatEvent>> {
         // The index knows pieces of three letters. Shorter words are looked for in what the longer ones have found.
         let long: Vec<String> = words
             .iter()
@@ -241,9 +250,10 @@ impl Store {
             .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
             .collect();
         let columns = "SELECT e.seq, e.chat, e.member, e.at, e.kind, e.body FROM";
-        let here = match chat {
-            Some(_) => "WHERE e.chat = ?1",
-            None => "JOIN chat c ON c.id = e.chat WHERE c.deleted IS NULL AND ?1 IS NULL",
+        let (chat, here) = match place {
+            Among::Chat(chat) => (Some(chat), "WHERE e.chat = ?1"),
+            Among::Chats => (None, "JOIN chat c ON c.id = e.chat WHERE c.deleted IS NULL AND ?1 IS NULL"),
+            Among::Trash => (None, "JOIN chat c ON c.id = e.chat WHERE c.deleted IS NOT NULL AND ?1 IS NULL"),
         };
         let said = format!("AND e.kind IN {SAID}");
         if long.is_empty() {

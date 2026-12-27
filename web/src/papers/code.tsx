@@ -61,6 +61,7 @@ export function CodeView({ name, text, goal, foot, ...reading }: CodeViewProps) 
         role="region"
         aria-label={name}
         tabIndex={0}
+        data-reads
         className="scroller-both quiet-scrollbar min-h-0 flex-1 bg-card py-3 font-mono text-small -outline-offset-2"
       >
         <div style={{ minWidth: `calc(${longest + digits}ch + 3.5rem)` }}>

@@ -56,7 +56,7 @@ use crate::skills::{self, Called};
 use crate::sorting;
 use crate::speaking::Speakers;
 pub use crate::store::Presence;
-use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, With, Writing, now};
+use crate::store::{self, Among, Draft, MemberRow, OpenAsk, PushTo, Store, With, Writing, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::trust;
@@ -1309,22 +1309,29 @@ impl Core {
         Store::open_to_look(&store_in(&self.data))
     }
 
-    /// Titles and everything that was said, without the trash.
+    /// Titles and everything that was said. What lies in the trash comes last: somebody may look for just that.
     pub fn find(&self, asked: &str) -> Result<Found> {
         const MOST: usize = 60;
+        const MOST_IN_THE_TRASH: usize = 15;
         let words = search::words(asked);
         if words.is_empty() {
             return Ok(Found { hits: Vec::new(), more: false });
         }
         let store = self.eyes()?;
-        let titles = store.chats()?.into_iter().filter(|chat| chat.deleted.is_none()).filter_map(|chat| {
+        let mut chats = store.chats()?;
+        chats.sort_by_key(|chat| chat.deleted.is_some());
+        let titles = chats.into_iter().filter_map(|chat| {
             let (text, marks) = search::hit(&chat.title, &words)?;
             Some(Hit { chat_id: chat.id, seq: None, member_id: None, at: chat.updated, text, marks })
         });
-        let said = store.find(&words, None, 3000)?.into_iter().filter_map(|event| said_in(event, &words));
+        let said = |place, most| -> Result<_> {
+            let found = store.find(&words, place, 3000)?.into_iter().filter_map(|event| said_in(event, &words));
+            Ok(search::thin_out(found, most))
+        };
         let mut hits: Vec<Hit> = titles.collect();
-        let (said, more) = search::thin_out(said, MOST);
-        hits.extend(said);
+        let (found, more) = said(Among::Chats, MOST)?;
+        hits.extend(found);
+        hits.extend(said(Among::Trash, MOST_IN_THE_TRASH)?.0);
         Ok(Found { hits, more })
     }
 
@@ -1336,7 +1343,7 @@ impl Core {
         if words.is_empty() {
             return Ok(Found { hits: Vec::new(), more: false });
         }
-        let said = self.eyes()?.find(&words, Some(chat), EVERYTHING)?;
+        let said = self.eyes()?.find(&words, Among::Chat(chat), EVERYTHING)?;
         let mut hits: Vec<Hit> = said.into_iter().filter_map(|event| said_in(event, &words)).take(MOST + 1).collect();
         let more = hits.len() > MOST;
         hits.truncate(MOST);

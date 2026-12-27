@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { runNow } from "@/clock/run";
 import { placeOf } from "@/lib/chats";
 import { type Combo, type ShortcutId, shortcuts } from "@/lib/keys";
-import { inApp } from "@/lib/windows";
+import { inApp, TRASH } from "@/lib/windows";
 import { matches } from "@/lib/words";
 import { useShowServers } from "@/servers/show";
 import { settingsAddress } from "@/settings/map";
@@ -33,7 +33,7 @@ const places: { name: string; to: string; keys?: ShortcutId }[] = [
   { name: text.profile.save, to: `${settingsAddress("profile")}?open=profile-save` },
   { name: text.profile.takeTitle, to: `${settingsAddress("profile")}?open=profile` },
   { name: text.nav.archive, to: "/chats?tab=archive" },
-  { name: text.chats.trash, to: "/chats?tab=trash" },
+  { name: text.chats.trash, to: TRASH },
 ];
 
 /** Only what can be done right now: to stop somebody, somebody has to work. A window of one chat leads nowhere else. */

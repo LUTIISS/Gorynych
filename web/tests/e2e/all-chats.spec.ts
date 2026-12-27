@@ -206,6 +206,32 @@ test("a free chat goes to the trash at once and can be taken back, there and in 
   await expect(page.getByRole("heading", { level: 1, name: "Такого чата нет" })).toBeVisible();
 });
 
+test("whoever has deleted a chat finds the way to it: from the notice, from the list and by its words", async ({ page, core, viewport }) => {
+  await page.goto(`${core.url}/chats`);
+  await act(page, row(page, "Уведомление после"), "Удалить");
+  await notice(page, "в корзине").getByRole("button", { name: "Открыть корзину" }).click();
+  await expect(tab(page, /^Корзина/)).toHaveAttribute("aria-selected", "true");
+  await expect(row(page, "Уведомление после")).toContainText("Сотрётся через 30 дней");
+  if (isWide(viewport?.width)) {
+    await page.goto(`${core.url}/chat/safari`);
+    await page.getByRole("complementary").getByRole("link", { name: /^Корзина/ }).click();
+    await expect(row(page, "Уведомление после")).toBeVisible();
+  }
+  await page.goto(`${core.url}/chats?open=search`);
+  const found = page.getByRole("dialog", { name: "Поиск" });
+  await found.getByRole("combobox").fill("копирования ссылки");
+  await expect(found.getByRole("group", { name: "Чаты" }).getByRole("option")).toContainText(["в корзине"]);
+});
+
+test("a chat at work can be stopped from the list, without opening it", async ({ page, core }) => {
+  await page.goto(`${core.url}/chats`);
+  await act(page, row(page, "Загрузка видео"), "Остановить чат");
+  await expect.poll(() => core.member(core.actor("video").id).state).toBe("idle");
+  await row(page, "Загрузка видео").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Удалить" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Остановить чат" })).toHaveCount(0);
+});
+
 test("a chat with somebody at work is thrown out only after a question, and they are stopped", async ({ page, core }) => {
   await page.goto(`${core.url}/chats`);
   await act(page, row(page, "Загрузка видео"), "Удалить");

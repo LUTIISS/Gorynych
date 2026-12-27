@@ -66,7 +66,7 @@ export function Edge({ className, ...props }: HTMLAttributes<HTMLDivElement> & {
       className={cn("group/edge absolute inset-y-0 z-10 w-3 cursor-col-resize touch-none outline-none", className)}
       {...props}
     >
-      <span className="absolute inset-y-0 start-1/2 w-0.5 -translate-x-1/2 bg-ring opacity-0 transition-opacity duration-150 group-hover/edge:opacity-60 group-focus-visible/edge:opacity-100 group-active/edge:opacity-100" />
+      <span className="absolute inset-y-0 start-(--line,50%) w-0.5 -translate-x-1/2 bg-ring opacity-0 transition-opacity duration-150 group-hover/edge:opacity-60 group-focus-visible/edge:opacity-100 group-active/edge:opacity-100" />
     </div>
   );
 }

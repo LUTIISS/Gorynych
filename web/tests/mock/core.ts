@@ -724,7 +724,9 @@ export class MockCore {
         .sort((a, b) => a[0] - b[0]);
       return { text, marks };
     };
-    const chats = this.state.chats.filter(({ deletedAt }) => !deletedAt);
+    // Those in the trash come last.
+    const isThrown = (chatId: string) => this.state.chats.some(({ id, deletedAt }) => id === chatId && deletedAt !== undefined);
+    const chats = this.state.chats.toSorted((a, b) => Number(isThrown(a.id)) - Number(isThrown(b.id)));
     const titles = chats.flatMap(({ id, title, updatedAt }) => {
       const found = look(title);
       return found ? [{ chatId: id, at: updatedAt, ...found }] : [];
@@ -737,6 +739,7 @@ export class MockCore {
     });
     if (inChat !== null) return { hits: said.slice(0, 500), more: said.length > 500 };
     const kept = said.filter((hit, place) => said.slice(0, place).filter((one) => one.chatId === hit.chatId).length < 3);
+    kept.sort((a, b) => Number(isThrown(a.chatId)) - Number(isThrown(b.chatId)));
     return { hits: [...titles, ...kept], more: kept.length < said.length };
   }
 

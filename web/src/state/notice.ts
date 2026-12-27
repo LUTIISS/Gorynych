@@ -4,7 +4,14 @@ export interface Notice {
   id: number;
   text: string;
   /** A way to take back what has just been done. */
-  action?: { label: string; run(): void };
+  action?: Act;
+  /** Where it has gone, or what else can be done about it. */
+  also?: Act;
+}
+
+interface Act {
+  label: string;
+  run(): void;
 }
 
 /** Something about an action that has no place of its own on the screen. */
@@ -15,9 +22,9 @@ const LIVES = 8000;
 let count = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-export function showNotice(text: string, action?: Notice["action"]) {
+export function showNotice(text: string, action?: Act, also?: Act) {
   count += 1;
-  notice.set({ id: count, text, action });
+  notice.set({ id: count, text, action, also });
   letNoticeGo();
 }
 

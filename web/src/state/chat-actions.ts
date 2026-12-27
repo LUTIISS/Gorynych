@@ -6,7 +6,7 @@ import { end } from "@/choosing/state";
 import { placeOf, waiting, working } from "@/lib/chats";
 import { WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
-import { chatAddress } from "@/lib/windows";
+import { chatAddress, isAlone, TRASH } from "@/lib/windows";
 import { newestIn } from "@/macs/everywhere";
 import { text } from "@/text";
 import { data, dropChat, putChat } from "./data";
@@ -69,10 +69,22 @@ export async function remove(chat: Chat) {
   else await removeNow(chat);
 }
 
+/** A window of one chat has no list, and so no way there. */
+const toTrash = () =>
+  isAlone()
+    ? undefined
+    : {
+        label: text.actions.toTrash,
+        run() {
+          hideNotice();
+          navigate(TRASH);
+        },
+      };
+
 export async function removeNow(chat: Chat) {
   const done = await attempt(() => changeChat(chat.id, { deleted: true }));
   if (!done) return;
-  showNotice(text.actions.removed(titleOf(chat)), { label: text.actions.undo, run: () => void restore(chat) });
+  showNotice(text.actions.removed(titleOf(chat)), { label: text.actions.undo, run: () => void restore(chat) }, toTrash());
 }
 
 export async function restore(chat: Chat) {
@@ -109,7 +121,8 @@ async function changeMany(chats: readonly Chat[], change: ChatChange, words: (n:
     hideNotice();
     if (back) void changeMany(done, back(), text.choosing.back);
   };
-  showNotice(said.filter(Boolean).join(" "), back && done.length > 0 ? { label: text.actions.undo, run: undo } : undefined);
+  const isBack = back && done.length > 0;
+  showNotice(said.filter(Boolean).join(" "), isBack ? { label: text.actions.undo, run: undo } : undefined, isBack && change.deleted ? toTrash() : undefined);
 }
 
 export const archiveMany = (chats: readonly Chat[], archived: boolean) =>

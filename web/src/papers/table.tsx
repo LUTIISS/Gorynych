@@ -96,6 +96,7 @@ function Sheet({ name, table: { sheets, rows, more }, sheet, onSheet, ...reading
         role="region"
         aria-label={name}
         tabIndex={0}
+        data-reads
         className="scroller-both quiet-scrollbar min-h-0 flex-1 bg-card -outline-offset-2"
       >
         <table onClick={onClick} className="table-fixed border-separate border-spacing-0 text-small tabular-nums">

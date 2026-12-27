@@ -893,8 +893,13 @@ async fn what_was_said_is_found_by_its_words() {
     for asked in ["", "  ", "нет такого", "* OR", "елку вход"] {
         assert!(places(&desk, asked).is_empty(), "{asked}");
     }
+    // Whoever has deleted a chat by mistake looks for its words as well. It comes after everything that was not deleted.
+    desk.say(&other, "И ёлку");
+    desk.turns(&[&other.members[0].id]).await;
     desk.core.change_chat(&tree.id, &put_away(true)).unwrap();
-    assert!(places(&desk, "елку").is_empty(), "the trash is not looked through");
+    let found: Vec<String> =
+        places(&desk, "елку").into_iter().filter(|(_, is_said, _)| *is_said).map(|(chat, ..)| chat).collect();
+    assert_eq!(found, [&other.id, &other.id, &tree.id, &tree.id].map(Clone::clone));
 }
 
 #[test(flavor = "multi_thread")]

@@ -234,7 +234,7 @@ and is written anew from what stands there now.
 | `GET /api/outside/pauses` | `Pauses`, see "From outside" |
 | `GET /api/push` | `{ key, on, refused, last? }`: what `applicationServerKey` has to be, whether news come to this device, whether the person has said no there, and what has become of the last one, a `Sent`: see "Notices" |
 | `GET /api/push/phones` | `{ id, name, on, last? }[]`: the devices that get news, or have got some |
-| `GET /api/app` | `{ version, window?: { atLogin, notices?, keys? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked. `keys` is whether the ones that call the companion on the desktop work: `false` when another program has them, missing while nobody wants them |
+| `GET /api/app` | `{ version, window?: { atLogin, notices?, keys?, aside? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked. `keys` is whether the ones that call the companion on the desktop work: `false` when another program has them, missing while nobody wants them. `aside`: that companion has stepped aside, because somebody else sees the screen as well |
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
 | `GET /api/chats/:id/papers` | see "Files that a chat speaks of", as all that follow with `papers` |
 | `GET /api/chats/:id/changes?path=PATH` | `Changes`, see "What has changed" |
@@ -243,7 +243,7 @@ and is written anew from what stands there now.
 | `GET /api/sessions?project=ID` | see "Conversations from a terminal" |
 | `GET /api/copies` | see "Copies" |
 | `GET /api/library` | see "The library of skills" |
-| `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
+| `GET /api/search?q=WORDS` | `Found`: titles and messages, those in the trash last. Letters may be large or small, "ё" is "е" |
 | `GET /api/search?q=WORDS&chat=ID` | `Found`: every message of this chat with these words, the newest first, up to 500, and no title |
 
 ### What an agent has done
@@ -381,7 +381,8 @@ Nobody keeps an eye on it. The page asks every five seconds while the person loo
 - `GET /api/health/disk` is `Disk`: `{ left, places: { what, size }[], spare }`, the largest first. `spare` comes back by itself when it is
   needed again.
 - `GET /api/health/troubles` is `Mishap[]`: `{ at, times, problem?, chatId?, memberId? }`, what has gone wrong in the last seven days, once
-  for all the times that it was the same. Without `problem` the app itself has ended all of a sudden.
+  for all the times that it was the same. Without `problem` the app itself has ended all of a sudden. Then the log has what macOS says about
+  it as soon as there is a report: the signal, the thread, and the places of the code (`crates/core/src/fallen.rs`).
 - `GET /api/health/report` is `{ report }`: all of it and the last lines of the log in words, for whoever repairs this. In English, and
   without anything that says whose Mac it is.
 
@@ -467,7 +468,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/folders/which` | `{ name, inside: string[] }` | `{ paths }`: where the folder is that was let go over the page, by its name and what is in it. Several when they cannot be told apart, none after 4 seconds |
 | `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
 | `POST /api/projects/:id/reveal?path=PATH` | | `{}`; shows the folder in the Finder, with `path` one of its working copies. Only for a window of the app |
-| `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices?, keys? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
+| `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices?, keys?, aside? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
 | `POST /api/app/restart` | | `{}`; closes the app and opens it again. Answers that have begun go on by themselves, and nobody is asked: it is there for when the core does not answer. Only for a window of the app |
 | `POST /api/log/reveal` | | `{}`; shows the file of the log in the Finder. Only for a window of the app |
 | `POST /api/app/update` | | `{}`; closes the app and opens the newer version of it. While somebody works the app asks in a window of macOS first. Only for a window of the app |
@@ -851,7 +852,7 @@ out (`is_secret` in `papers.rs`), nor is anything of the data of the app.
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/chats/:id/papers` | `{ papers: PaperOfChat[] }`: what was made, changed or given in this chat, the newest first, up to 500 |
+| `GET /api/chats/:id/papers` | `{ papers: PaperOfChat[] }`: what was made, changed or given in this chat, up to 500, and up to 300 that agents have only looked into (`used`), the newest first. `usedBy` are all who have looked into one |
 | `GET /api/chats/:id/papers/look?path=PATH` | `Sight` |
 | `GET /api/chats/:id/papers/page?path=PATH&page=1&width=1400&v=VERSION` | a page of a PDF or of a file of Office, or a picture, as PNG or JPEG, at least so wide if it is not smaller itself. There are five widths, up to 3000 |
 | `GET /api/chats/:id/papers/text?path=PATH` | `{ text, cut? }`: up to 1.5 MB of what is written in it, `cut` when there is more |

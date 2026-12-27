@@ -46,11 +46,13 @@ export function Notices() {
           )}
         >
           <p className="me-1 line-clamp-3 min-w-0 py-1.5 wrap-anywhere">{current.text}</p>
-          {current.action ? (
-            <Button variant="ghost" size="compact" className="text-primary-text" onClick={current.action.run}>
-              {current.action.label}
-            </Button>
-          ) : null}
+          {[current.also, current.action].map((act) =>
+            act ? (
+              <Button key={act.label} variant="ghost" size="compact" className="text-primary-text" onClick={act.run}>
+                {act.label}
+              </Button>
+            ) : null,
+          )}
           <Button variant="ghost" size="icon" className="[&_svg]:size-4" aria-label={text.common.close} onClick={hideNotice}>
             <X />
           </Button>

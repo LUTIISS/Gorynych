@@ -282,6 +282,8 @@ export const en: Words = {
 
     actions: {
       label: (title) => `Actions: ${title}`,
+      stop: "Stop the chat",
+      toTrash: "Open the trash",
       undo: "Undo",
       rename: "Rename",
       pin: "Pin",
@@ -319,6 +321,7 @@ export const en: Words = {
       commands: "Actions",
       inside: "In conversations",
       archived: "in the archive",
+      thrown: "in the trash",
       looking: "Searching conversations",
       nothing: "Nothing found",
       nothingText: "Check the spelling, or try another word.",
@@ -658,12 +661,14 @@ export const en: Words = {
     bubbles: {
       group: "What to say next",
       howToReach: "In an empty field, the up arrow takes you to the quick replies.",
-      send: (words) => `Send: ${words}`,
+      goesAtOnce: "One press sends it",
+      goesIntoField: "Goes into the field first, because it cannot be undone",
+      edit: "Change before sending",
       first: ["Keep going", "What is left?"],
       afterChanges: ["Check your work", "Run the tests", "Show me what changed"],
       letCheck: (name) => `Let ${name} review it`,
       check: (names) => `Review what ${who(names, "has", "have")} done.`,
-      lead: "They sit above an empty field. Press one to put its words into the field, or its arrow to send it right away. What deletes, publishes or pays has no arrow.",
+      lead: "They sit above an empty field, and one press sends them. To change the words first, hold a finger on one or right-click it. What deletes, publishes or pays goes into the field first.",
       suggest: "Suggest what to say next",
       suggestHint: "What Claude proposes, and what you often write. It uses a little of the limit.",
       own: "Your quick replies",
@@ -2305,7 +2310,7 @@ export const en: Words = {
 
     icons: {
       title: "Icon",
-      hint: "It is in the Dock while the app is open: close it, and the three heads are back. An iPhone takes it when you add the page to the Home Screen again.",
+      hint: "It stays in the Dock and in the Finder, also while the app is closed. An iPhone takes it when you add the page to the Home Screen again.",
       all: {
         heads: ["Three heads", "One of them is always on duty."],
         hats: ["Happy New Year", "There were enough hats for all of them."],
@@ -2423,8 +2428,10 @@ export const en: Words = {
       keys: (keys) => `Call him with ${keys}`,
       keysHint: "From any program. The keys can be changed under Keys.",
       keysTaken: "Another program has these keys. Choose others under Keys.",
+      aside: "He is out of sight right now: something else sees this screen too, such as a recording, a call or remote access.",
+      showAnyway: "Show him anyway",
       stepsAside: "Steps aside while others see the screen",
-      stepsAsideHint: "In a call with a shared screen, for example, or in a recording. macOS does not always notice, so before an important one it is better to hide him first.",
+      stepsAsideHint: "In a call with a shared screen, for example, or in a recording. macOS does not always notice, and never with a display on DisplayLink, so before an important one it is better to hide him first.",
     },
 
     slate: {
@@ -2974,6 +2981,15 @@ export const en: Words = {
         made: (name) => `Made by ${name}`,
         changed: (name) => `Changed by ${name}`,
         fromYou: "From you",
+        used: (names) => `Read by ${list.format(names)}`,
+        groups: { given: "From you", used: "Read", made: "Made" },
+        nothing: {
+          given: "What you attach to a message, or name in one, will be here.",
+          used: "What the agents read for their work will be here: documents, calls, code.",
+          made: "What the agents make or change will be here.",
+        },
+        code: (n) => `Code: ${n}`,
+        about: { given: "Attached by you", used: "Read by agents", made: "Made by agents" },
       },
       panel: "Open file",
       tabs: "Open files",
@@ -3027,6 +3043,7 @@ export const en: Words = {
       share: "Share",
       shareNow: "The file is ready, share it",
       sharing: "Getting the file ready",
+      part: (percent) => `${percent}%`,
       copyPath: "Copy the path",
       inProgram: "Open in its own app",
       inFinder: "Show in Finder",

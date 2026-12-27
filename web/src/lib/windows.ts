@@ -16,6 +16,9 @@ export function chatAddress(chatId: string, at?: number, alone = false): string 
   return `/${alone ? "w" : "chat"}/${chatId}${at === undefined ? "" : `?at=${at}`}`;
 }
 
+/** The chats that were deleted, for as long as they can be had back. */
+export const TRASH = "/chats?tab=trash";
+
 export const projectAddress = (projectId: string) => `/project/${encodeURIComponent(projectId)}`;
 /** Its working copies, and what may go of them. `adds` begins a new one. */
 export const worktreesAddress = (projectId: string, adds = false) => `${projectAddress(projectId)}/worktrees${adds ? "?new=1" : ""}`;

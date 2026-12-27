@@ -95,6 +95,7 @@ function Prose({ name, children, ...reading }: ReadPlace & { name: string; child
         role="region"
         aria-label={name}
         tabIndex={0}
+        data-reads
         className="scroller quiet-scrollbar min-h-0 flex-1 bg-card px-5 pt-5 pb-10 -outline-offset-2"
       >
         <div className="mx-auto max-w-read">{children}</div>

@@ -30,7 +30,7 @@ mod projects;
 mod smaller;
 mod ways;
 
-pub use chats::ChatRow;
+pub use chats::{Among, ChatRow};
 pub use doors::{DeviceRow, Presence, PushTo};
 pub use events::{Imported, OpenAsk};
 pub use line::LineRow;
@@ -712,7 +712,7 @@ mod tests {
             assert_eq!(store.page("c", i64::MAX, 100).unwrap().len(), 3);
             let member = store.member("m").unwrap().unwrap();
             assert_eq!((member.session.as_deref(), member.mode), (Some("s"), Mode::Auto));
-            let found = store.find(&["елк".into()], None, 10).unwrap();
+            let found = store.find(&["елк".into()], Among::Chats, 10).unwrap();
             assert_eq!(
                 found.iter().map(|event| event.seq).collect::<Vec<_>>(),
                 [2, 1],

@@ -16,6 +16,7 @@ import {
   Settings,
   SquareKanban,
   SquareTerminal,
+  Trash2,
 } from "lucide-react";
 import { type ReactNode, type Ref, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
@@ -35,7 +36,7 @@ import { ariaCombo, type Combo, type ShortcutId, showCombo } from "@/lib/keys";
 import { later } from "@/lib/later";
 import { useOverlay } from "@/lib/overlay";
 import { useStill } from "@/lib/use-still";
-import { inApp } from "@/lib/windows";
+import { inApp, TRASH } from "@/lib/windows";
 import { matches } from "@/lib/words";
 import { BringRow } from "@/sessions/bring/bring-row";
 import { useInTerminal } from "@/sessions/shelf";
@@ -85,7 +86,6 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
   const chats = useData((data) => data.chats);
   const keysOf = useKeysOf();
   const now = useNow();
-  const archived = chats.filter((chat) => placeOf(chat) === "archive").length;
   const seen = useStore(face, (value) => value);
   const list = useRef<HTMLElement>(null);
   const [waitingHead, setWaitingHead] = useState<HTMLElement | null>(null);
@@ -93,7 +93,7 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
   return (
     <aside
       aria-label={text.nav.sidebar}
-      className="theme-trunk flex h-full w-full flex-col bg-sidebar pt-safe-top pb-safe-bottom"
+      className="theme-trunk flex h-full w-full flex-col bg-sidebar select-none pt-safe-top pb-safe-bottom"
     >
       <div data-head className="flex h-header shrink-0 items-center gap-1 ps-4 pe-2.5">
         <Link
@@ -130,7 +130,7 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
       ) : (
         <>
           {ready ? (
-            <Chats chats={chats} now={now} archived={archived} view={list} waitingHead={setWaitingHead} />
+            <Chats chats={chats} now={now} view={list} waitingHead={setWaitingHead} />
           ) : (
             <>
               <Finding />
@@ -219,15 +219,15 @@ const asBefore = (before: boolean) => before;
 interface ChatsProps {
   chats: Chat[];
   now: number;
-  archived: number;
   /** What scrolls. */
   view: Ref<HTMLElement>;
   waitingHead: Ref<HTMLDivElement>;
 }
 
-function Chats({ chats, now, archived, view, waitingHead }: ChatsProps) {
+function Chats({ chats, now, view, waitingHead }: ChatsProps) {
   const projects = useData((data) => data.projects);
   const terminal = useInTerminal();
+  const [archived, thrown] = (["archive", "trash"] as const).map((place) => chats.filter((chat) => placeOf(chat) === place).length) as [number, number];
   const [typed, setTyped] = useState("");
   // The page of all chats has a field of its own for the same list. While a hand is at the rows none comes and none goes.
   const [isOnPage] = useRoute("/chats");
@@ -282,6 +282,11 @@ function Chats({ chats, now, archived, view, waitingHead }: ChatsProps) {
                 {text.nav.archive}
               </Door>
             ) : null}
+            {thrown > 0 ? (
+              <Door href={TRASH} icon={Trash2} count={thrown}>
+                {text.chats.trash}
+              </Door>
+            ) : null}
           </div>
         )}
       </nav>
@@ -324,7 +329,7 @@ export function Rail({ onExpand }: { onExpand(): void }) {
   return (
     <aside
       aria-label={text.nav.sidebar}
-      className="theme-trunk flex h-full w-rail flex-col items-center bg-sidebar pt-safe-top pb-safe-bottom"
+      className="theme-trunk flex h-full w-rail flex-col items-center bg-sidebar select-none pt-safe-top pb-safe-bottom"
     >
       {/* A phone on its side is lower than the strip is long */}
       <nav aria-label={text.nav.label} className="scroller no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 py-3 *:shrink-0">

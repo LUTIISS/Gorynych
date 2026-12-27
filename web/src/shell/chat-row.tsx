@@ -10,6 +10,7 @@ import {
   Pin,
   PinOff,
   Play,
+  Square,
   SquareTerminal,
   Trash2,
   Undo2,
@@ -38,7 +39,7 @@ import { openChatWindow } from "@/lib/windows";
 import { useStands } from "@/overview/brief";
 import { goBackToTerminal } from "@/sessions/to-terminal";
 import { pinChat, useIsPinned } from "@/state/apart";
-import { archive, ask, remove, restore, titleOf } from "@/state/chat-actions";
+import { archive, ask, atWork, remove, restore, stopAll, titleOf } from "@/state/chat-actions";
 import { RepeatMark } from "@/clock/repeat-mark";
 import { ruleWords, shortWhen, whenWords } from "@/clock/rule";
 import { RunButton, runsOf } from "@/clock/run";
@@ -67,9 +68,11 @@ export function useChatMenu(chat: Chat, where?: Where): MenuGroups {
     const pinning = isPinned
       ? { label: words.unpin, icon: PinOff, run: () => pinChat(chat.id, false) }
       : { label: words.pin, icon: Pin, run: () => pinChat(chat.id, true) };
+    const stopping = atWork(chat).length > 0 ? [{ label: words.stop, icon: Square, run: () => stopAll(chat) }] : [];
     // Its name, its place and its end are decided on the Mac where it lives. Where it stands here is ours.
-    if (isElsewhere(chat.id)) return [[...(windows ? [inWindow] : []), pinning]];
+    if (isElsewhere(chat.id)) return [stopping, [...(windows ? [inWindow] : []), pinning]];
     return [
+      stopping,
       // From the archive nothing is said by itself, and by hand neither.
       chat.archived ? [] : runsOf(repeats.filter(({ chatId }) => chatId === chat.id)),
       [
