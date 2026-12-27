@@ -17,6 +17,8 @@ caffeinate -d -u -t 900 &
 mkdir -p "$work/programs" "$work/home/codex" "$work/home/agy"
 touch "$work/home/codex/signed-in" "$work/home/agy/signed-in"
 for one in claude codex agy gh; do cp "$built/stand-in" "$work/programs/$one"; done
+# With programs that only pretend the app looks for its helpers among them as well.
+cp "$app"/Contents/Helpers/* "$work/programs/"
 export GORYNYCH_PROGRAMS="$work/programs" STAND_IN_HOME="$work/home" GORYNYCH_LANGUAGE=en GORYNYCH_UPDATES="$work/nothing" GORYNYCH_RELEASES=http://127.0.0.1:9/nothing
 given=()
 for name in GORYNYCH_PROGRAMS STAND_IN_HOME GORYNYCH_LANGUAGE GORYNYCH_UPDATES GORYNYCH_RELEASES; do given+=(--env "$name=${!name}"); done

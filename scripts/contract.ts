@@ -82,6 +82,7 @@ const MEANT: Record<string, string> = {
   "PushFromThere(unknown)": "stays between the two Macs",
   "PushFromThere(whole)": "stays between the two Macs",
   "Tasks.lacks": "whoever may not move a card is refused, and only that lacks `moves`",
+  "GithubDays.lacks": "as with the tasks",
 };
 
 /** `string`, `number`, `boolean`, `null`, or a word with its quotes. `any` is what nobody looks into. `from`: the file in which Rust speaks of it. */

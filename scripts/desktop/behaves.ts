@@ -44,7 +44,7 @@ try {
 
   // Whoever closes a window that fills the screen is back on the desktop, and it opens in its usual size the next time.
   await order("front", { app: "Gorynych" });
-  await order("fill", { app: "Gorynych" });
+  say(`the green button: ${JSON.stringify(await order("fill", { app: "Gorynych" }))}`);
   await becomes("the window fills the screen", async () => !(await isOnTheDesktop()) && (await main())?.width === wide, 8);
   await wait(1);
   picture("1-full");

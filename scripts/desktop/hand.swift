@@ -261,8 +261,11 @@ func does(_ order: Order) -> [String: Any] {
         }
         return ["closed": closed]
     case "fill":
-        guard let pid = app(text("app"))?.processIdentifier, let window = (read(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement])?.first else { return ["none": true] }
-        return ["done": AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanTrue) == .success]
+        guard let pid = app(text("app"))?.processIdentifier else { return ["none": true] }
+        // The green button. A panel without a frame has none.
+        let all = read(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+        guard let button = all.compactMap({ read($0, "AXFullScreenButton") }).first else { return ["none": true] }
+        return ["done": AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success]
     case "front":
         return ["done": app(text("app"))?.activate(options: [.activateAllWindows]) ?? false]
     case "wallpaper":
