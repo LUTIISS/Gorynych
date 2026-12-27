@@ -2,6 +2,7 @@
 
 mod api;
 mod before;
+mod believe;
 mod book;
 mod changes;
 pub mod companion;
@@ -17,6 +18,7 @@ mod library;
 mod mac;
 mod marks;
 mod misses;
+mod near;
 pub mod news;
 mod outside;
 mod page;
@@ -74,6 +76,14 @@ pub enum Door {
     Home,
     /// The connection that the Mac will keep open to the outside. Here a face is needed as well.
     Outside,
+    /// The network at home (`near.rs`). Whoever comes from there holds another device in the hand, and has to show a face as well.
+    Near,
+}
+
+impl Door {
+    pub fn is_far(self) -> bool {
+        self != Self::Home
+    }
 }
 
 pub struct Server {
@@ -86,6 +96,8 @@ pub struct Server {
     /// The public address, as soon as there is one.
     place: RwLock<Option<Arc<face::Place>>>,
     way: outside::Way,
+    /// The same in the network at home.
+    near: near::Way,
     questions: guard::Questions,
     /// Sites of this Mac that somebody looks at from outside.
     pub sites: sites::Sites,
@@ -115,6 +127,10 @@ pub struct Server {
 pub enum News {
     Outside {
         outside: Outside,
+    },
+    /// The same of the way through the network at home.
+    Near {
+        near: near::NearNow,
     },
     /// One more device, or one less, or its key: ask again.
     Devices,
@@ -168,6 +184,8 @@ pub enum Wish {
     Microphone,
     /// The page in the window that is in front goes to the printer, by way of the window of macOS for that.
     Print,
+    /// Hands a file to a device nearby, by way of the window of macOS for that.
+    AirDrop(PathBuf),
     /// Asks for a finger or the password of the Mac, in a window of macOS. `why` goes on after "Gorynych wants to".
     Owner {
         why: String,
@@ -220,6 +238,7 @@ impl Server {
             street: OnceLock::new(),
             place,
             way: Default::default(),
+            near: Default::default(),
             questions: Default::default(),
             sites: Default::default(),
             guests: Default::default(),
@@ -295,6 +314,15 @@ impl Server {
         self.place.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
+    /// The address at which this door is known to a browser. At home there are several (`Self::home`).
+    fn place_at(&self, door: Door) -> Option<Arc<face::Place>> {
+        match door {
+            Door::Home => None,
+            Door::Outside => self.place(),
+            Door::Near => self.near_place(),
+        }
+    }
+
     /// Where a new device opens the page.
     pub fn address(&self) -> String {
         let place = self.place().filter(|_| self.is_reached());
@@ -328,7 +356,7 @@ impl Server {
 
     /// The end of the app. Every program saves what it is saving, and whoever is inside from far away hears of it.
     pub async fn close(&self) {
-        tokio::join!(self.core.close(), self.leave_outside());
+        tokio::join!(self.core.close(), self.leave_outside(), self.leave_near());
     }
 }
 
@@ -393,6 +421,7 @@ impl Service {
         let server = Server::new(core, port, None);
         server.move_in(is_the_app)?;
         server.open_outside_again();
+        server.open_near_again();
         server.meet_again()?;
         push::follow(&server, push::Pace::default())?;
         for listener in home.listeners {

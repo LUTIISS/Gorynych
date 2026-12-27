@@ -7,6 +7,7 @@ import { onThisMac } from "@/lib/link";
 import { asksTheMac, heardTheMac, lostTheMac, macRunsOn, putAside, tellTheMac } from "@/way/way";
 import { createConnection, DOUBT, isStranger } from "./connection";
 import { data } from "./data";
+import { near } from "./near";
 import { outside } from "./outside";
 import { applyPush, emptyData } from "./reduce";
 import { rings } from "./rings";
@@ -77,6 +78,7 @@ const connection = createConnection({
     heard = Date.now();
     heardTheMac();
     if (push.type === "outside") outside.set(push.outside);
+    if (push.type === "near") near.set(push.near);
     if (push.type === "power") macRunsOn(push.battery);
     if (push.type === "snapshot") void tellTheMac();
     if (push.type === "rings") rings.set(push);

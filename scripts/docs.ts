@@ -349,8 +349,8 @@ function names(repo: Repository): Trouble[] {
 /** The requests of the service, and those that docs/api.md speaks of. */
 function contract(repo: Repository): Trouble[] {
   const inCode = new Set<string>();
-  // What plain.rs has are pages, beside the API.
-  for (const path of repo.files.filter((path) => /^apps\/server\/src\/(?!plain\.)\w+\.rs$/.test(path))) {
+  // What plain.rs and believe.rs have are pages, beside the API.
+  for (const path of repo.files.filter((path) => /^apps\/server\/src\/(?!plain\.|believe\.)\w+\.rs$/.test(path))) {
     const code = repo.read(path);
     // Files of a chat and of a project have the same requests, so their address is put together (papers.rs).
     const places = [...code.matchAll(/"(\/[\w{}/]+\/papers)"/g)].map(([, place]) => place!);

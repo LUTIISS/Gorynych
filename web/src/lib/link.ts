@@ -9,6 +9,9 @@ export function onThisMac(): boolean {
   return protocol === "http:" && isHome(hostname);
 }
 
+/** The page is open on another device in the network at home (`near.rs` in apps/server). Away from there its address leads nowhere. */
+export const inTheHomeNetwork = (): boolean => (globalThis.location?.hostname ?? "").endsWith(".local");
+
 /** The code of a connection link, from the whole link or from its end. */
 export function codeOfLink(words: string): string | undefined {
   const trimmed = words.trim();

@@ -1,6 +1,6 @@
 import { tellMisses } from "@/api/calls";
 import type { Ending } from "@/api/types";
-import { onThisMac } from "@/lib/link";
+import { inTheHomeNetwork, onThisMac } from "@/lib/link";
 import { createStore } from "@/state/store";
 import { type Kept, keep, readKept } from "./kept";
 import { endingOf, type Heard, type Signs, verdictOf } from "./signs";
@@ -13,7 +13,7 @@ export interface Way extends Signs {
   isTrying: boolean;
 }
 
-export const way = createStore<Way>({ isOnline: true, isTrying: false });
+export const way = createStore<Way>({ isOnline: true, isTrying: false, isNear: inTheHomeNetwork() || undefined });
 
 const put = (change: Partial<Way>) => way.set({ ...way.get(), ...change });
 
@@ -52,7 +52,8 @@ async function askOthers() {
   askedOthers = Date.now();
   put({ isOnline: navigator.onLine });
   await Promise.all(
-    (["internet", "tailscale"] as const).map(async (who) => put({ [who]: await answers(OTHERS[who]) })),
+    // At home the way goes through nobody, and Tailscale has nothing to do with it.
+    (way.get().isNear ? (["internet"] as const) : (["internet", "tailscale"] as const)).map(async (who) => put({ [who]: await answers(OTHERS[who]) })),
   );
   writeDown();
 }
@@ -129,6 +130,8 @@ function writeDown() {
   if (failing === undefined || onThisMac()) return;
   const { mac: how, ...signs } = way.get();
   const verdict = verdictOf({ ...signs, mac: how }, Date.now());
+  // Whoever leaves the house leaves the Mac, and that is no fault of the way.
+  if (verdict === "away") return;
   // Before the others have answered, the Mac's own word has to do.
   const why = verdict === "looking" ? (how === "refused" ? "refused" : "silent") : verdict;
   const miss = { from: new Date(failing).toISOString(), to: new Date().toISOString(), why, how } as const;

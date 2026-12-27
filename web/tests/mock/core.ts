@@ -28,6 +28,7 @@ import type {
   Mode,
   Net,
   NewMember,
+  Near,
   Outside,
   Pauses,
   Project,
@@ -126,6 +127,9 @@ export interface Recorded {
  * - `drop`: the connection breaks before anything is done;
  * - `lose`: everything is done, and only the answer gets lost.
  */
+/** The way in the network at home, as it is when it is open. */
+export const AT_HOME = { near: "open", address: "https://the-mac.local:8850", steps: "http://the-mac.local:8850", mark: "4F7A 21BC" } as const satisfies Near;
+
 export type Failure = {
   /** "POST /api/chats/c1/messages", or a part of it. */
   request: string;
@@ -160,6 +164,7 @@ export class MockCore {
   linkLives = 5 * 60_000;
   /** The way for other devices. Links lead there when it is open. */
   outside: Outside = { step: "open", address: "https://hq.example.com" };
+  near: Near = { near: "off" };
   /** What pages have said about whether anybody can see them. */
   readonly pagesSeen: boolean[] = [];
   /** When nobody could have come in. The Mac has looked for a while and found nothing. */
@@ -533,6 +538,12 @@ export class MockCore {
     const others = this.refusing().filter((one) => one !== device);
     const { noNewsOn: _, ...rest } = this.state.settings;
     this.state.settings = isRefused || others.length > 0 ? { ...rest, noNewsOn: isRefused ? [...others, device] : others } : rest;
+  }
+
+  setNear(near: Near): Near {
+    this.near = near;
+    this.push({ type: "near", near });
+    return near;
   }
 
   setOutside(outside: Outside): Outside {
@@ -918,6 +929,7 @@ export class MockCore {
     write({ type: "snapshot", state, live: [...this.live.values()], lastSeq: this.lastSeq, anew });
     if (this.update) write({ type: "update", update: this.update });
     write({ type: "outside", outside: this.outside });
+    write({ type: "near", near: this.near });
     if (!this.entrance.guestOf(visit.token)) write({ type: "knock", knock: this.entrance.told() });
     if (visit.outside) write({ type: "power", battery: this.onBattery });
     for (const push of this.there.told()) write(push);
@@ -1307,8 +1319,9 @@ export class MockCore {
       case "POST devices/link": {
         const code = randomUUID().replaceAll("-", "");
         this.codes.add(code);
+        const isNear = url.searchParams.get("near") === "true" && this.near.near === "open";
         const isHere = url.searchParams.get("here") === "true" || !("address" in this.outside);
-        const address = isHere ? this.url : (this.outside as { address: string }).address;
+        const address = isNear ? AT_HOME.address : isHere ? this.url : (this.outside as { address: string }).address;
         const expiresAt = new Date(Date.now() + this.linkLives).toISOString();
         return { url: `${address}/connect#${code}`, expiresAt, ...(isHere ? {} : this.entrance.lettersFor(code, fromOutside)) };
       }
@@ -1339,6 +1352,14 @@ export class MockCore {
       case "DELETE outside":
         if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));
         return this.setOutside({ step: method === "POST" && body.on ? "starting" : "off" });
+      case "GET near":
+        return this.near;
+      case "POST near":
+      case "DELETE near":
+      case "POST near/:id":
+        if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));
+        if (id === "airdrop") return {};
+        return this.setNear(method === "POST" && (id === "here" || body.on) ? AT_HOME : { near: "off" });
       case "GET push":
         return { key: NEWS_KEY, on: this.news.has(device), refused: this.refusing().includes(device), last: this.lastPush.get(device) };
       case "GET push/:id":

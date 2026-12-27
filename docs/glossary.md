@@ -104,6 +104,8 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | letters | A link with a short name, to be typed | «Буквы или ссылка», “Letters or a link” |
 | wish | What only the app can do and a page may ask for (`Wish`) | |
 | outside | The public address of this Mac (`outside.rs`, `helpers/tunnel`) | «Доступ снаружи», “Access from anywhere” |
+| near, home | The way through the network at home (`near.rs`, `helpers/tunnel/near`), and a network in which the person has allowed it | «В домашней сети», “In your home network” |
+| believe, root, mark | That a device takes this Mac for what it says it is: the certificate it needs for that, and how that begins (`believe.rs`) | «Познакомь его с этим Mac», “Let it get to know this Mac” |
 | relay, entrance, guest | In `helpers/tunnel`: a server of Tailscale that passes sealed bytes on, the one that a phone comes in by, and who is inside | |
 | pause, miss, trial | A time in which nobody could come in, one that a phone has noticed, and the way tried by hand | «Проверить дорогу», “Try the way” |
 | way | Here: the way of a phone to the Mac (`web/src/way`), and in `web/src/files/way.ts` the path of a file | «Почему нет связи с Mac», “Why there is no connection to the Mac” |

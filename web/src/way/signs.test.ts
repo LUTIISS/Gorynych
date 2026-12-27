@@ -38,6 +38,11 @@ describe("the step at which the way ends", () => {
     ["what it ran on last week says nothing", { ...well, mac: "silent", heard: heard(170, true) }, "silent"],
     ["a Mac without a net", { ...well, mac: "broken" }, "silent"],
     ["a Mac with too much to do", { ...well, mac: "busy", heard: heard(1, true) }, "busy"],
+    ["somebody who has left the house, with the address that is good at home", { ...well, isNear: true, mac: "refused", heard: heard(3, false) }, "away"],
+    ["at home, where nobody asks Tailscale", { isOnline: true, internet: true, isNear: true, mac: "silent" }, "away"],
+    ["at home, and the Mac was on its battery a moment ago", { ...well, isNear: true, mac: "silent", heard: heard(0.2, true) }, "asleep"],
+    ["at home, in flight mode", { isOnline: false, internet: false, isNear: true, mac: "refused" }, "offline"],
+    ["at home, and nobody has asked the Mac yet", { isOnline: true, isNear: true }, "looking"],
     ["the Mac answers, and nothing larger gets through", { ...well, mac: "answered" }, "slow"],
     ["the Wi-Fi of a hotel", { ...well, internet: false, mac: "wrong" }, "stranger"],
   ])("%s", (_, signs, verdict) => expect(verdictOf(signs, NOON)).toBe(verdict));

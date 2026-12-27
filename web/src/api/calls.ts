@@ -53,6 +53,7 @@ import type {
   Mode,
   Move,
   Moves,
+  Near,
   NewKey,
   NewMember,
   NewsHere,
@@ -157,6 +158,15 @@ export const tryOutside = () => request<Trial>("POST", "/api/outside/try", { bod
 
 /** Gives the address back. The next one will be another. */
 export const forgetOutside = () => request<Outside>("DELETE", "/api/outside");
+
+export const readNear = () => request<Near>("GET", "/api/near");
+export const openNear = (on: boolean) => request<Near>("POST", "/api/near", { body: { on } });
+/** The network in which the Mac is right now is a home as well. */
+export const nearHere = () => request<Near>("POST", "/api/near/here", { body: {} });
+/** What a device has to believe goes to one nearby. macOS shows its own window for that, over ours. */
+export const airDropNear = () => request("POST", "/api/near/airdrop", { body: {} });
+/** Also throws away what devices believe. Each of them has to learn it anew. */
+export const forgetNear = () => request<Near>("DELETE", "/api/near");
 
 export const readNewsHere = () => request<NewsHere>("GET", "/api/push");
 
@@ -878,8 +888,9 @@ export interface DeviceLink {
   guest?: boolean;
 }
 /** `here`: for a browser on this very Mac, though there is an address for others. */
-export const createDeviceLink = (here = false) =>
-  request<DeviceLink>("POST", here ? "/api/devices/link?here=true" : "/api/devices/link");
+/** `where`: for a browser on this Mac, or for a device in the network at home. Otherwise for one that comes from anywhere. */
+export const createDeviceLink = (where?: "here" | "near") =>
+  request<DeviceLink>("POST", `/api/devices/link${where ? `?${where}=true` : ""}`);
 
 /** What the letters beside the last link of this device bring from now on. */
 export const lettersBring = (guest: boolean) => request<object>("PATCH", "/api/devices/link", { body: { guest } });

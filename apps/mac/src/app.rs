@@ -863,6 +863,7 @@ impl Desk {
             Asked::Restart => {}
             Asked::Microphone => open_microphone_settings(),
             Asked::Print => self.in_front().print(),
+            Asked::AirDrop(file) => panel::hand_over(&file),
             Asked::Owner { why, tell } => {
                 let tell = Mutex::new(Some(tell));
                 owner::ask(&why, move |yes| {

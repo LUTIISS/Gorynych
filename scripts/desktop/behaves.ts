@@ -3,10 +3,10 @@
 //
 // node behaves.ts FOLDER, with HAND and GORYNYCH as for stage.ts. It ends with 1 when anything is not as it should be, and says what.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ask, connect, him, NECK, order, picture, say, seconds, wait } from "./desk.ts";
+import { ask, connect, him, NECK, order, out, picture, say, seconds, wait } from "./desk.ts";
 
 const wrong: string[] = [];
 const check = (is: boolean, what: string) => {
@@ -85,6 +85,26 @@ try {
   picture("4-on-the-dock");
   await order("move", { x: wide / 2, y: high / 2, for: 0.3 });
   await becomes("and has let him down again", async () => Math.abs(((await him())?.y ?? 0) - stands.y) < 2, 4);
+
+  // The network at home (apps/server/src/near.rs). This Mac plays the phone as well: with the root it believes the door, and without it nobody does.
+  type Near = { near: string; address?: string; steps?: string; problem?: string };
+  let near: Near = await ask<Near>("POST", "/api/near", { on: true });
+  const curl = (...words: string[]) => spawnSync("curl", ["-sS", "-m", "20", ...words], { encoding: "utf8" });
+  if (await becomes("the door to the network at home is open", async () => (near = await ask<Near>("GET", "/api/near")).near === "open", 25)) {
+    const root = join(homedir(), "Library/Application Support/Gorynych/near/root.pem");
+    const hello = `${near.address}/api/hello`;
+    const believes = curl("--cacert", root, hello);
+    check(believes.stdout.includes("link_or_face"), `whoever believes this Mac is asked for a link or a face (${believes.stdout}${believes.stderr})`);
+    const doubts = curl(hello);
+    check(doubts.status === 60, `whoever does not believe it does not get in (${doubts.status} ${doubts.stderr.trim()})`);
+    const steps = curl("-A", "iPhone", `${near.steps}/`);
+    check(steps.stdout.includes("Certificate Trust Settings"), `without a seal there are the three steps (${steps.stdout.length} letters ${steps.stderr})`);
+    const profile = curl(`${near.steps}/Gorynych.mobileconfig`);
+    writeFileSync(join(out, "Gorynych.mobileconfig"), profile.stdout);
+    check(spawnSync("plutil", ["-lint", join(out, "Gorynych.mobileconfig")]).status === 0, "the profile is one that macOS can read");
+    await ask("POST", "/api/near", { on: false });
+    await becomes("and closed nobody answers there", () => curl("--cacert", root, hello).status === 7, 10);
+  } else say(JSON.stringify(near));
 
   // It falls, and is back without anybody at the Mac, behind whatever is in front.
   await order("close", { app: "Gorynych" });

@@ -129,7 +129,7 @@ pub async fn from_our_page(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let has_too_many = door == Door::Outside && has_too_many_cookies(request.headers());
+    let has_too_many = door.is_far() && has_too_many_cookies(request.headers());
     if has_too_many {
         request.headers_mut().remove(header::COOKIE);
     }
@@ -139,7 +139,7 @@ pub async fn from_our_page(
     let name = host.strip_suffix(&format!(":{}", server.port)).unwrap_or_default();
     let known = match door {
         Door::Home => means_this_mac(name),
-        Door::Outside => server.place().is_some_and(|place| place.host == host),
+        Door::Outside | Door::Near => server.place_at(door).is_some_and(|place| place.host == host),
     };
     if !known {
         // A foreign page that has pointed its own name at this Mac.
@@ -178,8 +178,12 @@ pub async fn from_our_page(
     let headers = response.headers_mut();
     // What is foreign brings stricter rules of its own (papers.rs).
     headers.entry(header::CONTENT_SECURITY_POLICY).or_insert_with(|| RULES.clone());
+    if door == Door::Near {
+        server.somebody_came_near();
+    }
     if door == Door::Outside {
-        // There is no other way to it, and "Continue" under a warning of Safari then leads to nobody else.
+        // There is no other way to it, and "Continue" under a warning of Safari then leads to nobody else. At home the same port also shows how to believe this
+        // Mac, and a browser that was told this would never come there again.
         headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
     }
     if has_too_many {
@@ -251,6 +255,10 @@ impl Visitor {
         self.device == WINDOW
     }
 
+    pub fn is_near(&self) -> bool {
+        self.door == Door::Near
+    }
+
     pub fn is_on_this_mac(&self) -> bool {
         self.door == Door::Home
     }
@@ -309,7 +317,7 @@ fn host(headers: &HeaderMap) -> &str {
 
 /// Somebody at the computer of somebody else. Only at the outer door: on this Mac nobody is a guest.
 fn visit(server: &Server, door: Door, headers: &HeaderMap) -> Option<Visit> {
-    let mut tokens = tokens(headers).into_iter().filter(|token| door == Door::Outside && token.starts_with(OF_A_GUEST));
+    let mut tokens = tokens(headers).into_iter().filter(|token| door.is_far() && token.starts_with(OF_A_GUEST));
     tokens.find_map(|token| server.visits.who(&token))
 }
 
@@ -329,7 +337,7 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
     let own = format!("{OF_THIS_MAC}{}-", server.street());
     let mut tokens = tokens(headers).into_iter().filter(|token| match door {
         Door::Home => token.starts_with(&own),
-        Door::Outside => !token.starts_with(OF_THIS_MAC),
+        Door::Outside | Door::Near => !token.starts_with(OF_THIS_MAC),
     });
     let known = tokens.find_map(|token| server.core.device_of(&hash(&token)).ok().flatten());
     let Some(known) = known else { return Pass::Stranger };
@@ -434,7 +442,7 @@ pub async fn hello(
         Pass::MakeKey(_) => Some("make_key"),
         Pass::ShowFace => Some("show_face"),
         // A page installed on the phone does not know what its browser knew, but the key is there for both.
-        Pass::Stranger => (door == Door::Outside).then_some("link_or_face"),
+        Pass::Stranger => door.is_far().then_some("link_or_face"),
     };
     let mut said = json!({ "connected": matches!(pass, Pass::Yes(_)), "needs": needs });
     let visit = visit(&server, door, &headers);
@@ -445,7 +453,7 @@ pub async fn hello(
     // Only for whoever is nobody else here, and only by the name that no script can give while ours is there: a site of this Mac could put such
     // a cookie beside that of a phone, and the phone would lose its key to us, its notices and what its page keeps.
     let is_of_a_guest = |(name, token): &(String, String)| name == COOKIE_OUTSIDE && token.starts_with(OF_A_GUEST);
-    let was_a_guest = door == Door::Outside && pass == Pass::Stranger && cookies(&headers).iter().any(is_of_a_guest);
+    let was_a_guest = door.is_far() && pass == Pass::Stranger && cookies(&headers).iter().any(is_of_a_guest);
     if was_a_guest && visit.is_none() {
         // His hour is over, or he has gone. The page asks this right after it, and then that browser throws away what it holds of us: the
         // cookie, the page itself and everything that was written in it.
@@ -467,10 +475,7 @@ pub fn with_cookie(door: Door, token: &str, lives: Option<Duration>) -> Result<R
 }
 
 pub fn only_outside(server: &Server, door: Door) -> Result<Arc<Place>> {
-    server
-        .place()
-        .filter(|_| door == Door::Outside)
-        .context(word!("На самом Mac это не нужно", "There is no need for this on the Mac itself"))
+    server.place_at(door).context(word!("На самом Mac это не нужно", "There is no need for this on the Mac itself"))
 }
 
 /// A question for a key that the person already has.
@@ -605,7 +610,7 @@ pub async fn pair(
     }
     let token = match door {
         Door::Home => format!("{OF_THIS_MAC}{}-{}", server.street(), secret()),
-        Door::Outside => secret(),
+        Door::Outside | Door::Near => secret(),
     };
     let Some((id, name)) = server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? else {
         tokio::time::sleep(Duration::from_millis(400)).await;

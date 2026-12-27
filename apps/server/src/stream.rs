@@ -148,10 +148,11 @@ fn flow(
         // for it and before anybody listened here, or while the line was broken for a moment, and nobody says such a thing twice.
         let update = flow.server.update().map(|update| told(&News::Update { update }));
         let outside = told(&News::Outside { outside: flow.server.outside() });
+        let near = told(&News::Near { near: flow.server.near_now() });
         // Somebody may wait at the door since before this page was opened, by a touch on the notice about it.
         let knock = News::Knock { knock: flow.server.entrance.knocks.asked() };
         let knock = flow.is_for_this_page(&knock).then(|| told(&knock));
-        flow.waiting.extend(update.into_iter().chain([outside]).chain(knock));
+        flow.waiting.extend(update.into_iter().chain([outside, near]).chain(knock));
         flow.hear_of_others();
     }
     let stream = futures_util::stream::unfold(flow, |mut flow| async move {

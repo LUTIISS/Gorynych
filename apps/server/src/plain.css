@@ -165,3 +165,37 @@ article.mine {
   bottom: 0;
   background: var(--ground);
 }
+/* One after another, each with its number at the side */
+.steps {
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--card);
+}
+.steps li {
+  position: relative;
+  padding: 1rem 1rem 1rem 3.25rem;
+  counter-increment: step;
+}
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  inset: 1rem auto auto 1rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--words);
+  color: var(--ground);
+  font-size: 0.8125rem;
+  line-height: 1.5rem;
+  text-align: center;
+}
+.steps h2 {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}

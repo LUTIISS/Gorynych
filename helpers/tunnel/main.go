@@ -8,6 +8,8 @@
 // What happens is said in lines of JSON. The program ends when its input is closed: nobody needs it any more. The word
 // "forget" on its input takes the node out of the network first, and "try" goes through both doors and tells what came of it.
 // "sites" opens a second port for a site that runs on this Mac, and "no sites" closes it (sites.go).
+//
+// With "near" as its first word it does something else: it keeps a door in the network at home (home.go).
 package main
 
 import (
@@ -69,6 +71,12 @@ func sayPause(one pause) {
 }
 
 func main() {
+	if len(os.Args) == 7 && os.Args[1] == "near" {
+		if err := atHome(os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) != 5 {
 		log.Fatal("usage: gorynych-tunnel <folder> <socket> <socket for sites> <name>")
 	}

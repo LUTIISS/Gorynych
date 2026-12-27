@@ -188,8 +188,9 @@ flowchart LR
   home --> whose["whose: only programs of this account"] --> pass["guard: key of the window, or cookie"]
 ```
 
-- **No port is opened.** The helper calls out to the relays and is a node of its own in the network of Tailscale (`helpers/tunnel/main.go`).
-  It watches its own address as a phone sees it and repairs a silent one (`helpers/tunnel/watch.go`).
+- **No port is opened**, but for one in the network at home, if the person wants it (`near.rs`, `Door::Near`). The helper calls out to the relays and is a
+  node of its own in the network of Tailscale (`helpers/tunnel/main.go`). It watches its own address as a phone sees it and repairs a silent one
+  (`helpers/tunnel/watch.go`).
 - **Who may come in**: a link works once and for five minutes; from outside the phone also makes a key behind Face ID (`apps/server/src/face.rs`). The
   face is asked for again after an hour without use, once a day, and right before anything that opens the door wider or lets an agent do
   everything without a question.

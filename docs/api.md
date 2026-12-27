@@ -524,6 +524,11 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/projects/:id/servers/:kept` | `{ agreed? }` | `{}`; starts one that has run before. One that ends within a second and a half is refused with its last words. With `again` the name is the `id` of one that runs, and that is ended first |
 | `DELETE /api/projects/:id/servers/:id` | | `{}`; ends it with everything it has started. With `?forget=true` the name is a `kept` one, and it is not offered any more |
 | `POST /api/projects/:id/containers` | `{ ids, on, again? }` | `{}`; starts or stops these, up to forty seconds. Only those of the project. With `again` those that run are stopped first |
+| `GET /api/near` | | `Near`, see "The network at home" |
+| `POST /api/near` | `{ on }` | `Near`; opens the door in the network of this moment, or closes it. Only on the Mac |
+| `DELETE /api/near` | | `Near`; also throws the certificate away, so every device has to learn anew to believe this Mac. Only on the Mac |
+| `POST /api/near/here` | | `Near`; the network of this moment is a home as well. Only on the Mac |
+| `POST /api/near/airdrop` | | `{}`; macOS asks which device nearby gets the profile. Only in the window of the app |
 | `POST /api/sites` | `{ project, port, way? }` | `{ url }`; good once and for a minute, see "A site of this Mac on another device". Only from outside |
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
@@ -579,7 +584,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/voice/:id?at=SAMPLE` | sound | `{ have, text?, version, done?, loading? }`; a piece of what somebody is saying, see "Speech" |
 | `DELETE /api/voice/:id` | | `{}`; nobody wants to have it written down any more |
 | `POST /api/voice?language=ru&words=NAMES` | a WAV file | `{ text }`; a recording as a whole, up to half an hour. A page that was opened before the app was renewed still sends that |
-| `POST /api/devices/link?here=true` | | `{ url, expiresAt, letters?, lettersUntil?, guest? }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac. `letters` stand for a link to the public address, see "The entrance". `guest`: they bring an hour, as long as nobody says otherwise. So it is from afar, and on the Mac they bring somebody who stays |
+| `POST /api/devices/link?here=true` | | `{ url, expiresAt, letters?, lettersUntil?, guest? }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac, and with `near` to the one in the network at home. `letters` stand for a link to the public address, see "The entrance". `guest`: they bring an hour, as long as nobody says otherwise. So it is from afar, and on the Mac they bring somebody who stays |
 | `PATCH /api/devices/link` | `{ guest }` | `{}`; what the letters beside the last link of this device bring. `410 {"code":"over"}` when they are over or somebody else has made a link since |
 | `POST /api/push` | what `PushSubscription.toJSON()` gives | `{}`; news come to this device from now on |
 | `DELETE /api/push` | | `{}`; no more of them, and the page does not ask for another address by itself |
@@ -1530,6 +1535,24 @@ Where a miss and a pause overlap, both sides say the same. Where the Mac was wel
 and "Phone and access" says so.
 
 `{ type: "devices" }` says that a device came or went: ask for `GET /api/devices` again.
+
+### The network at home
+
+For whoever cannot use Tailscale. A second program (`helpers/tunnel/home.go`) listens at one port of this Mac, at its address in the network at home and nowhere
+else, and hands over to `Door::Near`. Everything behind that is as from outside: a link once, then the face, under a name of its own (`the-mac.local`), so
+a device has a key for home and another one for the address on the internet.
+
+It is open only in networks that the person has called a home, the one of the first press being the first. They are known by their router, of which only a hash
+is kept. In every other network nothing listens. Whoever has an address outside of that network gets no answer.
+
+Nobody public signs a name that ends with `.local`, so the Mac signs for itself (`helpers/tunnel/near/trust.go`). A device has to learn once to believe its root. That
+root is good for this one name: its limits are critical, so nobody can pass for anybody else with it. It comes by AirDrop, or from the same port:
+who speaks without a seal there gets the three steps and the root (`believe.rs`), and nothing else.
+
+`Near` is `{ near, address?, problem?, steps?, mark?, came? }`. Every change comes as `{ type: "near", near }`, and how it is with every stream as well.
+`near` is `missing`, `off`, `starting`, `open`, `elsewhere` (another network), `offline` (none) or `broken`. `steps` is where a device begins that does not
+believe the Mac yet, `mark` the beginning of the fingerprint of the root, and `came` when somebody has last spoken through the sealed door: only
+a device that believes the Mac does. `POST /api/devices/link?near=true` makes a link to that address. Other Macs and sites of this Mac do not go that way.
 
 ### The face
 

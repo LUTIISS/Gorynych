@@ -406,7 +406,7 @@ async fn set_password(
     if let Some(new) = &new {
         // Before anybody is asked for a finger.
         let mut names = vec![mac::name_of_this_mac(true).await, NAME.to_owned()];
-        names.extend(server.place().map(|place| place.name.clone()));
+        names.extend([Door::Outside, Door::Near].iter().filter_map(|door| Some(server.place_at(*door)?.name.clone())));
         let first_part = |name: &String| name.split('.').next().unwrap_or_default().to_owned();
         names.extend(names.iter().map(first_part).collect::<Vec<_>>());
         if let Some(why) = password::too_easy(new, &names) {

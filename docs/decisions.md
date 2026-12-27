@@ -167,30 +167,32 @@ and without it he stays. The setting says that it is not always noticed. *Not:* 
 
 ## From outside
 
-**No port is open.** The Mac calls out, and Tailscale Funnel hands over what comes. TLS ends on the Mac, so whoever is in between sees sealed bytes.
-Nothing is installed on the phone, the VPN of the Mac stays as it is, and it is free. *Not:* Cloudflare and ngrok, who take the seal off on their
-side; iroh, which cannot go straight from a browser; a relay of our own, because then there would be a server that we answer for.
+**No port is open.** The Mac calls out, and Tailscale Funnel hands over what comes. TLS ends on the Mac, so whoever is in between sees sealed bytes. Nothing
+is installed on the phone, the VPN of the Mac stays as it is, and it is free. *Not:* Cloudflare and ngrok, who take the seal off on their side; iroh, which
+cannot go straight from a browser; a relay of our own, because then there would be a server that we answer for.
 
-**The address has two doors.** A phone with the app of Tailscale comes straight to the Mac, everybody else through the relays. With the
-public door alone the first kind is refused, and nothing says why (`openBothWays`).
+**The address has two doors.** A phone with the app of Tailscale comes straight to the Mac, everybody else through relays (`openBothWays`).
 
-**A silent address repairs itself**, and says whose fault it was (`helpers/tunnel/watch.go`). The helper asks its own address once a minute, as a phone
-does. When only that is silent it opens new lines to the relays after 20 seconds and joins the network anew after three minutes, never while
-somebody is inside, and not when it is our own service that does not answer.
+**A silent address repairs itself**, and says whose fault it was (`helpers/tunnel/watch.go`). The helper asks its own address once a minute, as a phone does.
+When only that is silent it opens new lines to the relays after 20 seconds and joins the network anew after three minutes, never while somebody is inside, and
+not when it is our own service that does not answer.
 
-**Nobody is cut off, however slow they are.** iOS shows a first request that ends too early as a page that is "not secure", and stays there.
-So the helper waits longer than an iPhone does, and a full house lets go of whoever was silent for longest (`helpers/tunnel/guests.go`). The
-first words, and the script that asks again, stand in `web/index.html` itself.
+**Nobody is cut off, however slow they are.** iOS shows a first request that ends too early as a page that is "not secure", and stays there. So the helper
+waits longer than an iPhone does, and a full house lets go of whoever was silent for longest (`helpers/tunnel/guests.go`). The first words, and the script
+that asks again, stand in `web/index.html` itself.
 
-**Nobody in the house can knock.** The library of Tailscale would open a port for the whole network at home and does not need one
-(`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one, and it does not answer strangers.
+**Nobody in the house can knock** unless the person has opened that door. The library of Tailscale would open a port for the whole network, and is kept from
+it (`ports.go`).
 
-**A link connects once, and from outside a face is needed too.** The name of the address is public, so it protects nothing. What a connected phone can do
-is said before the first link and agreed to (`web/src/components/full-access.tsx`). *Not:* in a line under the code, which nobody reads then.
+**At home the Mac signs for itself, for one name** (`helpers/tunnel/near/trust.go`), because a face and notices exist only under a seal. *Not:* an address of
+ours with a real certificate for every Mac: a server that we answer for. *Not:* a root without limits: whoever steals that passes for any bank.
 
-**A password never lets anybody in by itself** (`apps/server/src/entrance.rs`): it can be read over a shoulder or typed into a copy of our page. So a
-device says yes, with the number from the other screen and with a look at its address, because a copy shows that number too; or a code from paper is
-right as well. Every no is the same after the same time. *Not:* mail, messages, a yes without a number.
+**A link connects once, and from outside a face is needed too.** The name of the address is public, so it protects nothing. What a connected phone can do is
+said before the first link and agreed to (`web/src/components/full-access.tsx`). *Not:* in a line under the code, which nobody reads then.
+
+**A password never lets anybody in by itself** (`apps/server/src/entrance.rs`): it can be read over a shoulder or typed into a copy of our page. So a device
+says yes, with the number from the other screen and with a look at its address, because a copy shows that number too; or a code from paper is right as well.
+Every no is the same after the same time. *Not:* mail, messages, a yes without a number.
 
 **No stranger can lock the person out.** A right code goes through while the door rests, and nobody counts wrong letters. What they bring is said on the
 device that shows them. *Not:* where they are typed: any program on that computer could make itself a device of the person.
@@ -199,16 +201,14 @@ device that shows them. *Not:* where they are typed: any program on that compute
 make himself a way in that outlives the phone. What lets agents do more needs a face too, but for one chat in the middle of an answer.
 
 **Another Mac is a guest with a short list, and no second home.** The service comes in there with a key of its own and hands on what the person does in its
-chats; the page speaks with its own service only (`apps/server/src/there.rs`). What it may do there is written down in one place, `MAY` in
-`mac.rs`: talk, answer, stop, look at files of a chat. Nothing on that list lets anybody new in, because the Mac at the other end may have been taken
-over, and what comes from there is read as foreign. But whoever says yes for the agents can do what they can, and that is what the person reads beside it
-in the list of devices. *Not:* a frame with the page of the other Mac, which would be a foreign page inside of ours; the cookie of a phone, which could
-do everything; one history for all Macs, which needs somebody in between.
+chats; the page speaks with its own service only (`apps/server/src/there.rs`). What it may do there is written down in one place, `MAY` in `mac.rs`: talk,
+answer, stop, look at files of a chat. Nothing on that list lets anybody new in, because the Mac at the other end may have been taken over, and what comes
+from there is read as foreign. Whoever says yes for the agents can do what they can, and the person reads that beside it. *Not:* a frame with the page of the
+other Mac, which would be a foreign page inside of ours; the cookie of a phone, which could do everything; one history for all Macs, which needs a server.
 
 **A site of this Mac has a port of its own on the phone, and no name of its own** (`apps/server/src/sites.rs`). A second name would keep the cookies apart by
-itself, and cost one more sign-in to Tailscale and one more certificate. *Not:* a way below our address or a frame in our page, where a script of
-the site could speak with the service; a door that is always open; a worker of a site, which would answer for the next one, so nothing is tried without a
-net there. What is left of one name: an old tab asks the next site.
+itself, and cost one more sign-in to Tailscale and one more certificate. *Not:* a way below our address or a frame in our page, where a script of the site
+could speak with the service; a door that is always open; a worker of a site, which would answer for the next one, so nothing is tried without a net there.
 
 ## Speech
 

@@ -170,7 +170,7 @@ const WORTH_A_WORD: SignedDuration = SignedDuration::from_secs(10);
 /// So often it is written down that the way is open: this is how well the moment of a sudden end is known.
 const STILL_OPEN: Duration = Duration::from_secs(60);
 
-const HELPER: &str = "gorynych-tunnel";
+pub(crate) const HELPER: &str = "gorynych-tunnel";
 /// The program ends because its address has not answered for minutes, and wants to be started again (helpers/tunnel/watch.go).
 const SILENCE: &str = "silence";
 /// Its presence says that the way is to be open.
@@ -450,7 +450,7 @@ async fn keep_open(server: Arc<Server>, helper: PathBuf, folder: PathBuf, mut st
 }
 
 /// The first lines and not the last: Go names the mistake and the place first, and everybody else who was there after it.
-async fn last_words(from: impl AsyncRead + Unpin) -> String {
+pub(crate) async fn last_words(from: impl AsyncRead + Unpin) -> String {
     const MOST: usize = 40;
     let mut lines = BufReader::new(from).lines();
     let mut kept = Vec::new();
@@ -464,7 +464,7 @@ async fn last_words(from: impl AsyncRead + Unpin) -> String {
 
 /// Whoever comes to our page from outside. In HTTP/1.1 alone, as the tunnel offers it: over one line of HTTP/2 a stranger would ask for two hundred
 /// things at once. A browser may bring all the cookies that sites of this Mac have put beside ours (`guard.rs`), and Chrome keeps 180 of 4 KB.
-async fn at_the_door(listener: UnixListener, door: Router) {
+pub(crate) async fn at_the_door(listener: UnixListener, door: Router) {
     const LARGEST: usize = 1 << 20;
     loop {
         let Ok((line, _)) = listener.accept().await else {
@@ -479,7 +479,13 @@ async fn at_the_door(listener: UnixListener, door: Router) {
 }
 
 /// Nobody comes through the door any more when this is gone.
-struct Guests(AbortHandle);
+pub(crate) struct Guests(AbortHandle);
+
+impl Guests {
+    pub fn of(door: &JoinHandle<()>) -> Self {
+        Self(door.abort_handle())
+    }
+}
 
 impl Drop for Guests {
     fn drop(&mut self) {
@@ -511,9 +517,9 @@ async fn run(
         UnixListener::bind(door).context("no door for the outside")
     };
     let guests = tokio::spawn(at_the_door(open(&door)?, router(server.clone(), Door::Outside)));
-    let _guests = Guests(guests.abort_handle());
+    let _guests = Guests::of(&guests);
     let at_the_sites = tokio::spawn(sites::welcome(open(&sites)?, server.clone()));
-    let _at_the_sites = Guests(at_the_sites.abort_handle());
+    let _at_the_sites = Guests::of(&at_the_sites);
     let mut child = Command::new(helper)
         .arg(folder.join("node"))
         .arg(&door)

@@ -212,7 +212,7 @@ impl Words<'_> {
 fn called(server: &Server, door: Door) -> Result<String> {
     Ok(match door {
         Door::Home => format!("{NAME}:{}", server.port),
-        Door::Outside => server.place().context("nobody is let in from outside")?.host.clone(),
+        Door::Outside | Door::Near => server.place_at(door).context("nobody is let in from there")?.host.clone(),
     })
 }
 
@@ -290,7 +290,7 @@ pub async fn meet(
     };
     server.somebody_is_in(&Came::Mac, name, &id);
     server.tell(News::Devices);
-    let our_name = name_of_this_mac(door == Door::Outside).await;
+    let our_name = name_of_this_mac(door.is_far()).await;
     let proof = prove(Side::There, code, &at, &[nonce, &ours, &id, &our_name]);
     Ok(Json(Met { id, name: our_name, key: ours, proof }).into_response())
 }

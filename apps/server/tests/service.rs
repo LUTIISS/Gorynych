@@ -150,7 +150,7 @@ impl Desk {
             Wish::Microphone => done.lock().unwrap().push("the settings of the microphone".into()),
             Wish::Print => done.lock().unwrap().push("the printer".into()),
             Wish::Slate(wish) => done.lock().unwrap().push(format!("{wish:?}").into()),
-            Wish::Reveal(path) | Wish::Open(path) => done.lock().unwrap().push(path),
+            Wish::Reveal(path) | Wish::Open(path) | Wish::AirDrop(path) => done.lock().unwrap().push(path),
             // What is told about the door is in entrance.rs.
             Wish::Tell(_) | Wish::TakeBack(_) => {}
             Wish::Owner { tell, .. } => tell.send(false).unwrap(),

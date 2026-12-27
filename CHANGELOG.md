@@ -6,6 +6,7 @@ mended, are at its release.
 ## 0.18.0, not released yet
 
 - **A role out of one sentence.** Say whom you need, and a model writes the role: a name, what it answers for, what it leaves alone. Thirteen are ready, like Detective, Skeptic and Editor. And from the titles of your chats it tells who is missing.
+- **At home without Tailscale.** A phone in the same Wi-Fi opens Gorynych straight from the Mac: no account, and no server in between. Let them meet once, by AirDrop or with a code for the camera. In any other network the door is closed.
 
 ## [0.17.0](https://github.com/LUTIISS/Gorynych/releases/tag/v0.17.0), December 27, 2026
 

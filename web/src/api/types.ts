@@ -992,6 +992,25 @@ export type Outside =
   /** In the words of a program, English. */
   | { step: "broken"; problem: string };
 
+/** The way through the network at home, for a device that comes without Tailscale. */
+export interface Near {
+  /**
+   * "elsewhere": the Mac is in a network that the person has not called a home, and nothing listens there. "offline": it is in none at all. "missing": this build
+   * cannot do it.
+   */
+  near: "missing" | "off" | "starting" | "open" | "elsewhere" | "offline" | "broken";
+  /** Only while it is open. */
+  address?: string;
+  /** Why it is broken, in the words of a program, English. */
+  problem?: string;
+  /** Where a device begins that does not believe this Mac yet. */
+  steps?: string;
+  /** The beginning of the fingerprint of the certificate: "4F7A 21BC". */
+  mark?: string;
+  /** When a device has last come that believes this Mac. */
+  came?: string;
+}
+
 /** The way tried from the Mac, because somebody who sits there wants to know whether a phone gets in. */
 export interface Trial {
   /** Others on the net answer the Mac. */
@@ -1489,6 +1508,7 @@ export type Push =
   | { type: "settings"; settings: Settings; language: State["language"] }
   | { type: "voice"; voice: Voice }
   | { type: "outside"; outside: Outside }
+  | { type: "near"; near: Near }
   /** Only to whoever comes from outside: whether the Mac runs on its battery, at the beginning and with every change. */
   | { type: "power"; battery: boolean }
   | { type: "digest"; projectId: string; digest: Digest }

@@ -116,6 +116,9 @@ fn main() {
         },
         "gh" => std::process::exit(gorynych_stand_in::github::gh(&words)),
         "docker" => std::process::exit(gorynych_stand_in::docker::docker(&words)),
+        "gorynych-tunnel" if words[0] == "near" => {
+            near(Path::new(words[1]), [words[2], words[3]].map(Path::new), words[4], words[5])
+        }
         "gorynych-tunnel" => tunnel(Path::new(words[0]), [words[1], words[2]].map(Path::new)),
         "gorynych-ear" => ear(Path::new(words[0]), Path::new(words[1])),
         other => panic!("nobody taught me to be {other}"),
@@ -199,6 +202,40 @@ fn ear(model: &Path, silence: &Path) {
         }
         let language = if language == "auto" { "ru" } else { language };
         write(json!({ "language": language, "said": said, "sure": 0.9 }));
+    }
+}
+
+/// Keeps no door in the network at home and says that it does. Which network that is stands in a file `network` in its folder: without one the Mac is nowhere.
+fn near(folder: &Path, doors: [&Path; 2], name: &str, port: &str) {
+    assert!(doors.iter().all(|door| door.exists()), "there is nobody to hand anything over to");
+    let root = folder.join("root.pem");
+    if !root.exists() {
+        std::fs::write(&root, "-----BEGIN CERTIFICATE-----\nAAECAwQFBgcICQoLDA0ODw==\n-----END CERTIFICATE-----\n")
+            .unwrap();
+    }
+    let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap_or_default();
+    let (tell, orders) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        std::io::stdin().lines().for_each(|line| tell.send(line.unwrap()).unwrap());
+        std::process::exit(0);
+    });
+    let mut last = Value::Null;
+    loop {
+        let network = read("network");
+        if orders.try_recv().is_ok_and(|order| order == "here") {
+            std::fs::write(folder.join("homes.json"), read("homes.json") + &network + "\n").unwrap();
+        }
+        let is_home = read("homes.json").lines().any(|home| home == network);
+        let now = match (network.is_empty(), is_home) {
+            (true, _) => json!({ "near": "offline" }),
+            (_, true) => json!({ "near": "open", "address": format!("https://{name}:{port}") }),
+            _ => json!({ "near": "elsewhere" }),
+        };
+        if now != last {
+            write(now.clone());
+            last = now;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

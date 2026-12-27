@@ -32,6 +32,7 @@ const ELSEWHERE: Record<string, string> = {
   Left: "model.rs Left",
   Live: "model.rs Live",
   Mending: "server/src/changes.rs Lines",
+  Near: "near.rs NearNow",
   NewKey: "guard.rs Key",
   Note: "notes.rs NoteRow",
   Offer: "bring.rs Offer",

@@ -13,6 +13,7 @@ import { useNow } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { countdown } from "@/lib/time";
 import { useTrial, WhatWasTried } from "@/outside/try-the-way";
+import { useNear } from "@/near/use-near";
 import { mayGetThrough, useOutside } from "@/outside/use-outside";
 import { useData } from "@/state/data";
 import { askOutside } from "@/state/outside";
@@ -38,8 +39,8 @@ type Made = DeviceLink & { since: number };
 /** By then most people have found the camera, and the page is open on the phone if the way is good. */
 const LONG = 25_000;
 
-/** "phone" leads to the address outside, "here" to this very Mac. */
-type Kind = "phone" | "here";
+/** "phone" leads to the address outside, "near" to the one in the network at home, "here" to this very Mac. */
+export type Kind = "phone" | "near" | "here";
 
 function Choice({ onClose }: { onClose(): void }) {
   const words = text.devices;
@@ -47,13 +48,18 @@ function Choice({ onClose }: { onClose(): void }) {
   const joined = useNewDevice();
   // Each link opens the door once, so there must not be a spare one: going back and forth shows the same two.
   const [links, setLinks] = useState<Partial<Record<Kind, Made>>>({});
-  const [wished, setWished] = useState<Kind>("phone");
+  const nearby = useNear();
+  const [wished, setWished] = useState<Kind>();
   const atHome = onThisMac();
   const isWarned = useSetting("knowsPhones", (value) => value === true);
   if (!way && atHome) return <Loading />;
 
   const canOpen = way !== undefined && way.step !== "missing";
-  const kind = atHome && !canOpen ? "here" : wished;
+  const isNear = atHome && nearby?.near === "open";
+  // On the Mac there are up to three ways, and whichever is open already comes first.
+  const usual = isNear && !mayGetThrough(way) ? "near" : atHome && !canOpen ? "here" : "phone";
+  const kind = wished ?? usual;
+  const others = atHome ? (["phone", "near", "here"] as const).filter((one) => one !== kind && (one === "phone" ? canOpen : one === "here" || isNear)) : [];
   if (joined) {
     // Another Mac has no face to show, so it is in at once.
     const isDone = kind === "here" || joined.mac === true;
@@ -73,7 +79,7 @@ function Choice({ onClose }: { onClose(): void }) {
     <div className="flex flex-col gap-4">
       {kind === "phone" && atHome && !mayGetThrough(way) ? (
         <FirstOutside way={way} onClose={onClose} />
-      ) : kind === "phone" && !isWarned ? (
+      ) : kind !== "here" && !isWarned ? (
         <Warning />
       ) : (
         <Link key={kind} kind={kind} link={links[kind]} onMade={(made) => setLinks({ ...links, [kind]: made })} />
@@ -81,10 +87,14 @@ function Choice({ onClose }: { onClose(): void }) {
       {kind === "phone" && way?.step === "opening" ? (
         <p className="text-small text-muted-foreground">{words.linkEarly}</p>
       ) : null}
-      {atHome && canOpen ? (
-        <Button variant="ghost" className="-mb-2 self-center" onClick={() => setWished(kind === "phone" ? "here" : "phone")}>
-          {kind === "phone" ? words.here : words.phone}
-        </Button>
+      {others.length > 0 ? (
+        <div className="-mb-2 flex flex-col items-center">
+          {others.map((one) => (
+            <Button key={one} variant="ghost" onClick={() => setWished(one)}>
+              {words[one]}
+            </Button>
+          ))}
+        </div>
       ) : null}
     </div>
   );
@@ -153,7 +163,7 @@ function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMa
   const create = useCallback(async () => {
     setProblem(undefined);
     try {
-      made.current({ ...(await createDeviceLink(kind === "here")), since: Date.now() });
+      made.current({ ...(await createDeviceLink(kind === "phone" ? undefined : kind)), since: Date.now() });
     } catch (error) {
       setProblem(problemText(error));
     }
@@ -186,7 +196,7 @@ function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMa
   }
   return (
     <>
-      <p className="text-soft-foreground">{kind === "here" ? words.hereText : words.linkText}</p>
+      <p className="text-soft-foreground">{kind === "here" ? words.hereText : kind === "near" ? words.nearText : words.linkText}</p>
       {/* Other devices cannot reach the address of this Mac, so a code for their camera would only lead them astray */}
       {kind === "here" ? null : (
         <div className="mx-auto aspect-square w-full max-w-popup">

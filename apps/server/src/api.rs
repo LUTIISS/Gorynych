@@ -70,6 +70,7 @@ use crate::journal::Reason;
 use crate::library;
 use crate::mac;
 use crate::misses::{Diary, Miss};
+use crate::near::NearNow;
 use crate::outside::Trial;
 use crate::papers;
 use crate::pauses::Pauses;
@@ -292,6 +293,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/outside/pauses", get(pauses))
         .route("/outside/misses", post(take_diary))
         .route("/outside/try", post(try_the_way))
+        .route("/near", get(near).post(open_near).delete(forget_near))
+        .route("/near/here", post(near_here))
+        .route("/near/airdrop", post(near_airdrop))
         .merge(copies::routes())
         .merge(profile::routes())
         .merge(entrance::routes())
@@ -1366,6 +1370,9 @@ struct Where {
     /// For a browser on this Mac, though there is a public address.
     #[serde(default)]
     here: bool,
+    /// For a device in the network at home.
+    #[serde(default)]
+    near: bool,
 }
 
 async fn link(
@@ -1374,7 +1381,11 @@ async fn link(
     Query(place): Query<Where>,
 ) -> Answer<Value> {
     let keep = |code: &str, ends| server.core.add_link(code, ends, Some(&visitor.device));
-    let address = if place.here { server.home() } else { server.address() };
+    let address = match place {
+        Where { here: true, .. } => server.home(),
+        Where { near: true, .. } => server.near_address()?,
+        Where { .. } => server.address(),
+    };
     let (url, expires_at) = guard::new_link(&address, keep)?;
     let mut said = json!({ "url": url, "expiresAt": expires_at });
     // For a computer that cannot see the code on this screen. On this Mac nobody has to type anything.
@@ -1533,6 +1544,7 @@ async fn take_push(
 ) -> Answer<Value> {
     let to = push::read(new.endpoint, &new.keys.p256dh, &new.keys.auth)?;
     server.core.set_push(&visitor.device, Some(&to))?;
+    server.has_its_page_near(&visitor.device, visitor.is_near())?;
     say_no(&server, &visitor.device, false)?;
     Ok(done())
 }
@@ -1607,6 +1619,44 @@ async fn open_outside(
     on_this_mac(&visitor)?;
     if open.on { server.open_outside() } else { server.close_outside(false) }?;
     Ok(Json(server.outside()))
+}
+
+async fn near(State(server): Shared) -> Json<NearNow> {
+    Json(server.near_now())
+}
+
+async fn open_near(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(open): Json<Open>,
+) -> Answer<NearNow> {
+    on_this_mac(&visitor)?;
+    if open.on {
+        server.open_near()?
+    } else {
+        server.close_near(false).await?
+    }
+    Ok(Json(server.near_now()))
+}
+
+/// The network of this moment is a home as well.
+async fn near_here(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<NearNow> {
+    on_this_mac(&visitor)?;
+    server.is_at_home_here().await?;
+    Ok(Json(server.near_now()))
+}
+
+/// The profile goes to a device nearby. There Apple vouches for who is who, and nobody in the same network can put another one in its place.
+async fn near_airdrop(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
+    let app = app(&server, &visitor)?;
+    app(Wish::AirDrop(server.profile_for_a_device()?));
+    Ok(done())
+}
+
+async fn forget_near(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<NearNow> {
+    on_this_mac(&visitor)?;
+    server.close_near(true).await?;
+    Ok(Json(server.near_now()))
 }
 
 async fn try_the_way(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Trial> {

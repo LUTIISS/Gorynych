@@ -31,7 +31,7 @@ export function WayToTheMac({ titled = true }: { titled?: boolean }) {
       </div>
       <ol aria-label={words.steps} className="flex flex-col gap-2">
         <Step state={steps.net}>{words.net[steps.net](device)}</Step>
-        <Step state={steps.tailscale}>{words.tailscale[steps.tailscale]}</Step>
+        {known.isNear ? null : <Step state={steps.tailscale}>{words.tailscale[steps.tailscale]}</Step>}
         <Step state={steps.address}>
           {steps.address === "going" || steps.address === "unknown" ? words.address[steps.address] : words.address[mac ?? "going"]}
         </Step>

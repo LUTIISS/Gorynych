@@ -1,13 +1,15 @@
-//! The own window of macOS for choosing a folder: columns, lists, search, "Go to Folder", everything the Finder has.
+//! Windows of macOS itself: for choosing a folder, with columns, lists, search, "Go to Folder" and everything else the Finder has, and for AirDrop.
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use block2::RcBlock;
 use gorynych_core::word;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel, NSWindow};
-use objc2_foundation::NSString;
+use objc2_app_kit::{
+    NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSharingService, NSSharingServiceNameSendViaAirDrop, NSWindow,
+};
+use objc2_foundation::{NSArray, NSString, NSURL};
 
 /// Over a window, and without waiting. `then` hears what was chosen, or that nothing was.
 pub fn choose_folder(window: &NSWindow, then: impl FnOnce(Option<PathBuf>) + 'static) {
@@ -31,4 +33,15 @@ pub fn choose_folder(window: &NSWindow, then: impl FnOnce(Option<PathBuf>) + 'st
         }
     });
     panel.beginSheetModalForWindow_completionHandler(window, &done);
+}
+
+/// Hands a file to a device nearby. macOS shows who is there, and the person chooses.
+pub fn hand_over(file: &Path) {
+    // SAFETY: a name that macOS has given to the service.
+    let service = NSSharingService::sharingServiceNamed(unsafe { NSSharingServiceNameSendViaAirDrop });
+    let (Some(service), Some(file)) = (service, file.to_str()) else { return };
+    let file = NSURL::fileURLWithPath(&NSString::from_str(file));
+    let items = NSArray::from_slice(&[file.as_ref() as &objc2::runtime::AnyObject]);
+    // SAFETY: AirDrop takes the addresses of files.
+    unsafe { service.performWithItems(&items) };
 }

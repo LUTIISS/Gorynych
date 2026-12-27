@@ -11,6 +11,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use gorynych_core::health::{Disk, Health};
 use gorynych_core::language::{self, Language};
 use gorynych_core::log::{self, Entry};
@@ -18,6 +20,7 @@ use gorynych_core::{say, word};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
 
 use crate::api::Refused;
 use crate::files::attached;
@@ -57,7 +60,7 @@ async fn script() -> Response {
 }
 
 /// What agents and people have written is never a part of the page.
-fn safe(words: &str) -> String {
+pub fn safe(words: &str) -> String {
     let mut safe = String::with_capacity(words.len());
     for letter in words.chars() {
         match letter {
@@ -114,6 +117,29 @@ pub fn sign(status: StatusCode, title: &str, words: &str, comes_back: bool) -> R
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
     (status, headers, page).into_response()
+}
+
+/// A page of ours at an address where nothing else of ours is (`believe.rs`). Its script is a line of its own, and may ask at one other address.
+pub fn with_a_script(title: &str, body: &str, script: &str, asks: &str) -> Response {
+    let lang = if language::now() == Language::Ru { "ru" } else { "en" };
+    let page = format!(
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\
+         <title>{}</title><style>{STYLE}</style></head><body><main>{body}</main><script>{script}</script></body></html>",
+        safe(title)
+    );
+    let own = STANDARD.encode(Sha256::digest(script));
+    let rules = format!(
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{own}'; connect-src {asks}; frame-ancestors 'none'; base-uri 'none'"
+    );
+    let headers = [
+        (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
+        (header::CACHE_CONTROL, "no-store".to_owned()),
+        (header::CONTENT_SECURITY_POLICY, rules),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        (header::REFERRER_POLICY, "no-referrer".to_owned()),
+    ];
+    (headers, page).into_response()
 }
 
 /// For a browser of another account of this Mac (`whose.rs`), and for one that comes to us through a program of somebody else.

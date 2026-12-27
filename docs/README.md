@@ -57,6 +57,7 @@ and `web/src/text`.
 | one who checks the others, roles and who writes them, the schedule | `relay.rs`, `roles.rs`, `casting.rs`, `repeats.rs` | `web/src/together`, `web/src/clock` | `--test together`, `--test casting`, `roles.spec.ts`, `clock.spec.ts` |
 | what goes on after a crash, a stop or an update | `ends.rs`, `recover` in `core.rs` | `web/src/thread/again.tsx` | `--test again` |
 | the tables, and everything that is written into them | `store.rs`, `crates/core/src/store` | | the tests in `store.rs`, `--test copies` |
+| the way in through the network at home, and how a device learns to believe this Mac | `near.rs`, `believe.rs` in `apps/server/src`, `helpers/tunnel/near` | `web/src/near` | `go test ./near`, `--test near`, `near.spec.ts` |
 | subscriptions, signing in, limits | `accounts.rs`, `login.rs`, `checks.rs` | `accounts.tsx`, `web/src/limits` | `--test accounts`, `accounts.spec.ts` |
 | folders with calls, plans and notes | `context.rs`, `notes.rs` | `web/src/context` | `--test context`, `context.spec.ts` |
 | the lists of chats, and many of them at once | `store/chats.rs`, `tidy` in `core.rs` | `sidebar.tsx`, `web/src/screens/chats.tsx`, `web/src/choosing` | `sidebar.spec.ts`, `all-chats.spec.ts`, `choosing.spec.ts` |

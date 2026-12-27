@@ -69,6 +69,15 @@ export const versions: Version[] = [
         ],
         to: "/settings/roles",
       },
+      {
+        icon: "door",
+        title: ["Дома без Tailscale", "At home without Tailscale"],
+        text: [
+          "Телефон в той же сети Wi-Fi открывает Горыныча прямо с Mac: ни аккаунта, ни серверов между ними. Один раз познакомь их, по AirDrop или по коду для камеры. В чужой сети дверь закрыта.",
+          "A phone in the same Wi-Fi opens Gorynych straight from the Mac: no account, and no server in between. Let them meet once, by AirDrop or with a code for the camera. In any other network the door is closed.",
+        ],
+        to: "/settings/devices",
+      },
     ],
   },
   {

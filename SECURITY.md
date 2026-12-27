@@ -4,7 +4,7 @@ The app runs commands on a Mac and can be reached from a phone, so a hole in it 
 use [Report a vulnerability](https://github.com/LUTIISS/Gorynych/security/advisories/new), which only the maintainers can read.
 Say what one has to do and what happens then. The newest version is the one that gets corrected.
 
-What protects it is described in [docs/api.md](docs/api.md), "From outside": no port is open, a link connects one device once
+What protects it is described in [docs/api.md](docs/api.md), "From outside": no port is open (but for one in the home network, if you open it), a link connects one device once
 and for five minutes, from outside a face is needed as well, and pages keep no key. A password never lets anybody in by itself
 (`apps/server/src/entrance.rs`), and at a computer of somebody else one is a guest for an hour (`apps/server/src/visits.rs`). What agents write is foreign text and never
 becomes a command or a part of the page. On the Mac itself only programs of the same account get in (`apps/server/src/whose.rs`).

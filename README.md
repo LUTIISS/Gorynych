@@ -29,7 +29,8 @@ this app is about.
   from the same place. If you want, macOS also keeps claude.ai and chatgpt.com closed until then, or the whole internet.
 - **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
   everything that was said.
-- **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.
+- **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere. At home it works without Tailscale as well,
+  and then nothing leaves your network.
 - **Your other Macs in the same list.** The chats of a Mac mini in the cupboard or of another account are read, written in and allowed from
   here. Its agents, sign-ins and files stay there.
 - **A companion on your desktop.** He stands on the Dock, shows how all chats are doing, takes a task from any program and lets you say yes
@@ -42,6 +43,8 @@ this app is about.
   working copies. An issue begins a chat of its own: the project, a copy with a branch and the first words come along.
 - **The history of a project, with its branches.** All commits in one picture: which branch is where, which working copy stands at what, what
   is not committed yet, and in which chat which agent has made it.
+- **A role for everybody in the chat.** Builder, reviewer, planner, designer, and thirteen more that are ready to take. A model writes a new one out of one
+  sentence of yours, and you read it before anybody works by it.
 - **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
   when a task needs it. Nothing is copied, and nothing in it changes without your permission.
 - **A library of skills.** Every skill of all three programs in one place, with every version it has had.
@@ -71,7 +74,8 @@ themselves and wait for a press, and say once what they have brought. All of tha
 
 Nothing by way of us: there is no server of ours and no telemetry. The three programs talk to their makers as they do in a
 terminal. The app itself goes into the net for a newer version of itself, once in six hours unless you switch that off, and for
-what you turn on: the model for speech, the address for your phone through Tailscale Funnel, and notifications on it. What goes
+what you turn on: the model for speech, the address for your phone through Tailscale Funnel, and notifications on it. In your home network the phone
+comes straight to the Mac, and nothing leaves that network. What goes
 through that address is sealed on the phone and opened on the Mac. A notification is sealed on the Mac and opened on the phone: the service of Apple that brings
 it sees when it comes and for which phone, and not what it says. A phone that cannot reach your Mac asks Apple and Tailscale
 whether there is a net at all, so that it can say where the way ends. That request says nothing about you.
@@ -245,6 +249,11 @@ Tailscale with a free account, a yes to a public address for this Mac, and up to
 “Connect an iPhone” shows a code for the camera. The phone needs no app and no VPN: it opens the page in Safari, makes a key
 behind its Face ID and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news. If it has the
 app of Tailscale anyway, the same address works through that as well. All of this is a beta.
+
+**At home it goes without Tailscale.** “Phone and access”, “In your home network”: the Mac opens one door, only in networks that you call a home, and the phone
+gets to know the Mac once. AirDrop hands it a profile with a certificate that this Mac has made for itself, or it fetches that with its camera; then come
+“Install” and “Certificate Trust Settings” in iOS. The certificate is good for the name of this Mac and for nothing else, so not even a thief could pass for your
+bank with it. After that it is as from outside: a link that works once, and your face.
 
 An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. In the settings one can send a
 test, see what the service of Apple has answered to the last one, and read what to look at in iOS when nothing comes. When the phone does not

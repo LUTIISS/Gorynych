@@ -168,14 +168,15 @@ async fn tell(
     count: Option<usize>,
     pace: Pace,
 ) {
-    let origin = server.place().map(|place| place.origin.clone());
-    let said = in_words(news, count, origin.as_deref()).to_string();
     let urgency = if says_more { "normal" } else { "high" };
-    let letter = Arc::new(Letter { name: news.name.clone(), said, urgency });
+    let letter = |device: &str| {
+        let said = in_words(news, count, server.page_of(device).as_deref()).to_string();
+        Letter { name: news.name.clone(), said, urgency }
+    };
     // Each for itself: one that does not get through makes nobody else wait. All of them end with this one.
     let mut all = JoinSet::new();
     for (device, to) in phones.into_iter().filter(|(_, to)| !says_more || takes_the_place(&to.endpoint)) {
-        let (server, letter) = (server.clone(), letter.clone());
+        let (server, letter) = (server.clone(), letter(&device));
         all.spawn(async move {
             for pause in [Duration::ZERO].into_iter().chain(pace.again) {
                 tokio::time::sleep(pause).await;
@@ -226,8 +227,7 @@ pub async fn try_it(server: &Arc<Server>, device: &str) -> Result<Sent> {
         quiet: false,
         sound: None,
     };
-    let origin = server.place().map(|place| place.origin.clone());
-    let said = in_words(&news, None, origin.as_deref()).to_string();
+    let said = in_words(&news, None, server.page_of(device).as_deref()).to_string();
     Ok(send(server, device, &to, &Letter { name: news.name, said, urgency: "high" }).await)
 }
 

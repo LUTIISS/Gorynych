@@ -14,7 +14,7 @@ In the order in which it is likely to come. What is done stands in the [releases
 
 - [x] A site that runs on the Mac, opened on the phone
 - [ ] A choice of the browser that shows it, and the simulators of iPhone and Android
-- [ ] A phone in the same network comes in without Tailscale
+- [x] A phone in the same network comes in without Tailscale
 - [ ] A mode for whoever wants to see the code
 - [ ] **Windows.** The core, the service and the page are not tied to the Mac. To be built anew: the window with its menu and notices
   (WebView2), updates and their signature, the closed room in which foreign files are drawn, and the rules that decide which command of an

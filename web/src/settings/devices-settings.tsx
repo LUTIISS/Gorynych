@@ -14,6 +14,8 @@ import { onThisMac } from "@/lib/link";
 import { useOverlay } from "@/lib/overlay";
 import { ago, day, span } from "@/lib/time";
 import { MacsSettings } from "@/macs/macs-settings";
+import { NearBlock } from "@/near/near-block";
+import { useNear } from "@/near/use-near";
 import { OutsideBlock } from "@/outside/outside-block";
 import { useOutside } from "@/outside/use-outside";
 import { Brought, LetInBy } from "@/settings/let-in-by";
@@ -26,6 +28,7 @@ export function DevicesSettings() {
   const overlay = useOverlay();
   const now = useNow();
   const way = useOutside();
+  const nearby = useNear();
   const guest = useGuest();
   // On the Mac the next step to a phone stands in the block below, and a page has one main button.
   const isMain = !onThisMac() || way?.step === "missing";
@@ -57,6 +60,11 @@ export function DevicesSettings() {
       {way ? (
         <Line id="outside">
           <OutsideBlock way={way} />
+        </Line>
+      ) : null}
+      {nearby ? (
+        <Line id="near">
+          <NearBlock way={nearby} />
         </Line>
       ) : null}
       {/* Somebody at the computer of somebody else sees none of it */}
