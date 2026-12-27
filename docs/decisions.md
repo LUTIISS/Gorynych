@@ -91,7 +91,7 @@ its environment (`left.rs`), so also after a restart. macOS hides the environmen
 seen.
 
 **From the page only that is started which has run here before** (`servers.rs`). macOS tells its program, its words and its folder, and the person sees
-all of it once. *Not:* a field for a command, which would make a shell out of every phone, or a command out of a chat or out of the scripts of a
+all of it once: the yes is for exactly that, because a program can call itself as it likes. *Not:* a field for a command, which would make a shell out of every phone, or a command out of a chat or out of the scripts of a
 project. Docker is asked, and never started or stopped: databases of other projects stand on it (`containers.rs`).
 
 **Agents give way.** What they start runs a class below the rest (`program::worker`). macOS has a VPN in that very class, and beside builds
@@ -208,7 +208,8 @@ do everything; one history for all Macs, which needs somebody in between.
 
 **A site of this Mac has a port of its own on the phone, and no name of its own** (`apps/server/src/sites.rs`). A second name would keep the cookies apart by
 itself, and cost one more sign-in to Tailscale and one more certificate. *Not:* a way below our address or a frame in our page, where a script of
-the site could speak with the service; a door that is always open.
+the site could speak with the service; a door that is always open; a worker of a site, which would answer for the next one, so nothing is tried without a
+net there. What is left of one name: an old tab asks the next site.
 
 ## Speech
 

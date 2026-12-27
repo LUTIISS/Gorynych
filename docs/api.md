@@ -327,13 +327,15 @@ asks every few seconds while somebody reads it.
   started, and what the person has started in a terminal in its folder or in one of its working copies and what listens at a port. The latter has
   no `chatId`. `memory` counts everything it has started, `processor` is percent of one core since the last question.
 - `rests` are `{ kept, name, command, folder, chatId?, at, isKnown, hasLog }`: up to twelve that have run here and can be started again, the
-  latest first. How is read out of what macOS keeps of a process: the program, its words, its folder and a few names around it like `PORT`,
-  never a key. Nothing that stands in a chat ever becomes such a command.
+  latest first; whatever runs does not count. How is read out of what macOS keeps of a process: the program, its words, its folder and a few names
+  around it like `PORT`. One with a key or a password among its words is not kept, and the page shows `...` there. npm writes a title over its words, so
+  its command is that title, and which npm it was tell the programs under it. Nothing that stands in a chat ever becomes such a command.
 - `agents` are `{ chatId, memberId, memory, processor? }`: the programs of the agents themselves, without their servers.
 
-`isKnown` says that the person has started it from here once. Before that the page shows the whole command and the folder, and sends `agreed`.
-What is started from here goes on when the app ends, and what it says is kept, up to 4 MB: `GET /api/projects/:id/servers/:kept/log` is
-`{ said }`, the end of it without colours. Docker, OrbStack and their like are never among them, because every project stands on them.
+`isKnown` says that the person has started exactly this from here once: the program, every word, the folder and what stands around it. Before that the
+page shows the whole `command` and the folder, and sends `agreed`. A restart ends nothing that could not begin again. What is started from here goes on
+when the app ends, and what it says is kept, up to 4 MB: `GET /api/projects/:id/servers/:kept/log` is `{ said }`, the end of it without colours and as the
+server has written it, keys included. It goes when the server is forgotten or its project removed, and has ended. Docker, OrbStack and their like are never among them, because every project stands on them.
 
 `GET /api/projects/:id/containers` is `Containers`: `{ docker, hasCompose, all }`. It asks the program `docker` and takes a second or two. `docker`
 is `missing`, `off` or `on`: one that does not run is not asked and never started. `all` are `{ id, name, image, group?, ports?, runs, isIll,
@@ -347,12 +349,14 @@ what a server or a container of that project shows at that port. Everything else
 and a browser on the Mac itself, which opens the site at its own address. It takes a second or two when the way has to be opened first.
 
 The address is that of the page with the port 8443, which is open only while somebody looks and an hour longer. It holds a ticket, good once and for
-a minute, that becomes the cookie `__Host-gorynych-site`. Neither opens anything of `/api`, and the cookie of the page opens no site. A
-browser sees one of them at a time, because each wants to begin at the root of its address. The next one clears what the last one has stored there.
+a minute, that becomes the cookie `__Host-gorynych-site`, good for a day at most and only as long as the device may be here. Neither opens anything of
+`/api`, and the cookie of the page opens no site. A browser sees one of them at a time, because each wants to begin at the root of its address. The next one
+clears what the last one has stored there, and a tab that was left open with the last one asks the next one from then on.
 
 The site hears a browser of this Mac: `Host`, `Origin` and `Referer` say `localhost`, as servers for work in progress want it, live pages
 (WebSocket) included. It hears of no cookie of ours, and what it says about cookies of our name, about certificates or about the storage of the
-whole name does not reach the browser (`apps/server/src/passing.rs`). A server that speaks HTTPS itself is not reached.
+whole name does not reach the browser (`apps/server/src/passing.rs`). A server that speaks HTTPS itself is not reached. A worker of a site
+(`navigator.serviceWorker`) is answered with 404, so a site cannot be tried without a net on the phone: it would stay and answer in place of the next one.
 
 ### Room on the disk
 

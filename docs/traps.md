@@ -181,7 +181,8 @@ than a phone does and turns nobody away (`guests.go`), and nothing loads itself 
 remembers and greets them, and a helper that ends says goodbye to every line (`sayGoodbye`).
 
 **A cookie of `localhost` goes to every port of the Mac**, and so to every other server that somebody develops there. *Now:* the page lives
-below `gorynych.localhost`, and a page that asks by number is refused.
+below `gorynych.localhost`, and a page that asks by number is refused. Such a cookie can have any letters in it, and all come in one line: read it as
+bytes (`cookies` in `guard.rs`), or a word that is not Latin makes a stranger of the person.
 
 **What a stranger leaves in a browser outlives the stranger.** While the app is closed any program may listen at its port. If the person opens
 the bookmark then, that program can leave a worker behind which later answers for us, with the cookie of the person. *Now:* the name for
