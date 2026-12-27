@@ -15,6 +15,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWriteExt as _, BufReade
 use tokio::process::{Child, Command};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
+use crate::cut;
 use crate::provider::Provider;
 use crate::word;
 
@@ -335,11 +336,11 @@ impl Program {
     /// it was just saving, so it gets time.
     pub async fn close(mut self, patience: Duration) {
         self.input = None;
-        let ended = tokio::time::timeout(patience, async {
+        let ended = cut::within(patience, async {
             while self.lines.recv().await.is_some() {}
             let _ = self.child.wait().await;
         });
-        if ended.await.is_err() {
+        if ended.await.is_none() {
             // Its commands are in groups of their own, and once it is gone nobody can tell whose they were.
             let started = self.child.id().map(|pid| family(pid as i32)).unwrap_or_default();
             self.signal(libc::SIGTERM);
@@ -433,7 +434,7 @@ pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::O
 async fn in_time(child: Child, patience: Duration) -> Result<std::process::Output> {
     let pid = child.id();
     let mut said = std::pin::pin!(child.wait_with_output());
-    if let Ok(said) = tokio::time::timeout(patience, &mut said).await {
+    if let Some(said) = cut::within(patience, &mut said).await {
         return Ok(said?);
     }
     if let Some(pid) = pid {

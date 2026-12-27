@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::accounts::AccountRef;
 use crate::agent::{self, In, Launch, Out};
 use crate::core::Core;
+use crate::cut;
 use crate::model::{AccountStatus, Body, Mode, Push, TurnStatus};
 use crate::notes::Note;
 use crate::once::to_the_end;
@@ -485,7 +486,7 @@ impl Core {
             }
             bail!(word!("Модель не ответила", "The model did not answer"))
         };
-        let answer = tokio::time::timeout(PATIENCE, answer)
+        let answer = cut::within(PATIENCE, answer)
             .await
             .context(word!("Модель думала слишком долго", "The model took too long"))?;
         let _ = agent.input.send(In::Close);

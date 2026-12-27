@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::before;
 use crate::core::Core;
+use crate::cut;
 use crate::ends;
 use crate::log::{self, Entry};
 use crate::member::Order;
@@ -213,7 +214,11 @@ impl Core {
             let processor = looked.share(&family, now);
             let memory = family.iter().map(|one| processes::used(one.pid).memory).sum();
             let Some((chat_id, doing)) = self.doing(&member) else { continue };
-            let silent = doing.at_work.filter(|heard| is_silent(now.saturating_duration_since(*heard), processor));
+            // Whoever is held cannot say anything, and from the moment that they go on their silence counts anew.
+            let open_since = cut::open_since().map(tokio::time::Instant::into_std);
+            let heard = doing.at_work.map(|heard| open_since.map_or(heard, |open| heard.max(open)));
+            let is_silent = |heard: &Instant| is_silent(now.saturating_duration_since(*heard), processor);
+            let silent = heard.filter(|heard| !cut::is_cut() && is_silent(heard));
             programs.push(Running {
                 chat_id,
                 since: time_of(first.born),

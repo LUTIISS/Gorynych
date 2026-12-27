@@ -12,6 +12,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::core::{Core, Inner};
+use crate::cut;
 use crate::member::Order;
 use crate::model::{Attachment, Body, Chat, Held, HeldBy, IntoWork, LimitWindow, Push, TurnStatus, Waiting};
 use crate::store::{ChatRow, LineRow, MemberRow, Writing};
@@ -363,6 +364,7 @@ impl Core {
     /// First the answer that has broken off comes to its end, and with that the line goes on by itself. Where there is none
     /// it goes on at once.
     fn take_up(self: &Arc<Self>, chat: &str) -> Result<Chat> {
+        cut::ask_for_the_net()?;
         let broken = {
             let inner = self.lock();
             inner.store.write(|to| to.set_goes_on(chat, None))?;

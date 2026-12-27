@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { TasksSettings } from "@/board/tasks-settings";
 import { BoundsSettings } from "@/bounds/bounds-settings";
+import { NetSettings } from "@/net/net-settings";
 import { BubblesSettings } from "@/bubbles/bubbles-settings";
 import { RepeatsSettings } from "@/clock/repeats-settings";
 import { SkeletonRows } from "@/components/states";
@@ -48,6 +49,7 @@ export const pages: Partial<Record<SettingsSection, ComponentType>> = {
   bounds: () => (
     <>
       <BoundsSettings />
+      <NetSettings />
       <Line id="allowed">
         <AllowedSettings />
       </Line>

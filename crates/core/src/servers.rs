@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::core::Core;
+use crate::cut;
 use crate::health::family;
 use crate::left::{HERE, all_ports, end_all, families, is_an_agent, is_open, is_shared, places_of, spoken};
 use crate::processes::{self, MARK, Process};
@@ -673,6 +674,8 @@ impl Core {
 
     /// Starts one that has run here before. `agreed`: the person has seen the whole command and has said yes to it.
     pub async fn start_server(self: &Arc<Self>, project: &str, sum: &str, agreed: bool) -> Result<()> {
+        // What is started from here is held with everybody else, so it does not begin either.
+        cut::ask_for_the_net()?;
         // Two presses, from the phone and from the Mac, are one server.
         let _alone = self.starts_a_server.lock().await;
         let mut known = self.kept_servers(project)?;

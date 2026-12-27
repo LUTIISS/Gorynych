@@ -10,6 +10,8 @@ import { waiting } from "@/lib/chats";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { later } from "@/lib/later";
 import { chatAddress, openChatWindow } from "@/lib/windows";
+import { NetLine } from "@/net/net-line";
+import { useSwitchNet } from "@/net/switch";
 import { callListBack, useRoomForPaper } from "@/papers/here";
 import { Rail, Sidebar } from "@/shell/sidebar";
 import { keepSidebarWidth, USUAL_WIDTH, useSidebarWidth } from "@/shell/sidebar-width";
@@ -54,7 +56,10 @@ export function Shell({ children }: { children: ReactNode }) {
   if (/^\/[wof]\//.test(path)) {
     return (
       <div className="fixed inset-x-0 top-app-top isolate flex h-app ps-safe-left pe-safe-right">
-        <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <NetLine />
+          <main className="flex min-h-0 flex-1 flex-col">{children}</main>
+        </div>
         <BesideChat />
       </div>
     );
@@ -76,6 +81,7 @@ export function Shell({ children }: { children: ReactNode }) {
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col pe-safe-right">
         <GuestLine />
+        <NetLine />
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
         {wide || inside ? null : <TabBar />}
       </div>
@@ -124,6 +130,7 @@ function Keyboard({ onSidebar }: { onSidebar: (() => void) | undefined }) {
   useShortcut("next-chat", walk(1));
   useShortcut("previous-chat", walk(-1));
   useShortcut("sidebar", onSidebar);
+  useShortcut("net", useSwitchNet());
   useEffect(() => {
     // From the menu of the app (apps/mac/src/app.rs), which opens the window by itself when there is a chat.
     const tell = () => {

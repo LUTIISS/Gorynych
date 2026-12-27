@@ -23,6 +23,8 @@ this app is about.
   anything happens, and you are shown what it wanted. Merging stays with you.
 - **A foreign project starts nothing by itself.** The hooks, servers and helper commands that a folder brings along run after you have seen
   them and said yes. Until then the agents work without them.
+- **A kill switch.** Your VPN drops, and every agent pauses in the middle of a word instead of going on without it. When it is back, they go on
+  from the same place. The same pause is one press away at any time.
 - **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
   everything that was said.
 - **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.

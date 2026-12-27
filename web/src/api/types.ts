@@ -1102,7 +1102,31 @@ export interface State {
   left: Left[];
   /** Only while there is little room on the disk. */
   room?: Room;
+  /** Only when there is something to say about it. */
+  net?: Net;
 }
+
+/** Whether everybody who works on this Mac may go to the net, and what the person has made that depend on. */
+export interface Net {
+  /** Nobody may: every program is held where it is, and whatever is said to one waits. */
+  cut?: Cut;
+  vpn?: Vpn;
+}
+
+export interface Cut {
+  since: string;
+  /** Who has cut it: the person, or the VPN by going away. */
+  by: "person" | "vpn";
+}
+
+/** The VPN without which nobody here goes to the net. */
+export interface Vpn {
+  kind: Tunnel;
+  isThere: boolean;
+}
+
+/** Everything goes through it, or only what is meant for one network. */
+export type Tunnel = "whole" | "beside";
 
 /** A program that an agent has started and that has outlived it: a server, a build that watches the files. */
 export interface Left {
@@ -1278,6 +1302,7 @@ export type Push =
   | { type: "sources"; sources: string[] }
   /** All of them, after a change. */
   | { type: "bounds"; bounds: BoundsOfAll }
+  | { type: "net"; net: Net }
   /** What its folders bring is something else now, or was answered. */
   | { type: "trust"; projectId: string }
   | { type: "login"; login: Login }

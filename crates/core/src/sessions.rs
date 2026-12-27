@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::accounts::AccountRef;
 use crate::bring::{self, Offer};
 use crate::core::Core;
+use crate::cut;
 use crate::elsewhere::is_held_by_another;
 use crate::member::Order;
 use crate::model::{Attachment, Body, Chat, Mode, NewMember, Project, Push, TurnStatus};
@@ -319,7 +320,7 @@ impl Dialogue {
         self.asked += 1;
         self.program.send(&json!({ "jsonrpc": "2.0", "id": self.asked, "method": method, "params": params }));
         let mut told = Vec::new();
-        let answer = tokio::time::timeout(PATIENCE, async {
+        let answer = cut::within(PATIENCE, async {
             while let Some(line) = self.program.line().await {
                 let Ok(mut message) = serde_json::from_str::<Value>(&line) else { continue };
                 if message["method"].is_string() {

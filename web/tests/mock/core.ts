@@ -13,7 +13,6 @@ import type {
   Chat,
   ChatEvent,
   Chronicle,
-  SlateWish,
   Device,
   Diary,
   EventBody,
@@ -26,6 +25,7 @@ import type {
   Member,
   Miss,
   Mode,
+  Net,
   NewMember,
   Outside,
   Pauses,
@@ -37,8 +37,10 @@ import type {
   Sent,
   Settings,
   Skill,
+  SlateWish,
   State,
   Trial,
+  Tunnel,
   Update,
   Voice,
 } from "../../src/api/types.ts";
@@ -470,6 +472,26 @@ export class MockCore {
   setLeft(left: Left[]) {
     this.state.left = left;
     this.push({ type: "left", left });
+  }
+
+  /** What the switch knows, and the VPN that could be held to: `undefined` when there is none. */
+  sees?: Tunnel;
+
+  setNet(net: Net) {
+    this.state.net = net;
+    this.push({ type: "net", net });
+  }
+
+  private switchNet(cut: boolean) {
+    const { net } = this.state;
+    this.setNet({ ...net, cut: cut ? { since: new Date().toISOString(), by: "person" } : undefined });
+    return {};
+  }
+
+  private holdToVpn(hold: boolean) {
+    if (hold && !this.sees) throw new Refusal(word("Сейчас VPN выключен. Включи его и попробуй ещё раз", "The VPN is off right now. Switch it on and try again"));
+    this.setNet({ ...this.state.net, vpn: hold ? { kind: this.sees!, isThere: true } : undefined });
+    return {};
   }
 
   /** `undefined`: there is enough on the disk again. */
@@ -946,6 +968,12 @@ export class MockCore {
     switch (`${method} ${place}`) {
       case "GET state":
         return this.told({ ...this.state, logins: this.logins });
+      case "POST net":
+        return this.switchNet(body.cut);
+      case "GET net/:id":
+        return { sees: this.sees };
+      case "PUT net/:id":
+        return this.holdToVpn(body.hold);
       case "GET chronicle":
         return this.state.settings.chronicle === "off" ? { done: [], near: [] } : this.chronicle;
       case "GET chats/:id/events": {

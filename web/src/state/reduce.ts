@@ -11,6 +11,7 @@ import type {
   Left,
   Live,
   Login,
+  Net,
   OtherMac,
   Project,
   Push,
@@ -100,6 +101,7 @@ export interface Data {
   left: Left[];
   /** Only while there is little on the disk of the Mac. */
   room?: Room;
+  net?: Net;
   /** Told right after every snapshot, if there is one. */
   update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
@@ -229,6 +231,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, left: push.left });
     case "room":
       return whole({ ...data, room: push.room ?? undefined });
+    case "net":
+      return whole({ ...data, net: push.net });
     case "library":
       return whole({ ...data, libraryAsOf: data.libraryAsOf + 1 });
     case "devices":
@@ -255,6 +259,7 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     bringing: undefined,
     // Said only while there is little.
     room: undefined,
+    net: undefined,
     ...push.state,
     // Of the other Macs the service tells right after this.
     chats: [...push.state.chats, ...data.chats.filter(({ id }) => isElsewhere(id))],

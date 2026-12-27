@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -15,6 +16,7 @@ use tokio::time::Instant;
 
 use crate::bounds::Fence;
 use crate::core::AtWork;
+use crate::cut;
 use crate::gate::{self, Gate};
 use crate::log::{self, Speaker};
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
@@ -344,7 +346,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
     };
     let _inside = launch.agents.enter(program.pid(), member);
     let mut io = Io::default();
-    let mut give_up: Option<Instant> = None;
+    let mut give_up: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
     // From a message until the end of the answer. It may also begin one by itself.
     let mut is_answering = false;
     let mut knocks = Knocks::default();
@@ -422,7 +424,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 Some(In::Stop) if !is_answering => {}
                 Some(In::Stop) => {
                     protocol.stop(&mut io);
-                    give_up.get_or_insert_with(|| Instant::now() + STOPPING);
+                    give_up.get_or_insert_with(|| Box::pin(cut::passes(STOPPING)));
                 }
                 Some(In::Answer { id, allow, note, answers }) => {
                     protocol.answer(&id, allow, note.as_deref(), &answers, &mut io);
@@ -440,13 +442,20 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                     return;
                 }
             },
-            () = tokio::time::sleep_until(give_up.unwrap_or_else(Instant::now)), if give_up.is_some() => {
+            () = over(&mut give_up) => {
                 // It does not hear the request. Dropping the program ends it with all it has started.
                 drop(program);
                 let _ = said.send(Out::Gone(None));
                 return;
             }
         }
+    }
+}
+
+async fn over(time: &mut Option<Pin<Box<dyn Future<Output = ()> + Send>>>) {
+    match time {
+        Some(time) => time.await,
+        None => std::future::pending().await,
     }
 }
 

@@ -89,6 +89,7 @@ and `web/src/text`.
 | the chronicle, and what comes with a deed to wear | `chronicle.rs` | `web/src/chronicle`, `web/src/wardrobe` | `--test chronicle`, `chronicle.spec.ts`, `wardrobe.spec.ts`, `rewards.test.ts` |
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |
 | how Gorynych itself is, and the page for when the page does not open | `health.rs`, `processes.rs`, `room.rs`, `apps/server/src/plain.rs` | `web/src/health` | `--test health`, the tests in `plain.rs`, `health.spec.ts` |
+| the kill switch: the pause of all agents, and the VPN that presses it | `cut.rs`, `tunnel.rs`, `apps/mac/src/menus.rs` | `web/src/net` | `--test cut`, the tests in `tunnel.rs`, `net.spec.ts` |
 | what runs for a project: servers and containers | `servers.rs`, `containers.rs`, `left.rs`, `processes.rs` | `web/src/servers`, `web/src/thread/left-running.tsx` | `--test servers`, `servers.spec.ts`, `left.spec.ts` |
 | a site of this Mac on a phone | `sites.rs`, `passing.rs` in `apps/server/src`; `places_of_site` in `servers.rs`; `helpers/tunnel/sites.go` | `web/src/servers/site.ts` | `cargo test -p gorynych --test sites`, `site.spec.ts`, `outside.spec.ts` of `pnpm whole` |
 | the landing page | | `site/src`, `site/scenes` | `pnpm test` in `site` |

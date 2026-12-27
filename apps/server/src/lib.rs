@@ -381,6 +381,7 @@ impl Service {
         let hold = paths.hold()?;
         let port = home.port;
         let core = Core::open(paths)?;
+        core.watch_the_vpn()?;
         core.watch_accounts();
         core.watch_terminals();
         core.bring_new_ones();

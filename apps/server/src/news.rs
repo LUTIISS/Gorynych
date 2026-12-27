@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use gorynych_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus, Yours};
+use gorynych_core::model::{Body, By, Chat, ChatEvent, Member, MemberState, Net, Push, TurnStatus, Yours};
 use gorynych_core::{say, word};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -59,6 +59,8 @@ pub struct News {
 
 /// Words about the door and not about a chat (`entrance.rs`) have names that begin like this.
 const DOOR: &str = "door:";
+/// The VPN is gone, and everybody is held (`cut.rs` in the core).
+const NET: &str = "net";
 
 impl News {
     pub fn name_of_the_door(what: &str) -> String {
@@ -66,8 +68,12 @@ impl News {
     }
 
     pub fn of_the_door(what: &str, title: &str, text: String, sound: Option<Sound>) -> Self {
+        Self::of_no_chat(Self::name_of_the_door(what), title, text, sound)
+    }
+
+    fn of_no_chat(name: String, title: &str, text: String, sound: Option<Sound>) -> Self {
         Self {
-            name: Self::name_of_the_door(what),
+            name,
             chat: String::new(),
             title: title.to_owned(),
             who: String::new(),
@@ -83,6 +89,7 @@ impl News {
     pub fn page(name: &str, chat: &str) -> String {
         match (name, chat) {
             (name, "") if name.starts_with(DOOR) => "/settings/devices".into(),
+            (NET, "") => "/settings/bounds#net".into(),
             (_, "") => "/settings/notices".into(),
             (_, chat) => format!("/chat/{chat}"),
         }
@@ -217,6 +224,12 @@ pub struct Watch {
     mute: Vec<Sound>,
     count: usize,
     now: Now,
+    /// The VPN has cut the net off by going away, and the person was told.
+    without_vpn: bool,
+}
+
+fn is_cut_by_vpn(net: &Net) -> bool {
+    net.cut.as_ref().is_some_and(|cut| cut.by == By::Vpn)
 }
 
 impl Watch {
@@ -226,6 +239,24 @@ impl Watch {
             Push::Snapshot { state, .. } => {
                 self.chats = state.chats.iter().map(|chat| (chat.id.clone(), chat.clone())).collect();
                 self.obey(&state.settings);
+                self.without_vpn = is_cut_by_vpn(&state.net);
+            }
+            Push::Net { net } => {
+                let was = std::mem::replace(&mut self.without_vpn, is_cut_by_vpn(net));
+                match (was, self.without_vpn) {
+                    // Whoever has pressed the switch knows of it.
+                    (false, true) if self.wanted != Wanted::Nothing => {
+                        let text = word!(
+                            "Агенты на паузе. Включится, и они продолжат сами",
+                            "The agents are paused. When it is on again, they go on by themselves"
+                        );
+                        let title = word!("VPN отключился", "The VPN went off");
+                        let sound = self.heard_as(Sound::Wrong);
+                        words.push(Word::Tell(News::of_no_chat(NET.into(), title, text.into(), sound)));
+                    }
+                    (true, false) => words.push(Word::Take(NET.into())),
+                    _ => {}
+                }
             }
             Push::Settings { settings, .. } => self.obey(settings),
             Push::Event { event } => self.event(event, &mut words),
@@ -539,6 +570,24 @@ mod tests {
         // Somebody has seen the chat before it was known.
         told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], true), now(&[Idle], false)]);
         assert_eq!(told(&mut watch, &[left(1, 0, true)]), []);
+    }
+
+    #[test]
+    fn a_vpn_that_has_gone_is_told_once_and_taken_back_when_it_is_there_again() {
+        let mut watch = Watch::default();
+        let net = |by: Option<By>| {
+            let cut = by.map(|by| gorynych_core::model::Cut { since: String::new(), by });
+            Push::Net { net: Net { cut, vpn: None } }
+        };
+        assert_eq!(told(&mut watch, &[net(Some(By::Person)), net(None)]), [], "whoever presses the switch knows of it");
+        let news = told(&mut watch, &[net(Some(By::Vpn)), net(Some(By::Vpn))]);
+        let [gone] = &news[..] else { panic!("{news:?}") };
+        assert_eq!((gone.title.as_str(), gone.sound), ("VPN отключился", Some(Sound::Wrong)));
+        assert_eq!(News::page(&gone.name, &gone.chat), "/settings/bounds#net");
+        // Back within a moment, nobody's phone has rung.
+        assert_eq!(watch.hear(&net(None)), [Word::Take(gone.name.clone())]);
+        watch.wanted = Wanted::Nothing;
+        assert_eq!(told(&mut watch, &[net(Some(By::Vpn))]), []);
     }
 
     #[test]

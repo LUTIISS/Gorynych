@@ -122,6 +122,18 @@ What was refused can be allowed after all: `POST /api/refusals/:id`. The agent h
 command stands in quotes, and there is an `ask_done` with the same id. Once: until that message is answered, and each step one time.
 With `always` the boundaries of the chat are moved so far that it fits, which is not possible for `merge` and `unclear`.
 
+### The switch that cuts the net off
+
+`State.net` is there when there is something to say about it (`crates/core/src/cut.rs`, `tunnel.rs`):
+
+- `cut` is `{ since, by }`: every program of the agents is held where it is, with all that it has started, and none begins. `by` is `person` or
+  `vpn`. What is said meanwhile stands in the chat, and its member is `idle` with the message in its queue. When the net is open again
+  everybody goes on with the same answer. A request that would start a program, like `again`, is refused with the words for it.
+- `vpn` is `{ kind, isThere }`: nobody goes out without that VPN. It is known again by its tunnel: `whole`, everything goes through it, or
+  `beside`, it leads into one network. When it is gone the net is cut by itself, and opened when it is back. What the person has cut stays so.
+
+Every change comes as `{ type: "net", net }`. The way to a phone, the containers of Docker and whatever was not started from here are not held.
+
 ### What a folder brings
 
 A project can bring things that a program starts by itself, or that let it do something without a question: hooks, commands that fetch
@@ -447,6 +459,9 @@ here either. When the core does not answer within four seconds the page comes wi
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
 | `PUT /api/bounds` | `Bounds` | `{}`; how far agents go in every project, see "How far an agent goes". What is left out is not set any more |
+| `POST /api/net` | `{ cut }` | `{}`; cuts the net off or opens it, see "The switch that cuts the net off". Opened while the VPN is gone it stays open until that has been back |
+| `GET /api/net/vpn` | | `{ sees? }`: the kind of the VPN that is there at this moment |
+| `PUT /api/net/vpn` | `{ hold }` | `{}`; from now on nobody goes out without the VPN that is there, or everybody does. Refused when there is none |
 | `PUT /api/projects/:id/bounds` | `Bounds` | `{}`; the same for one project |
 | `PUT /api/chats/:id/bounds` | `Bounds` | `{}`; the same for one chat |
 | `POST /api/chats/:id/trust` | `{ version, allow }` | `Brought` as it is now, see "What a folder brings" |

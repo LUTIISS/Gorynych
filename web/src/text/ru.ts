@@ -588,6 +588,39 @@ const text = {
   },
 
   /** What a project brings that its programs start by themselves (docs/api.md, "What a folder brings"). */
+  /**
+   * The switch that cuts everybody here off from the net. For the person it is one thing only, a pause, that either they press or the VPN. Nobody
+   * wants to read here how it works.
+   */
+  net: {
+    title: "Kill switch",
+    find: ["kill switch", "рубильник", "отключить интернет", "выключить сеть", "vpn", "впн", "пауза", "остановить всех", "заморозить"],
+    vpnTitle: "Ставить агентов на паузу, если отключился VPN",
+    /** What is there before anybody presses, and how it is afterwards. */
+    vpnSeen: {
+      whole: "Сейчас VPN включён.",
+      beside: "Сейчас VPN включён, но через него идёт только часть трафика.",
+      none: "Сейчас VPN выключен. Сначала включи его.",
+    },
+    vpnHint: "Чтобы ничего не ушло мимо VPN. Включится снова, и агенты продолжат сами.",
+    vpnThere: "Работает. VPN включён.",
+    vpnGone: "VPN отключился, агенты на паузе. Включится, и они продолжат сами.",
+    pauseTitle: "Поставить всех агентов на паузу",
+    pauseHint: "Остановятся сразу и ничего не отправят. Потом продолжат с того же места.",
+    pausedNow: "Все агенты на паузе.",
+    pause: "Пауза",
+    goOn: "Продолжить",
+    goOnWithoutVpn: "Продолжить без VPN",
+    /** Over every page. On a phone only the first of the two sentences is seen. */
+    line: "Все агенты на паузе.",
+    lineMore: "Новые сообщения отправятся, когда продолжишь.",
+    lineVpn: "VPN отключился, агенты на паузе.",
+    lineVpnMore: "Включится, и они продолжат сами.",
+    /** At an answer that was held, and at a message that waits. */
+    held: "На паузе",
+    waits: "Отправится после паузы",
+  },
+
   trust: {
     title: "Что проекты запускают сами",
     hint: "Хуки, серверы и другие команды из папки проекта. Программы запускают их без вопроса, поэтому первым спрашивает Горыныч.",
@@ -1958,6 +1991,7 @@ const text = {
       archive: "Чат в архив",
       sidebar: "Скрыть боковую панель",
       overview: "Сводка проекта",
+      net: "Поставить всех агентов на паузу или продолжить",
       "new-chat": "Новый чат",
       "own-window": "Чат в отдельном окне",
       back: "Назад",

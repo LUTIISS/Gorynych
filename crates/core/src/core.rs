@@ -24,6 +24,7 @@ use crate::changes;
 use crate::chronicle;
 use crate::context;
 use crate::copies;
+use crate::cut;
 use crate::drive;
 use crate::ear::Ear;
 use crate::ends::{self, Between, Leaving};
@@ -60,6 +61,7 @@ use crate::store::{self, Among, Draft, MemberRow, OpenAsk, PushTo, Store, With, 
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::trust;
+use crate::tunnel::Likeness;
 use crate::voice;
 use crate::worktrees;
 use crate::{note, say, word};
@@ -289,6 +291,13 @@ pub(crate) struct Inner {
     /// What agents have left running, and how much room there is, as the pages know it.
     pub left: Vec<Left>,
     pub room: Option<Room>,
+    /// Nobody here goes to the net.
+    pub cut: Option<Cut>,
+    /// By what the VPN is known without which nobody may go out, and whether it is there.
+    pub sign: Option<Likeness>,
+    pub vpn_is_there: bool,
+    /// The person has let everybody go on without it, until it is back.
+    pub goes_without: bool,
     /// What the last page got, how much had been told by then, and when that was.
     pictured: RefCell<Option<(State, u64, Instant)>>,
     rev: AtomicU64,
@@ -393,6 +402,10 @@ struct Now {
     holds: bool,
 }
 
+fn plain(program: &Path) -> Result<tokio::process::Command> {
+    Ok(program::command(program))
+}
+
 /// How long the words on the page may be in memory alone when there are so many of them. What is said in this time is lost with a sudden end. Each time they
 /// are written down from their beginning: every two seconds it was a gigabyte for an answer of five megabytes.
 fn noted_after(long: usize) -> Duration {
@@ -452,6 +465,10 @@ impl Core {
             here: Here::default(),
             left: Vec::new(),
             room: None,
+            cut: None,
+            sign: None,
+            vpn_is_there: true,
+            goes_without: false,
             pictured: RefCell::default(),
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),
@@ -510,6 +527,8 @@ impl Core {
             taken: AtomicU64::default(),
         });
         core.begin_to_ask()?;
+        core.cut_as_before()?;
+        core.watch_as_before()?;
         core.recover()?;
         Ok(core)
     }
@@ -1551,6 +1570,7 @@ impl Core {
 
     /// Takes up an answer that has broken off or was stopped.
     pub fn again(self: &Arc<Self>, member: &str) -> Result<()> {
+        cut::ask_for_the_net()?;
         {
             let inner = self.lock();
             let row = inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
@@ -1695,6 +1715,10 @@ impl Core {
         }
         // The tasks need a moment to pass the word on.
         tokio::time::sleep(Duration::from_millis(100)).await;
+        // Nobody who is held hears that it is over.
+        if cut::is_cut() {
+            self.end_whoever_is_held();
+        }
         crate::agent::all_closed(&self.running).await;
         self.note_the_end(*self.leaving.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     }
@@ -1919,7 +1943,7 @@ impl Core {
         let promises_to_ask = !matches!(mode, Mode::Full | Mode::Program);
         let gate = match provider {
             Provider::Claude if fence.is_there => gate(None),
-            Provider::Codex if fence.is_there || promises_to_ask => gate(Some(self.command(&account)?)),
+            Provider::Codex if fence.is_there || promises_to_ask => gate(Some(self.prepared(&account, plain)?)),
             _ => None,
         };
         let agents = self.agents.clone();
@@ -1958,7 +1982,9 @@ impl Core {
 
     /// The program of an account, ready to be given its arguments.
     pub(crate) fn command(&self, account: &AccountRef) -> Result<tokio::process::Command> {
-        self.prepared(account, |program| Ok(program::command(program)))
+        // Whoever asks one of them for something can also ask later. A conversation waits before that (`member.rs`).
+        cut::ask_for_the_net()?;
+        self.prepared(account, plain)
     }
 
     /// The same for a conversation, in which it may work for hours, has another `command`.
@@ -2525,7 +2551,15 @@ impl Inner {
             bringing: self.bringing.clone(),
             left: self.left.clone(),
             room: self.room.clone(),
+            net: self.net(),
         })
+    }
+
+    /// Those who are there, also when they only rest.
+    pub(crate) fn tell_everybody(&self, order: impl Fn() -> Order) {
+        for task in self.tasks.values() {
+            let _ = task.send(order());
+        }
     }
 
     /// Also while it waits for an answer of the person.

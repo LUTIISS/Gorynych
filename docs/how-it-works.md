@@ -32,6 +32,19 @@ For whoever uses it, and for whoever wants to know where to look when something 
 All of them end with the app. A server or a build that an agent has started may go on: it stands above the composer of its chat, with its address
 and a button to stop it, and the app asks about it when it is closed. It never ends one by itself, somebody may be looking at that very server.
 
+## The kill switch
+
+You work behind a VPN, and it drops. An agent does not notice and goes on, from another address. With “Pause the agents when the VPN is off” in
+“Boundaries and permissions” it stops at once instead, in the middle of a word, together with the commands and servers that it has started. When the VPN is on
+again it goes on with the same answer. What you write meanwhile is sent then.
+
+The same pause can be pressed by hand: there, in both menus of the app, in the search, and with ⌥⇧⌘K. It outlives the app: opened again, everybody
+is still paused.
+
+It does not matter whose VPN it is, and nobody touches it: macOS is asked whether everything goes out through a tunnel. Not paused are the way to
+your phone, the containers of Docker, and whatever you have started yourself in a terminal. A VPN with a kill switch of its own cuts off the whole
+Mac, and the two get along.
+
 ## What lies where
 
 One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has had it since then.

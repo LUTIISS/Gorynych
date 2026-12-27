@@ -2,6 +2,7 @@ import { type CSSProperties, useState } from "react";
 import type { Member, Provider } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useInSight } from "@/lib/hooks";
+import { useIsCut } from "@/net/switch";
 import { useData } from "@/state/data";
 import { doingOf, postureOf, shownOf } from "./doing";
 import { postures, question } from "./postures";
@@ -61,11 +62,17 @@ export function HeadsAtWork({ members, checker }: HeadsAtWorkProps) {
 function Head({ member, stand, isChecker, inSight }: { member: Member; stand: Stand; isChecker: boolean; inSight: boolean }) {
   const doing = useData(({ live }) => doingOf(member, live[member.id], isChecker));
   const speaks = useSpeaks(member.id);
+  const isHeld = useIsCut() && doing !== "waits";
   const { way } = postures[postureOf[doing]];
   const { x, y, size } = ASKS.fire;
   return (
-    <g data-doing={doing} transform={`translate(${stand.x} ${stand.row}) scale(${stand.side} 1)`}>
-      <path d={way} fillRule="evenodd" className={cn(colors[member.provider], speaks && inSight && "animate-nod")} />
+    <g data-doing={isHeld ? "held" : doing} transform={`translate(${stand.x} ${stand.row}) scale(${stand.side} 1)`}>
+      {/* Whoever is held has no colour, as if frozen in the middle of a word */}
+      <path
+        d={way}
+        fillRule="evenodd"
+        className={cn(isHeld ? "fill-muted-foreground" : colors[member.provider], speaks && inSight && !isHeld && "animate-nod")}
+      />
       {doing === "waits" ? (
         <g transform={`translate(${x} ${y}) scale(${size})`} className="fill-ball">
           <path d={question.flame} />

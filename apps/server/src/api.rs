@@ -31,7 +31,7 @@ use gorynych_core::line::LineChange;
 use gorynych_core::log;
 use gorynych_core::model::{
     Answers, Begun, Chat, ChatChange, Device, Found, Login, Mode, NewMember, NewMessage, Passage, Project, Repeat,
-    Role, Rule, Spent, View,
+    Role, Rule, Spent, Tunnel, View,
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
@@ -184,6 +184,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/sources", put(set_sources))
         .route("/sources", put(set_shared_sources))
         .route("/bounds", put(set_bounds))
+        .route("/net", post(switch_net))
+        .route("/net/vpn", get(vpn_in_sight).put(hold_to_the_vpn))
         .route("/projects/{id}/bounds", put(set_bounds_of_project))
         .route("/chats/{id}/bounds", put(set_bounds_of_chat))
         .route("/context", get(context))
@@ -795,6 +797,36 @@ fn bound(server: &Server, visitor: &Visitor, place: Place, new: &Bounds) -> Resu
     }
     server.core.set_bounds(place, new)?;
     Ok(done().into_response())
+}
+
+#[derive(Deserialize)]
+struct Switch {
+    cut: bool,
+}
+
+async fn switch_net(State(server): Shared, Json(Switch { cut }): Json<Switch>) -> Answer<Value> {
+    server.core.switch_net(cut)?;
+    Ok(done())
+}
+
+#[derive(Serialize)]
+struct InSight {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sees: Option<Tunnel>,
+}
+
+async fn vpn_in_sight(State(server): Shared) -> Json<InSight> {
+    Json(InSight { sees: server.core.sees_a_vpn() })
+}
+
+#[derive(Deserialize)]
+struct Holds {
+    hold: bool,
+}
+
+async fn hold_to_the_vpn(State(server): Shared, Json(Holds { hold }): Json<Holds>) -> Answer<Value> {
+    server.core.hold_to_the_vpn(hold)?;
+    Ok(done())
 }
 
 async fn set_bounds(

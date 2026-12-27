@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::accounts::AccountRef;
 use crate::codex;
 use crate::core::Core;
+use crate::cut;
 use crate::github;
 use crate::model::{AccountStatus, Login, LoginStep, Push};
 use crate::program::{self, Program};
@@ -69,12 +70,12 @@ impl Core {
         let (core, id) = (self.clone(), login.id.clone());
         tokio::spawn(async move {
             let at_work = core.at_work();
-            let done = tokio::time::timeout(PATIENCE, core.sign_in(&id, &account, codes)).await;
+            let done = cut::within(PATIENCE, core.sign_in(&id, &account, codes)).await;
             drop(at_work);
             let problem = match done {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(format!("{error:#}")),
-                Err(_) => {
+                Some(Ok(())) => None,
+                Some(Err(error)) => Some(format!("{error:#}")),
+                None => {
                     Some(word!("Время на вход вышло. Начни ещё раз", "The time to sign in is up. Start again").into())
                 }
             };
@@ -125,10 +126,10 @@ impl Core {
         tokio::spawn(async move {
             let at_work = core.at_work();
             let signing = core.sign_in_for_tasks(&id, to_move, called_off);
-            let problem = match tokio::time::timeout(PATIENCE, signing).await {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(format!("{error:#}")),
-                Err(_) => {
+            let problem = match cut::within(PATIENCE, signing).await {
+                Some(Ok(())) => None,
+                Some(Err(error)) => Some(format!("{error:#}")),
+                None => {
                     Some(word!("Время на вход вышло. Начни ещё раз", "The time to sign in is up. Start again").into())
                 }
             };

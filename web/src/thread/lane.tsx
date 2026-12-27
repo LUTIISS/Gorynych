@@ -27,6 +27,7 @@ import { type AskDone, type Lane, type LaneItem, laneItems, type Round, type Thr
 import { leaveSelected, takeSelected } from "@/thread/selected";
 import { Again, useBroken } from "@/thread/again";
 import { findVerdict } from "@/together/verdict";
+import { useIsCut } from "@/net/switch";
 import { text } from "@/text";
 
 interface LaneViewProps {
@@ -57,6 +58,7 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
   const judged = check && status !== "busy" ? judge(items) : { items };
   const left = useBroken(thread, round)(lane);
   const isLastWord = judged.verdict === "again" && check?.round === chat.check?.rounds && thread.parts.at(-1) === round;
+  const isCut = useIsCut();
   const answer = (
     <article
       ref={watchAnswer}
@@ -110,7 +112,9 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
         {isLastWord ? <p className="text-small text-muted-foreground">{text.check.lastRound}</p> : null}
         {status === "busy" ? <Now member={member(memberId)!} /> : null}
         {status in quietWords ? (
-          <p className="text-small text-muted-foreground">{quietWords[status as keyof typeof quietWords]}</p>
+          <p className="text-small text-muted-foreground">
+            {isCut && (status === "sent" || status === "queued") ? text.net.waits : quietWords[status as keyof typeof quietWords]}
+          </p>
         ) : null}
         {status === "over" ? (
           <Broken where="acts" instead={() => null}>
@@ -284,9 +288,10 @@ function TurnEnd({ status, problem, isPast, children }: TurnEndProps) {
 /** What is being written, and under it one line about what is going on. The line never leaves, so nothing jumps. */
 function Now({ member }: { member: Member }) {
   const live = useData((data) => data.live[member.id]);
+  const isCut = useIsCut();
   if (member.state === "waiting") return null;
   const idle = member.state === "starting" ? text.member.starting : text.member.thinking;
-  const doing = live?.tool
+  const doing = isCut ? text.net.held : live?.tool
     ? whatOf({ tool: live.tool.name, title: seenOf(live.tool).words })
     : live?.text
       ? text.member.writing
@@ -301,7 +306,7 @@ function Now({ member }: { member: Member }) {
       ) : null}
       <p className="-my-1.5 flex min-h-control items-center gap-2 text-small text-muted-foreground">
         <span className="flex size-4 shrink-0 items-center justify-center">
-          <span className="size-1.5 animate-breathe rounded-full bg-current" />
+          <span className={cn("size-1.5 rounded-full bg-current", !isCut && "animate-breathe")} />
         </span>
         <span className="min-w-0 truncate">{doing}</span>
       </p>

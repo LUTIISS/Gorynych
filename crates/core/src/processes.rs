@@ -46,6 +46,10 @@ impl Agents {
         self.all().contains_key(&pid)
     }
 
+    pub fn pids(&self) -> Vec<i32> {
+        self.all().keys().copied().collect()
+    }
+
     pub fn members(&self) -> Vec<(i32, String)> {
         self.all().iter().filter_map(|(pid, member)| Some((*pid, member.clone()?))).collect()
     }

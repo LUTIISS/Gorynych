@@ -15,6 +15,7 @@ use crate::agent::{self, Agent, In, Message, Out};
 use crate::before::Sign;
 use crate::bounds::Fence;
 use crate::core::Core;
+use crate::cut;
 use crate::drive;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
 use crate::risk::{self, Act, Acts, Need};
@@ -169,7 +170,7 @@ impl Work {
                 order = inbox.recv() => match order {
                     Some(Order::Wake) => {}
                     // Between the press and this moment something else may have begun.
-                    Some(Order::Again) => if !self.busy && let Some(next) = self.core.broken_off(&self.id, false) {
+                    Some(Order::Again) => if !self.busy && !cut::is_cut() && let Some(next) = self.core.broken_off(&self.id, false) {
                         self.take(next, false);
                     },
                     Some(Order::Add(name)) => self.give(name),
@@ -198,12 +199,12 @@ impl Work {
                     None => self.heard(Out::Gone(None)),
                 },
                 // It says nothing of it, so it has lost it, and the line of the chat has waited for that long enough. Nobody would find out by its
-                // rest either while it has something going in the background.
-                () = tokio::time::sleep_until(idle_since + self.core.patience() / LOST), if !self.busy && !self.given.is_empty() => {
+                // rest either while it has something going in the background. But whoever is held cannot say anything.
+                () = tokio::time::sleep_until(idle_since + self.core.patience() / LOST), if !self.busy && !self.given.is_empty() && !cut::is_cut() => {
                     self.take_back();
                 }
                 // An idle program holds hundreds of megabytes. The conversation is taken up again when needed.
-                () = tokio::time::sleep_until(rest), if self.agent.is_some() && !self.busy && !self.background => self.close(),
+                () = tokio::time::sleep_until(rest), if self.agent.is_some() && !self.busy && !self.background && !cut::is_cut() => self.close(),
             }
         }
     }
@@ -309,9 +310,9 @@ impl Work {
         self.core.bounds_now(&self.id).beyond(&self.acts(need))
     }
 
-    /// Takes the next message of the queue. `false` when there is none.
+    /// Takes the next message of the queue. `false` when there is none, or when nobody may go to the net: then all of them wait where they are.
     fn next(&mut self) -> bool {
-        self.core.next_message(&self.id).is_some_and(|next| self.take(next, true))
+        !cut::is_cut() && self.core.next_message(&self.id).is_some_and(|next| self.take(next, true))
     }
 
     /// `is_new`: not one that it has begun with before.

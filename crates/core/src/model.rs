@@ -633,6 +633,55 @@ pub struct State {
     /// Only while there is little.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub room: Option<Room>,
+    /// Only when there is something to say about it.
+    #[serde(skip_serializing_if = "Net::is_usual")]
+    pub net: Net,
+}
+
+/// Whether everybody who works here may go to the net (cut.rs), and what the person has made that depend on.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct Net {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<Cut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vpn: Option<Vpn>,
+}
+
+impl Net {
+    fn is_usual(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Cut {
+    pub since: String,
+    pub by: By,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum By {
+    Person,
+    /// The VPN is gone without which nobody may go out.
+    Vpn,
+}
+
+/// The VPN without which nobody here goes to the net.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Vpn {
+    pub kind: Tunnel,
+    pub is_there: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tunnel {
+    /// Everything goes through it.
+    Whole,
+    /// Only what is meant for one network does.
+    Beside,
 }
 
 /// A program that an agent has started and that has outlived it: a server, a build that watches the files.
@@ -715,6 +764,9 @@ pub enum Push {
     },
     Chat {
         chat: Chat,
+    },
+    Net {
+        net: Net,
     },
     ChatGone {
         id: String,

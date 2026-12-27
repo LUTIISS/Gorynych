@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use gorynych_core::ends::Leaving;
 use gorynych_core::model::{Chat, Left, MemberState, Push};
-use gorynych_core::{Core, Paths, language, log};
+use gorynych_core::{Core, Paths, cut, language, log};
 use gorynych_core::{note, say, word};
 use gorynych_server::companion::{self, Around, Away, Chosen, Key, Shown, Speech, keys};
 use gorynych_server::news::{ASK, Can, Kind as Reason, News, Now, Watch, Word};
@@ -27,12 +27,13 @@ use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS as _};
 use tao::window::{Theme, WindowId};
 use tokio::runtime::Runtime;
 use tokio::sync::broadcast::error::RecvError;
-use tray_icon::menu::MenuEvent;
+use tray_icon::TrayIcon;
+use tray_icon::menu::{Menu, MenuEvent};
 
 use crate::companion::{Change, Companion, Shortcut, Touch};
 use crate::grip::{Grip, Question};
 use crate::keep::{Keep, Kept};
-use crate::menus::{Pick, icon_in_the_menu_bar, main_menu, show_in_the_menu_bar, who};
+use crate::menus::{Marks, Pick, icon_in_the_menu_bar, main_menu, show_in_the_menu_bar, who};
 use crate::notices::{self, Notices, Reply};
 use crate::sheet::{
     Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_in_its_program, open_microphone_settings,
@@ -63,6 +64,8 @@ enum Wish {
     Wear(Option<String>),
     /// The person has chosen another language.
     Speak,
+    /// The net was cut off, or it is open again.
+    Net,
     /// What the person has chosen for the companion, and the palette of the page.
     Choose(Chosen, String),
     /// What the companion has to show, and whether words come at this moment.
@@ -95,6 +98,15 @@ enum Wish {
     Closed,
     /// Only with `--check`.
     TooLong,
+}
+
+type Menus = (Result<(Menu, Marks)>, Result<(TrayIcon, Marks)>);
+
+/// Whatever has a mark in one of the menus shows how it is now.
+fn tell_marks(kept: Option<&Menus>, is_out: bool) {
+    let Some((menu, icon)) = kept else { return };
+    let all = menu.iter().map(|(_, marks)| marks).chain(icon.iter().map(|(_, marks)| marks));
+    all.for_each(|marks| marks.tell(login::is_on(), is_out, cut::is_cut()));
 }
 
 /// `check` opens the real page in a window that nobody sees, tells whether it works, and ends. The build runs it.
@@ -230,7 +242,9 @@ impl Desk {
                     if update::takes_the_note(core.data()) {
                         let _ = login::set(true);
                     }
-                    let (menu, icon) = (main_menu(login::is_on(), false), icon_in_the_menu_bar(self.now, false));
+                    let is_cut = cut::is_cut();
+                    let menu = main_menu(login::is_on(), false, is_cut);
+                    let icon = icon_in_the_menu_bar(self.now, false, is_cut);
                     for problem in [menu.as_ref().err(), icon.as_ref().err()].into_iter().flatten() {
                         note!("{problem:#}");
                     }
@@ -292,9 +306,7 @@ impl Desk {
                 Event::UserEvent(Wish::Asked(Asked::Restart)) => self.restart(&runtime),
                 Event::UserEvent(Wish::Asked(asked)) => {
                     self.asked(asked, core);
-                    if let Some((Ok((_, marks)), _)) = &kept {
-                        marks.at_login.set_checked(login::is_on());
-                    }
+                    tell_marks(kept.as_ref(), self.is_companion_out());
                 }
                 Event::UserEvent(Wish::News(words)) => {
                     let before = self.now;
@@ -306,11 +318,14 @@ impl Desk {
                         note!("{problem:#}");
                     }
                 }
+                Event::UserEvent(Wish::Net) => tell_marks(kept.as_ref(), self.is_companion_out()),
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
                 Event::UserEvent(Wish::Wear(icon)) => self.wear(icon, core.data()),
                 Event::UserEvent(Wish::Speak) => {
                     let is_out = self.is_companion_out();
-                    kept = Some((main_menu(login::is_on(), is_out), icon_in_the_menu_bar(self.now, is_out)));
+                    let is_cut = cut::is_cut();
+                    let menu = main_menu(login::is_on(), is_out, is_cut);
+                    kept = Some((menu, icon_in_the_menu_bar(self.now, is_out, is_cut)));
                     if let Some(notices) = &self.notices {
                         notices.name_the_buttons();
                     }
@@ -324,11 +339,7 @@ impl Desk {
                     if let Some(companion) = &mut self.companion {
                         companion.choose(chosen, &palette);
                     }
-                    if let Some((menu, icon)) = &kept {
-                        let marks =
-                            menu.iter().map(|(_, marks)| &marks.companion).chain(icon.iter().map(|(_, mark)| mark));
-                        marks.for_each(|mark| mark.set_checked(self.is_companion_out()));
-                    }
+                    tell_marks(kept.as_ref(), self.is_companion_out());
                 }
                 Event::UserEvent(Wish::Shows(shown, speaks)) => {
                     if let Some(companion) = &mut self.companion {
@@ -400,13 +411,7 @@ impl Desk {
                 Event::UserEvent(Wish::Pick(pick)) => {
                     self.pick(pick, &service.server, target);
                     // macOS changes a mark with the press itself, also when nothing has come of it.
-                    if let Some((menu, icon)) = &kept {
-                        let marks = menu.as_ref().ok().map(|(_, marks)| marks);
-                        marks.inspect(|marks| marks.at_login.set_checked(login::is_on()));
-                        let companion =
-                            marks.map(|marks| &marks.companion).into_iter().chain(icon.iter().map(|(_, mark)| mark));
-                        companion.for_each(|mark| mark.set_checked(self.is_companion_out()));
-                    }
+                    tell_marks(kept.as_ref(), self.is_companion_out());
                 }
                 Event::UserEvent(Wish::Closed) => {
                     self.make_room(core.data());
@@ -464,6 +469,9 @@ impl Desk {
                             let _ = wishes.send_event(Wish::Dress(theme_of(settings.get("theme"))));
                             let _ = wishes.send_event(Wish::Wear(name_of(settings.get("icon"))));
                             let _ = wishes.send_event(Wish::Out(all_out(settings)));
+                        }
+                        if matches!(&*push, Push::Net { .. }) {
+                            let _ = wishes.send_event(Wish::Net);
                         }
                         let words = watch.hear(&push);
                         if !words.is_empty() && wishes.send_event(Wish::News(words)).is_err() {
@@ -531,7 +539,7 @@ impl Desk {
             updates.clean_up();
             loop {
                 // Whoever does not want the app to ask in the net can say so.
-                let may_ask = server.core.setting("updates") != Some(false.into());
+                let may_ask = server.core.setting("updates") != Some(false.into()) && !cut::is_cut();
                 let look = tokio::task::spawn_blocking(move || (updates.look(may_ask), updates));
                 let Ok((found, back)) = look.await else { return };
                 updates = back;
@@ -1031,6 +1039,11 @@ impl Desk {
             Pick::TillTomorrow => self.hide_the_companion(true, core),
             Pick::Hidden => self.hide_the_companion(false, core),
             Pick::Wardrobe => self.main.go(ON_THE_DESKTOP),
+            Pick::Cut => {
+                if let Err(problem) = core.switch_net(!cut::is_cut()) {
+                    note!("the net is as it was: {problem:#}");
+                }
+            }
             Pick::Quit => {}
         }
     }

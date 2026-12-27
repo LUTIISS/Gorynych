@@ -36,9 +36,11 @@ pub enum Pick {
     TillTomorrow,
     Hidden,
     Wardrobe,
+    /// Nobody who works here goes to the net, or everybody does again.
+    Cut,
 }
 
-const ALL: [(Pick, &str); 22] = [
+const ALL: [(Pick, &str); 23] = [
     (Pick::Show, "show"),
     (Pick::NewChat, "new-chat"),
     (Pick::Detach, "detach"),
@@ -61,6 +63,7 @@ const ALL: [(Pick, &str); 22] = [
     (Pick::TillTomorrow, "till-tomorrow"),
     (Pick::Hidden, "hidden"),
     (Pick::Wardrobe, "wardrobe"),
+    (Pick::Cut, "cut"),
 ];
 /// Another companion, by his name on the page.
 const WHO: &str = "who:";
@@ -93,13 +96,30 @@ fn companion_item(is_out: bool) -> CheckMenuItem {
     CheckMenuItem::with_id(Pick::Companion.id(), name, true, is_out, None)
 }
 
-/// The items with a mark that has to tell the truth.
-pub struct Marks {
-    pub at_login: CheckMenuItem,
-    pub companion: CheckMenuItem,
+fn cut_item(is_cut: bool) -> CheckMenuItem {
+    let name = word!("Все агенты на паузе", "All Agents Paused");
+    CheckMenuItem::with_id(Pick::Cut.id(), name, true, is_cut, None)
 }
 
-pub fn main_menu(at_login: bool, is_out: bool) -> Result<(Menu, Marks)> {
+/// The items with a mark that has to tell the truth. The menu at the icon has not all of them.
+pub struct Marks {
+    at_login: Option<CheckMenuItem>,
+    companion: CheckMenuItem,
+    cut: CheckMenuItem,
+}
+
+impl Marks {
+    pub fn tell(&self, at_login: bool, is_out: bool, is_cut: bool) {
+        if let Some(mark) = &self.at_login {
+            mark.set_checked(at_login);
+        }
+        self.companion.set_checked(is_out);
+        self.cut.set_checked(is_cut);
+    }
+}
+
+pub fn main_menu(at_login: bool, is_out: bool, is_cut: bool) -> Result<(Menu, Marks)> {
+    let cut = cut_item(is_cut);
     let at_login = CheckMenuItem::with_id(
         Pick::AtLogin.id(),
         word!("Открывать при входе в систему", "Open at Login"),
@@ -123,6 +143,8 @@ pub fn main_menu(at_login: bool, is_out: bool) -> Result<(Menu, Marks)> {
             &Mac::separator(),
             &Pick::Devices.item(word!("Телефон и доступ", "Phone and Access"), None),
             &Pick::Browser.item(word!("Открыть в браузере", "Open in Browser"), None),
+            &Mac::separator(),
+            &cut,
             &Mac::separator(),
             &Mac::hide(Some(word!("Скрыть Горыныча", "Hide Gorynych"))),
             &Mac::hide_others(Some(word!("Скрыть остальные", "Hide Others"))),
@@ -190,17 +212,18 @@ pub fn main_menu(at_login: bool, is_out: bool) -> Result<(Menu, Marks)> {
     let menu = Menu::with_items(&[&app, &chat, &edit, &view, &window, &help])?;
     menu.init_for_nsapp();
     window.set_as_windows_menu_for_nsapp();
-    Ok((menu, Marks { at_login, companion }))
+    Ok((menu, Marks { at_login: Some(at_login), companion, cut }))
 }
 
-/// Has to be made while the app is already running, and lives as long as the icon should be seen. With it the item for the companion.
-pub fn icon_in_the_menu_bar(now: Now, is_out: bool) -> Result<(TrayIcon, CheckMenuItem)> {
-    let companion = companion_item(is_out);
+/// Has to be made while the app is already running, and lives as long as the icon should be seen.
+pub fn icon_in_the_menu_bar(now: Now, is_out: bool, is_cut: bool) -> Result<(TrayIcon, Marks)> {
+    let (companion, cut) = (companion_item(is_out), cut_item(is_cut));
     let menu = Menu::with_items(&[
         &Pick::Show.item(word!("Открыть Горыныча", "Open Gorynych"), None),
         &Pick::NewChat.item(word!("Новый чат", "New Chat"), None),
         &Mac::separator(),
         &companion,
+        &cut,
         &Mac::separator(),
         &Pick::Devices.item(word!("Телефон и доступ", "Phone and Access"), None),
         &Pick::Browser.item(word!("Открыть в браузере", "Open in Browser"), None),
@@ -209,7 +232,7 @@ pub fn icon_in_the_menu_bar(now: Now, is_out: bool) -> Result<(TrayIcon, CheckMe
     ])?;
     let icon =
         TrayIconBuilder::new().with_menu(Box::new(menu)).with_icon_templated(picture(now)?).with_tooltip(in_words(now));
-    Ok((icon.build()?, companion))
+    Ok((icon.build()?, Marks { at_login: None, companion, cut }))
 }
 
 /// Under the right button on the companion. `all`: whom there is, by the names of the page and of the person, `now`: who he is, and

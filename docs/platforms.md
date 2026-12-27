@@ -82,6 +82,8 @@ tools of foreign servers ask, and why reading alone is the first step for the se
   person ([SECURITY.md](../SECURITY.md)).
 - **What is not there:** a common administration, a sign-in through the directory of a company, a record for an administrator. The app is
   signed, but not by a developer whom Apple knows, so a Mac under strict management may refuse it.
+- **Behind a VPN:** every agent can be made to pause as long as the VPN is off. It is a help and no firewall: it holds what was started from Gorynych, a
+  fraction of a second after macOS has told of it.
 - **It can be checked:** the code is open, every release is built from a commit that is named, and what goes into the net stands above.
 
 ## On Linux and on a server

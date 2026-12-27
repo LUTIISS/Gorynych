@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::accounts::AccountRef;
 use crate::core::Core;
+use crate::cut;
 use crate::program::Program;
 use crate::provider::Provider;
 use crate::risk::words_in;
@@ -325,7 +326,7 @@ impl Core {
         program.send(&json!({
             "type": "control_request", "request_id": "commands", "request": { "subtype": "initialize" }
         }));
-        let answer = tokio::time::timeout(PATIENCE, async {
+        let answer = cut::within(PATIENCE, async {
             while let Some(line) = program.line().await {
                 let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
                 if message["type"] == "control_response" && message["response"]["request_id"] == "commands" {
@@ -334,7 +335,7 @@ impl Core {
             }
             None
         });
-        let answer = answer.await.ok().flatten();
+        let answer = answer.await.flatten();
         program.close(Duration::from_secs(5)).await;
         Ok(of_claude(
             &answer.context(word!("Claude Code не сказал, что умеет", "Claude Code did not say what it can do"))?,

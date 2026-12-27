@@ -20,6 +20,7 @@ export type ShortcutId =
   | "archive"
   | "sidebar"
   | "overview"
+  | "net"
   | "new-chat"
   | "own-window"
   | "back"
@@ -51,6 +52,8 @@ export const shortcuts: readonly Shortcut[] = [
   { id: "archive", usual: "mod+KeyE" },
   { id: "sidebar", usual: "mod+KeyB" },
   { id: "overview", usual: "mod+alt+KeyB" },
+  // Nobody presses four keys by mistake.
+  { id: "net", usual: "mod+alt+shift+KeyK" },
   { id: "new-chat", usual: "mod+KeyN", app: true },
   { id: "own-window", usual: "mod+shift+KeyN", app: true },
   { id: "back", usual: "mod+BracketLeft", app: true },

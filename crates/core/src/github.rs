@@ -10,6 +10,7 @@ use serde_json::Value;
 use tokio::process::Command;
 
 use crate::boards::{Card, Column, ViewName};
+use crate::cut;
 use crate::reading::{Changes, Comment, TaskText, Verdict};
 use crate::store::now;
 use crate::tasks::{Board, Checks, Kind, Lacks, Over, Stand, Task};
@@ -599,6 +600,7 @@ async fn ask(
 
 /// `gh`, in a folder that belongs to no repository, so that it asks only about what it is told.
 fn program(folder: &Path) -> Result<Command, Refused> {
+    cut::ask_for_the_net().map_err(|why| Refused::plain(why.to_string()))?;
     let program = program::find("gh").ok_or_else(|| {
         let words = word!(
             "На этом Mac нет программы gh, а задачи приходят через неё",

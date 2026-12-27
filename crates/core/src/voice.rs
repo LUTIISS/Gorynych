@@ -14,6 +14,7 @@ use tokio::io::AsyncReadExt as _;
 use uuid::Uuid;
 
 use crate::core::Core;
+use crate::cut;
 use crate::dictation::{Dictation, RATE, WINDOW};
 use crate::ear::{self, Ear, Gone, Heard, Written};
 use crate::model::{Body, Push};
@@ -338,6 +339,7 @@ impl Core {
     }
 
     async fn fetch(&self, from: &Source) -> Result<()> {
+        cut::ask_for_the_net()?;
         let folder = self.data().join("models");
         tokio::fs::create_dir_all(&folder).await?;
         let part = folder.join(format!("{MODEL}.part"));

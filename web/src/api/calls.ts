@@ -91,6 +91,7 @@ import type {
   Tree,
   Trial,
   Trusted,
+  Tunnel,
   Version,
   View,
   Voice,
@@ -677,6 +678,15 @@ export const addAccount = (provider: Provider, name: string) =>
   request<Account>("POST", "/api/accounts", { body: { provider, name } });
 
 export const removeAccount = (accountId: string) => request("DELETE", `/api/accounts/${id(accountId)}`);
+
+/** Holds every program of the agents with all that it has started, or lets them go on. */
+export const switchNet = (cut: boolean) => request("POST", "/api/net", { body: { cut } });
+
+/** The VPN that is there at this moment, if there is one. */
+export const lookForVpn = () => request<{ sees?: Tunnel }>("GET", "/api/net/vpn");
+
+/** From now on nobody goes out without the one that is there. */
+export const holdToVpn = (hold: boolean) => request("PUT", "/api/net/vpn", { body: { hold } });
 
 export const refreshAccount = (accountId: string) => request("POST", `/api/accounts/${id(accountId)}/refresh`);
 

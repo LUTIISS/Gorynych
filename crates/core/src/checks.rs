@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::accounts::AccountRef;
 use crate::core::Core;
+use crate::cut;
 use crate::model::{AccountStatus, LimitWindow, Model};
 use crate::program::{self, Program};
 use crate::provider::Provider;
@@ -63,7 +64,8 @@ impl Core {
     }
 
     pub(crate) async fn check(&self, account: &AccountRef) {
-        if self.is_closing() || !self.lock().checking.insert(account.clone()) {
+        // What was known before the net was cut off stays, and the next look comes by itself.
+        if self.is_closing() || cut::is_cut() || !self.lock().checking.insert(account.clone()) {
             return;
         }
         let _at_work = self.at_work();
@@ -236,7 +238,7 @@ async fn collect(
     of: impl Fn(&Value) -> Option<(String, Value)>,
 ) -> HashMap<String, Value> {
     let mut answers = HashMap::new();
-    let _ = tokio::time::timeout(PATIENCE, async {
+    let _ = cut::within(PATIENCE, async {
         while answers.len() < many {
             let Some(line) = program.line().await else { break };
             answers.extend(serde_json::from_str(&line).ok().and_then(|message: Value| of(&message)));
