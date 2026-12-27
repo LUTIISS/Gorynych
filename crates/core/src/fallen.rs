@@ -14,15 +14,8 @@ use serde_json::Value;
 use crate::falls::FallKind;
 use crate::log::{self, Speaker};
 
-/// macOS is done with it by then, also on a Mac that is very busy.
-const LOOKS: [Duration; 6] = [
-    Duration::ZERO,
-    Duration::from_secs(3),
-    Duration::from_secs(7),
-    Duration::from_secs(20),
-    Duration::from_secs(90),
-    Duration::from_secs(5 * 60),
-];
+/// Seconds from one look to the next. macOS needs a few for a report, and a minute or two on a Mac that is very busy. To look costs nothing.
+const LOOKS: [u64; 12] = [0, 3, 5, 7, 10, 15, 20, 30, 30, 60, 120, 180];
 /// Where the fall was, and how it came to that.
 const DEEP: usize = 30;
 
@@ -182,7 +175,7 @@ pub(crate) fn tell(since: SystemTime, then: impl Fn(Report) + Send + 'static) {
     let folder = std::env::home_dir().unwrap_or_default().join("Library/Logs/DiagnosticReports");
     std::thread::spawn(move || {
         for wait in LOOKS {
-            std::thread::sleep(wait);
+            std::thread::sleep(Duration::from_secs(wait));
             if let Some(reports) = tell_of(&folder, since) {
                 return reports.into_iter().filter(|report| report.is_the_app).for_each(then);
             }

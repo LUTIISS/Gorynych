@@ -3,6 +3,9 @@
 //
 // node behaves.ts FOLDER, with HAND and GORYNYCH as for stage.ts. It ends with 1 when anything is not as it should be, and says what.
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { ask, connect, him, NECK, order, picture, say, seconds, wait } from "./desk.ts";
 
 const wrong: string[] = [];
@@ -95,7 +98,10 @@ try {
     const { stdout } = spawnSync("osascript", ["-e", 'tell application "System Events" to name of first process whose frontmost is true'], { encoding: "utf8" });
     check(!stdout.includes("Gorynych"), `it takes the front from nobody (${stdout.trim()})`);
     type Told = { fall?: { kind: string; version: string; trace?: string } };
-    await becomes("and it knows what macOS has written down of it", async () => ((await ask<Told>("GET", "/api/state")).fall?.trace ?? "").includes("SIGABRT") || ((await ask<Told>("GET", "/api/state")).fall?.trace ?? "").includes("fell in"), 100);
+    const trace = async () => (await ask<Told>("GET", "/api/state")).fall?.trace ?? "";
+    await becomes("and it knows what macOS has written down of it", async () => /SIGABRT|fell in/.test(await trace()), 170);
+    const reports = join(homedir(), "Library/Logs/DiagnosticReports");
+    say(`macOS has written: ${existsSync(reports) ? readdirSync(reports).join(", ") : "nothing"}`);
     say(JSON.stringify((await ask<Told>("GET", "/api/state")).fall)?.slice(0, 900) ?? "no fall");
   }
   // Whoever ends it wants it gone.
