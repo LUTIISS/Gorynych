@@ -272,8 +272,9 @@ struct Knocks {
 }
 
 const A_MOMENT: Duration = Duration::from_millis(25);
-/// Somebody may talk all the time, like its helpers. They are not waited for.
-const AT_MOST: Duration = Duration::from_millis(300);
+/// Somebody may talk all the time, like its helpers. They are not waited for. On a Mac that is busy with ten other things a third of a second was
+/// not enough for the words that had been said long since.
+const AT_MOST: Duration = Duration::from_secs(1);
 
 impl Knocks {
     fn comes(&mut self, name: String, asked: Value) {
