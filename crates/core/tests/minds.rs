@@ -125,10 +125,8 @@ async fn only_an_effort_leaves_the_model_to_the_program_and_to_the_conversation(
         let new = NewMember { effort: some("high"), ..member(account) };
         let chat = desk.core.create_chat(&desk.project, &[new], None).unwrap();
         assert_eq!(thinks(&mut desk, &chat).await, words[1], "{account}, a new conversation");
-        // One that has had another model, and to which nobody has said anything here. With the settings of the program Codex would take its model
-        // from them each time.
-        let new = NewMember { mode: Mode::Ask, ..member(account) };
-        let chat = desk.core.create_chat(&desk.project, &[new], None).unwrap();
+        // One that has had another model, and to which nobody has said anything here.
+        let chat = desk.chat(&[account]);
         let id = chat.members[0].id.clone();
         desk.say(&chat, "привет");
         desk.turns(&[&id]).await;
@@ -498,9 +496,7 @@ async fn after_the_update_the_first_message_in_an_old_chat_goes_to_the_model_tha
         ("antigravity/own", "gemini-4-low".to_owned(), "gemini-4 low"),
     ] {
         known(&mut desk, account).await;
-        // With the settings of the program Codex takes its model from them each time, before the update as well.
-        let new = NewMember { mode: Mode::Ask, ..member(account) };
-        let old = desk.core.create_chat(&desk.project, &[new], None).unwrap();
+        let old = desk.chat(&[account]);
         let id = old.members[0].id.clone();
         thinks(&mut desk, &old).await;
         desk.falls(&old).await;

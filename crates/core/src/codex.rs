@@ -294,9 +294,7 @@ impl Codex {
             Some("workspaceWrite") => "workspace-write",
             _ => "read-only",
         });
-        if self.open["model"].is_null() && usual["model"].is_string() {
-            self.open["model"] = usual["model"].clone();
-        }
+        // Its model is not named, although Codex says that as well: the conversation keeps the one that it has (`mind.rs`).
     }
 
     fn item(&mut self, item: &Value, done: bool, io: &mut Io) {
@@ -1302,6 +1300,7 @@ mod tests {
                 (&resume["params"]["sandbox"], &resume["params"]["approvalsReviewer"]),
                 (&json!(sandbox), &json!(reviewer))
             );
+            assert_eq!(resume["params"]["model"], Value::Null, "the model is no right, and the conversation keeps it");
         }
     }
 
