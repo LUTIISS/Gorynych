@@ -30,7 +30,7 @@ getrandom = "0.4"
 hmac = "0.12"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
-hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
+hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio"] }
 jiff = { workspace = true, features = ["serde"] }
 libc.workspace = true
 native-tls = "0.2"

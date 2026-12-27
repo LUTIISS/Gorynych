@@ -8,8 +8,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use axum::Router;
 use gorynych_core::log::{self, Speaker};
 use gorynych_core::{Caffeine, say, word};
+use hyper::server::conn::http1;
+use hyper_util::rt::TokioIo;
+use hyper_util::service::TowerToHyperService;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -458,6 +462,22 @@ async fn last_words(from: impl AsyncRead + Unpin) -> String {
     kept.join("\n")
 }
 
+/// Whoever comes to our page from outside. In HTTP/1.1 alone, as the tunnel offers it: over one line of HTTP/2 a stranger would ask for two hundred
+/// things at once. A browser may bring all the cookies that sites of this Mac have put beside ours (`guard.rs`), and Chrome keeps 180 of 4 KB.
+async fn at_the_door(listener: UnixListener, door: Router) {
+    const LARGEST: usize = 1 << 20;
+    loop {
+        let Ok((line, _)) = listener.accept().await else {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            continue;
+        };
+        let door = TowerToHyperService::new(door.clone());
+        tokio::spawn(async move {
+            let _ = http1::Builder::new().max_buf_size(LARGEST).serve_connection(TokioIo::new(line), door).await;
+        });
+    }
+}
+
 /// Nobody comes through the door any more when this is gone.
 struct Guests(AbortHandle);
 
@@ -490,7 +510,7 @@ async fn run(
         let _ = std::fs::remove_file(door);
         UnixListener::bind(door).context("no door for the outside")
     };
-    let guests = tokio::spawn(axum::serve(open(&door)?, router(server.clone(), Door::Outside)).into_future());
+    let guests = tokio::spawn(at_the_door(open(&door)?, router(server.clone(), Door::Outside)));
     let _guests = Guests(guests.abort_handle());
     let at_the_sites = tokio::spawn(sites::welcome(open(&sites)?, server.clone()));
     let _at_the_sites = Guests(at_the_sites.abort_handle());
@@ -639,6 +659,29 @@ mod tests {
         assert!(program.contains(r#"`json:"sites"`"#) && program.contains(r#"`json:"problem,omitempty"`"#));
         let orders = include_str!("../../../helpers/tunnel/main.go");
         assert!(orders.contains(r#"case "sites":"#) && orders.contains(r#"case "no sites":"#));
+    }
+
+    /// A site of this Mac can put its cookies beside ours, and Chrome sends as many as it keeps.
+    #[tokio::test]
+    async fn the_door_opens_with_all_the_cookies_of_a_browser_and_hears_one_question_at_a_time() {
+        use tokio::io::AsyncReadExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let door = dir.path().join("door");
+        let page = Router::new().fallback(async || "the page");
+        tokio::spawn(at_the_door(UnixListener::bind(&door).unwrap(), page));
+        let ask = async |words: &str| {
+            let mut line = tokio::net::UnixStream::connect(&door).await.unwrap();
+            let _ = line.write_all(words.as_bytes()).await;
+            let mut heard = Vec::new();
+            let _ = tokio::time::timeout(Duration::from_secs(5), line.read_to_end(&mut heard)).await;
+            String::from_utf8_lossy(&heard).into_owned()
+        };
+        let cookies: String = (0..180).map(|number| format!("c{number}={}; ", "x".repeat(4090))).collect();
+        let heard = ask(&format!("GET / HTTP/1.1\r\nHost: x\r\nCookie: {cookies}\r\nConnection: close\r\n\r\n")).await;
+        assert!(heard.starts_with("HTTP/1.1 200") && heard.ends_with("the page"), "{heard}");
+        // HTTP/2 begins like this, and an answer to it would begin with a frame.
+        let heard = ask("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\u{4}\0\0\0\0\0").await;
+        assert!(heard.is_empty() || heard.starts_with("HTTP/1.1 4"), "{heard:?}");
     }
 
     #[test]
