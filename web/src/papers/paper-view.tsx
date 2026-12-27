@@ -95,7 +95,7 @@ function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperPr
             {title(<MiddleName name={name} />)}
             <Facts seen={seen} />
           </div>
-          <SaveButton whose={whose} path={path} name={name} disabled={!sight} />
+          <SaveButton whose={whose} path={path} name={name} sight={sight} />
           <MoreButton label={text.papers.more(name)} groups={actionsFor(chatId, whose, path, sight, navigate)} />
           {onClose ? (
             <Tip label={text.papers.close}>
@@ -149,10 +149,11 @@ function Facts({ seen: { sight, renewedAt } }: { seen: Seen }) {
   );
 }
 
-function SaveButton({ whose, path, name, disabled }: { whose: string; path: string; name: string; disabled: boolean }) {
+function SaveButton({ whose, path, name, sight }: { whose: string; path: string; name: string; sight: Sight | undefined }) {
   const [shares] = useState(canShare);
-  const { state, share } = useShare(whose, path, name);
+  const { state, part, share } = useShare(whose, path, name, sight);
   const words = text.papers;
+  const disabled = !sight;
   if (!shares) {
     return (
       <Tip label={text.common.save}>
@@ -170,9 +171,9 @@ function SaveButton({ whose, path, name, disabled }: { whose: string; path: stri
       aria-label={label}
       disabled={disabled}
       onClick={() => void share()}
-      className={cn(state === "comes" && "animate-breathe")}
     >
-      <Share />
+      {/* Over a weak line that takes a while, and a sign that only fades looks as if it could not be pressed */}
+      {state === "comes" ? <span className="text-small text-foreground tabular-nums">{words.part(part)}</span> : <Share />}
       {state === "ready" ? words.share : null}
       <span role="status" className="sr-only">
         {state === "idle" ? null : label}
