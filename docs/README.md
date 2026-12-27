@@ -30,7 +30,7 @@ For whoever opens this repository for the first time. The rules stand in [AGENTS
 | `helpers/ear` | `gorynych-ear`: turns speech into text | C++, whisper.cpp |
 | `crates/stand-in` | One program that plays `claude`, `codex`, `agy`, `gh` and our helpers in tests | Rust |
 | `packaging` | The bundle, the signature, the icons, the sounds, the words of macOS for permissions | zsh, Node |
-| `scripts` | The service without a window, and the test of these documents | sh, Node |
+| `scripts` | The service without a window, the test of these documents, and the film on a real desktop (`scripts/desktop`) | sh, Node, Swift |
 | `site` | The page at gorynych.dev. It borrows `web/src` and its pretended Mac for the pictures of the app | TypeScript without a framework |
 
 ## You want to change something

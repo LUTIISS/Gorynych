@@ -41,6 +41,8 @@ func film() async throws {
     try await Task.sleep(for: .seconds(1))
 }
 
+// macOS may ask somebody whether this may see the screen, and nobody is there.
+DispatchQueue.global().asyncAfter(deadline: .now() + seconds + 8) { print("no film: nobody has let it near the screen"); exit(1) }
 do {
     try await film()
 } catch {

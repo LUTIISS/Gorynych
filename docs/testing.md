@@ -129,6 +129,12 @@ two of them. It looks whether the app opens, listens to this Mac alone and draws
 are worth a look, and nobody has to sign in for them. GitHub has nothing older than macOS 15, so whether the app still opens on 14 has to be
 seen elsewhere.
 
+**A film of the real desktop.** Nobody can film the companion on a Mac that somebody works at. So `.github/workflows/desktop.yml`, started by hand,
+does it on a Mac of GitHub: `scripts/desktop/film.sh` makes a display as sharp as that of a MacBook, installs the released app, opens an invented
+shop in Safari, and `scripts/desktop/stage.ts` directs what the hand and the agents do. The hand really moves the pointer and types, so
+none of it starts anywhere else. Pictures of every step lie beside the film, with what stood where, because whoever mends this cannot look at the
+screen. It is no test: it passes also when he looks the wrong way.
+
 **Reading a red run.** They are at https://github.com/LUTIISS/Gorynych/actions. In a clone that comes from somewhere else every line wants
 `--repo LUTIISS/Gorynych`:
 

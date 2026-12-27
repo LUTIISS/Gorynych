@@ -46,6 +46,13 @@ const say = (words: string) => {
   appendFileSync(`${out}/stage.txt`, `${line}\n`);
 };
 const wait = (time: number) => new Promise<void>((done) => setTimeout(done, time * 1000));
+/** Whoever waits here for somebody waits for ever: nobody sits at this Mac who could press "Allow". */
+const within = (time: number, what: Promise<unknown>) => Promise.race([what, wait(time)]);
+setTimeout(() => {
+  say("it takes too long");
+  picture("0-too-long");
+  process.exit(1);
+}, 9 * 60_000).unref();
 const picture = (name: string) => {
   try {
     execFileSync("screencapture", ["-x", "-D", "1", `${out}/${name}.png`], { timeout: 20_000 });
@@ -318,7 +325,7 @@ async function play(cart: string) {
   await until(LONG + 0.6);
   mark("ends");
   picture("6-after");
-  await isFilmed;
+  await within(30, isFilmed);
   say("the film is there");
 }
 
@@ -407,7 +414,8 @@ try {
   await order("move", { x: 900, y: 300, for: 1.2, bow: 0.1 });
   await order("move", { x: 400, y: 500, for: 1.2, bow: -0.1 });
   picture("7-camera");
-  await isTried;
+  await within(12, isTried);
+  camera.kill("SIGKILL");
 } catch (problem) {
   say(`it broke: ${problem instanceof Error ? problem.stack : String(problem)}`);
   picture("0-broken");
