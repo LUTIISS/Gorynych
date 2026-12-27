@@ -614,7 +614,7 @@ impl Core {
     /// Lets a model write a few replies, when it is wanted, when there is enough to read and nobody is at work. True when it
     /// was asked.
     pub async fn learn(self: &Arc<Self>) -> Result<bool> {
-        let Some((account, model)) = self.who_writes() else { return Ok(false) };
+        let Some((account, mind)) = self.who_writes() else { return Ok(false) };
         let core = self.clone();
         let Some((material, sources, known, up_to)) = tokio::task::spawn_blocking(move || core.to_read()).await??
         else {
@@ -626,7 +626,7 @@ impl Core {
             let learned = Learned { asked: now(), asked_up_to: up_to, ..memory.learned().clone() };
             self.keep_learned(&mut memory, learned)?;
         }
-        let said = self.ask_once(&account, model, &format!("{TASK}\n\n{material}\n</messages>")).await?;
+        let said = self.ask_once(&account, mind, &format!("{TASK}\n\n{material}\n</messages>")).await?;
         let new = read(&said, &sources, &known)
             .context(word!("Модель ответила не тем, что нужно", "The model answered with something else"))?;
         let mut memory = self.memory();

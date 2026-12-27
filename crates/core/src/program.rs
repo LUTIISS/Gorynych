@@ -62,6 +62,10 @@ const KEYS: &[&str] = &[
     "GOOGLE_API_KEY",
 ];
 
+/// Goes before everything that is chosen in a program, tried with Claude Code 2.1.332 on 2026-12-27. It is only there when the app was started from
+/// a terminal that has it, and the choice in a chat would count for nothing then (`mind.rs`).
+const BEFORE_EVERY_CHOICE: &str = "CLAUDE_CODE_EFFORT_LEVEL";
+
 /// In tests every program comes from this folder, and nobody's subscription is touched.
 pub const STAND_INS: &str = "GORYNYCH_PROGRAMS";
 
@@ -126,7 +130,7 @@ pub fn command(program: &Path) -> Command {
     let mut run = Command::new(program);
     // Which account it is for is said anew every time.
     let folders = Provider::ALL.into_iter().filter_map(Provider::folder_variable);
-    for name in OF_A_SESSION.iter().chain(KEYS).copied().chain(folders) {
+    for name in OF_A_SESSION.iter().chain(KEYS).copied().chain(folders).chain([BEFORE_EVERY_CHOICE]) {
         run.env_remove(name);
     }
     if std::env::var_os(STAND_INS).is_none() {
@@ -480,6 +484,7 @@ mod tests {
         for name in of_a_session.into_iter().chain(of_an_account) {
             assert!(taken_away(name), "{name}");
         }
+        assert!(taken_away("CLAUDE_CODE_EFFORT_LEVEL"), "how hard it thinks is chosen in the chat");
         assert!(!taken_away("CLAUDE_CODE_USE_BEDROCK"), "that is what the person has set up");
     }
 

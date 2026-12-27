@@ -249,7 +249,9 @@ export function lately(projects: Project[], chats: Chat[]): Project[] {
 
 /** What a member is given in a form, before the Mac hears of it. */
 export interface Settings {
+  /** Without them it is as usual (mind/mind.ts). */
   model?: string;
+  effort?: string;
   mode: Mode;
   /** The id of a role. */
   role?: string;
@@ -277,8 +279,8 @@ interface Known {
 }
 
 /**
- * What a new chat begins with: the same project, subscriptions and models as last time, so the usual chat takes one
- * press. `mode` is the one that all new chats begin with.
+ * What a new chat begins with: the same project and subscriptions as last time, so the usual chat takes one press. `mode` is the one that all new
+ * chats begin with. The model and its effort are the usual ones, and no other chat decides that.
  *
  * A crew in which one checks the others is an arrangement, and comes back as a whole. A part without that belongs to its
  * task: somebody who has planned once is not a planner for good.
@@ -297,16 +299,16 @@ export function suggest({ chats, projects, accounts, roles, usual = [] }: Known,
   const crew = (last?.members ?? []).filter(({ accountId }) => ready.some(({ id }) => id === accountId));
   const by = crew.length > 1 && last?.check ? crew.find(({ id }) => id === last.check?.by) : undefined;
   const members: Suggestion["members"] = {};
-  for (const { accountId, model, role } of crew) {
+  for (const { accountId, role } of crew) {
     const part = by && roles.find(({ id }) => id === role);
-    members[accountId] = withRole({ model, mode }, part);
+    members[accountId] = withRole({ mode }, part);
   }
   if (crew.length === 0 && ready.length === 1) members[ready[0]!.id] = { mode };
   // Before there is any chat here it is known from elsewhere whom the person takes most often.
   if (crew.length === 0 && ready.length > 1) {
-    for (const { provider, model } of usual) {
+    for (const { provider } of usual) {
       const account = ready.find((one) => one.provider === provider);
-      if (account) members[account.id] = { model, mode };
+      if (account) members[account.id] = { mode };
     }
   }
   return { projectId, members, check: by && last?.check ? { by: by.accountId, rounds: last.check.rounds } : undefined };

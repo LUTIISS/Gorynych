@@ -76,7 +76,7 @@ async fn whatever_goes_wrong_anywhere_is_found_in_the_log_and_nothing_private_is
     assert_eq!(found("page window").trace, "in Mozilla/5.0 (Macintosh) Version/18.0 Safari/605.1.15\n");
 
     // The program of an agent ends in the middle of its answer.
-    let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask, role: None };
+    let member = NewMember { account_id: "claude/own".into(), model: None, effort: None, mode: Mode::Ask, role: None };
     let chat = core.create_chat(&project, &[member], None).unwrap();
     let mut heard = core.subscribe(None).unwrap().1;
     core.say(&chat.id, "Тайна\nупади", &[chat.members[0].id.clone()]).unwrap();

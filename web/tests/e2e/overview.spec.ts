@@ -37,7 +37,7 @@ test("the overview says at the first look what was done, how far the plan is, wh
 test("the first overview tells who writes it and from what, and begins only with a press", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await openOverview(page);
-  await expect(overview(page).getByText("Соберёт Claude Haiku 5 из чатов, git и заметок, секунд десять.")).toBeVisible();
+  await expect(overview(page).getByText("Соберёт Claude Haiku 5.5 из чатов, git и заметок, секунд десять.")).toBeVisible();
   // Asked "if old", the core would begin at once.
   expect(core.sent(`POST ${digestOf}`)).toHaveLength(0);
   // What the person has to say does not wait for it.
@@ -411,10 +411,10 @@ test("the person chooses who writes the overview", async ({ page, core }) => {
   await openOverview(page);
   await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
   await page.getByRole("combobox", { name: "Кто собирает" }).click();
-  await page.getByRole("option", { name: /^Claude Sonnet 5/ }).click();
+  await page.getByRole("option", { name: /^Claude Sonnet 5\.5/ }).first().click();
   await expect.poll(() => core.state.settings.digest).toEqual({ account: "claude/own", model: "sonnet" });
   await page.keyboard.press("Escape");
-  await expect(overview(page)).toContainText("Соберёт Claude Sonnet 5 из чатов");
+  await expect(overview(page)).toContainText("Соберёт Claude Sonnet 5.5 из чатов");
   await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
   await page.getByRole("combobox", { name: "Кто собирает" }).click();
   await page.getByRole("option", { name: /^Самая лёгкая модель/ }).click();

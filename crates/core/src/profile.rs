@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::core::Core;
 use crate::habits::{self, Meaning, Short};
 use crate::library::{By, Packed, Step};
+use crate::mind;
 use crate::model::{Body, Mode, Role, Rule};
 use crate::provider::Provider;
 use crate::replies::{Phrase, Reply};
@@ -91,6 +92,7 @@ const OF_THE_PERSON: &[(Part, &[&str])] = &[
             "usual",
             "filesBack",
             "copyForTasks",
+            "minds",
         ],
     ),
     (Part::Overview, &["overview", "tasksOf", "boardTasks", "boardView"]),
@@ -127,6 +129,8 @@ const OF_THIS_MAC: &[&str] = &[
     "limitsFolded",
     "meeting",
     "metReplies",
+    // Said once on every Mac that had chats before there was something to choose.
+    "mindsAreNew",
     "mirrorWithout",
     "movesCards",
     "movesOnBegin",
@@ -927,6 +931,14 @@ impl Core {
                 changes.insert(name.clone(), value.clone());
                 count(before, part);
             }
+        }
+        // Up to 0.15 a profile knew the usual model only beside whom the person takes most often.
+        let knows_minds = kept.contains_key(mind::USUAL) || paper.settings.contains_key(mind::USUAL);
+        if has(Part::Chats, "usual") && !knows_minds {
+            let usual = paper.settings.get("usual").cloned().unwrap_or_default();
+            let usual = serde_json::from_value::<Vec<Usual>>(usual).unwrap_or_default();
+            let minds = mind::of_models(usual.into_iter().filter_map(|usual| Some((usual.provider, usual.model?))));
+            changes.extend(minds.map(|minds| (mind::USUAL.to_owned(), minds)));
         }
         let mut join = |before: &mut Before, part: Part, name: &str, new: Vec<Value>| {
             if !new.is_empty() {

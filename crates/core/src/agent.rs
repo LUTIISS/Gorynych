@@ -19,6 +19,7 @@ use crate::core::AtWork;
 use crate::cut;
 use crate::gate::{self, Gate};
 use crate::log::{self, Speaker};
+use crate::mind::Mind;
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
 use crate::processes::{Agents, MARK};
 use crate::program::{ENDING, Program};
@@ -47,7 +48,8 @@ pub struct Launch {
     pub folder: PathBuf,
     /// Folders beside it that belong to the project.
     pub more: Vec<PathBuf>,
-    pub model: Option<String>,
+    /// Which model, and how hard it is to think. What is missing the program does as it is set up.
+    pub mind: Mind,
     pub mode: Mode,
     /// It has to ask about everything that may be beyond the boundaries, whatever it is configured for.
     pub fence: Fence,
@@ -120,6 +122,8 @@ pub enum In {
     Pass(String),
     /// From now on, also in the middle of an answer.
     Mode(Mode),
+    /// From the next message on, said right before it. Only what is another one.
+    Think(Mind),
     /// From now on there are boundaries. A program that can be told so in the middle asks about everything from this moment on, and with
     /// the next message each of them is started anew for it.
     Fence,
@@ -184,6 +188,8 @@ pub enum Out {
     Mode(Mode),
     /// It has not taken the mode it was told in the middle.
     ModeRefused(String),
+    /// What it works with, by its own names. An effort that is missing is whatever it takes by itself, or there is none.
+    Works(Mind),
     /// Whether something it has started goes on after its answer.
     Background(bool),
     /// It has read what was said into its answer. After the end of the answer it has begun another one with it.
@@ -215,6 +221,8 @@ pub trait Protocol: Send {
     fn add(&mut self, name: String, message: Message, io: &mut Io);
     /// Only for programs that can change it while they run (`Provider::takes_mode`).
     fn mode(&mut self, _mode: Mode, _io: &mut Io) {}
+    /// Another model or effort for the message that comes next. Nothing runs at this moment.
+    fn think(&mut self, mind: Mind, io: &mut Io);
     /// The same.
     fn fence(&mut self, _io: &mut Io) {}
     /// It asks at its gate.
@@ -455,6 +463,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 Some(In::Refuse { id, why }) => protocol.refuse(&id, &why, &mut io),
                 Some(In::Pass(name)) => protocol.pass(&name, &mut io),
                 Some(In::Mode(mode)) => protocol.mode(mode, &mut io),
+                Some(In::Think(mind)) => protocol.think(mind, &mut io),
                 Some(In::Fence) => protocol.fence(&mut io),
                 Some(In::Add(name, message)) => protocol.add(name, message, &mut io),
                 Some(In::Close) | None => {

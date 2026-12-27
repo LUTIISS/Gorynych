@@ -89,6 +89,7 @@ and `web/src/text`.
 | what keeps the Mac awake | `awake.rs`, `apps/server/src/power.rs` | | by hand: `pmset -g assertions` |
 | updates of the app | `apps/mac/src/update.rs` | `web/src/state/update.ts` | the tests in `update.rs` |
 | the look: colours, sizes, companions, the wardrobe | `apps/mac/src/dock.rs` | `web/src/index.css`, `web/src/themes`, `web/src/companion`, `web/src/wardrobe` | `themes.test.ts`, `look.spec.ts`, `companion.spec.ts` |
+| which model works, and how hard it thinks | `mind.rs`; `checks.rs` asks the programs what there is; `think` and `works_with` in the three protocols | `web/src/mind`, `web/src/state/minds.ts` | `--test minds`, `mind::`, `mind.test.ts`, `minds.spec.ts` |
 | a setting, its page, and how it is found | `set` in `core.rs`, `OF_THE_PERSON` in `profile.rs` | `web/src/state/settings.ts`, `web/src/settings`: `map.ts` has the sections, `pages.tsx` what stands on each, `find.ts` the words | `find.test.ts`, `settings.spec.ts` |
 | the chronicle, and what comes with a deed to wear | `chronicle.rs` | `web/src/chronicle`, `web/src/wardrobe` | `--test chronicle`, `chronicle.spec.ts`, `wardrobe.spec.ts`, `rewards.test.ts` |
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
+use crate::mind::Mind;
 use crate::model::{Answers, Mode, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -14,7 +15,7 @@ use crate::{say, word};
 
 pub struct Antigravity {
     folder: PathBuf,
-    model: Option<String>,
+    mind: Mind,
     mode: Mode,
     old_session: Option<String>,
     /// With a copy of the conversation, not with the one itself.
@@ -49,6 +50,8 @@ enum Request {
     Mode,
     ModeNow,
     Model,
+    /// The same between two messages. The next one waits for its answer.
+    ModelNow,
     Turn,
 }
 
@@ -59,6 +62,9 @@ pub fn hello() -> Value {
         "clientInfo": { "name": "gorynych", "version": env!("CARGO_PKG_VERSION") }
     })
 }
+
+/// How the program calls the scale in its own settings of a conversation.
+const LEVEL: &str = "thought_level";
 
 /// `None` leaves it to the settings of the program.
 fn name_of(mode: Mode) -> Option<&'static str> {
@@ -74,7 +80,7 @@ impl Antigravity {
     pub fn new(launch: &Launch) -> Self {
         Self {
             folder: launch.folder.clone(),
-            model: launch.model.clone(),
+            mind: launch.mind.clone(),
             mode: launch.mode,
             old_session: launch.session.clone(),
             copies: launch.copies,
@@ -146,16 +152,41 @@ impl Antigravity {
     fn opened(&mut self, session: String, io: &mut Io) {
         io.out.push(Out::Session(session.clone()));
         let mode = name_of(self.mode);
-        if let Some(model) = self.model.clone() {
-            self.call("session/set_model", json!({ "sessionId": session, "modelId": model }), Request::Model, io);
-        }
         self.session = Some(session.clone());
+        self.take_mind(&session, Request::Model, io);
         match mode {
             // Nothing is said before the answer: in another mode it could do more than the person allows.
             Some(mode) => {
                 self.call("session/set_mode", json!({ "sessionId": session, "modeId": mode }), Request::Mode, io)
             }
             None => self.begin(io),
+        }
+    }
+
+    /// Every level is a model of its own there, by the name of the model with the level behind it. Without a model only the level is changed.
+    fn take_mind(&mut self, session: &str, what: Request, io: &mut Io) {
+        match std::mem::take(&mut self.mind) {
+            Mind { model: Some(model), effort } => {
+                let model = effort.map_or(model.clone(), |effort| format!("{model}-{effort}"));
+                self.call("session/set_model", json!({ "sessionId": session, "modelId": model }), what, io);
+            }
+            Mind { model: None, effort: Some(effort) } => {
+                let params = json!({ "sessionId": session, "configId": LEVEL, "value": effort });
+                self.call("session/set_config_option", params, what, io);
+            }
+            Mind { model: None, effort: None } => {}
+        }
+    }
+
+    /// It says so with every conversation that it opens, and whenever it is another one.
+    fn works_with(options: &Value, io: &mut Io) {
+        let now = |id: &str| {
+            let of = |option: &&Value| option["id"] == id;
+            let option = options.as_array().into_iter().flatten().find(of);
+            option.and_then(|option| option["currentValue"].as_str()).map(str::to_owned)
+        };
+        if let Some(model) = now("model") {
+            io.out.push(Out::Works(Mind { model: Some(model), effort: now(LEVEL) }));
         }
     }
 
@@ -206,6 +237,9 @@ impl Antigravity {
             }
             (Request::Open, None) => {
                 let session = message["result"]["sessionId"].as_str().map(str::to_owned).or(self.old_session.clone());
+                if self.mind == Mind::default() {
+                    Self::works_with(&message["result"]["configOptions"], io);
+                }
                 if let Some(session) = session {
                     self.opened(session, io);
                 }
@@ -240,12 +274,16 @@ impl Antigravity {
                     "Antigravity did not accept the chosen mode. {said}"
                 ))));
             }
-            (Request::Model, Some(said)) => {
+            (what @ (Request::Model | Request::ModelNow), Some(said)) => {
                 io.out.push(Out::Note(say!(
                     "Antigravity не принял выбранную модель и отвечает своей. {said}",
                     "Antigravity did not accept the chosen model and answers with its own. {said}"
                 )));
+                if matches!(what, Request::ModelNow) {
+                    self.begin(io);
+                }
             }
+            (Request::ModelNow, None) => self.begin(io),
             (Request::ModeNow, Some(said)) => {
                 io.out.push(Out::ModeRefused(say!(
                     "Antigravity не принял этот режим. {said}",
@@ -264,6 +302,10 @@ impl Antigravity {
     }
 
     fn update(&mut self, update: &Value, io: &mut Io) {
+        // It is no part of an answer, and comes between two of them as well.
+        if update["sessionUpdate"] == "config_option_update" {
+            return Self::works_with(&update["configOptions"], io);
+        }
         let before = io.out.len();
         self.hear(update, io);
         // Nothing is asked of it at the moment, so nobody will say when this is over. It was not seen from it yet, but whoever is at work for
@@ -428,6 +470,16 @@ impl Protocol for Antigravity {
         self.call("session/set_mode", params, Request::ModeNow, io);
     }
 
+    fn think(&mut self, mind: Mind, io: &mut Io) {
+        // Not open yet: it opens with the new one.
+        let was_ready = std::mem::take(&mut self.ready);
+        self.mind =
+            Mind { model: mind.model.or(self.mind.model.take()), effort: mind.effort.or(self.mind.effort.take()) };
+        if let Some(session) = self.session.clone().filter(|_| was_ready) {
+            self.take_mind(&session, Request::ModelNow, io);
+        }
+    }
+
     fn stop(&mut self, io: &mut Io) {
         // The protocol wants every open ask answered before the turn is called off.
         for (_, (id, _)) in self.asks.drain() {
@@ -463,7 +515,7 @@ mod tests {
             provider: Provider::Antigravity,
             run: tokio::process::Command::new("agy"),
             folder: "/p".into(),
-            model: Some("gemini-helium-low".into()),
+            mind: Mind { model: Some("gemini-helium".into()), effort: Some("low".into()) },
             mode: Mode::Edits,
             fence: Default::default(),
             gate: None,
@@ -511,6 +563,55 @@ mod tests {
         assert_eq!(methods, ["initialize", "session/new", "session/set_model", "session/set_mode"]);
         assert_eq!(io.write[3]["params"]["modeId"], "default");
         assert_eq!(io.out, [Out::Session("s".into())]);
+    }
+
+    /// Recorded with agy 1.6.4 on 2026-12-27: every level is a model of its own by name, and two settings of a conversation when it tells of them.
+    #[test]
+    fn a_model_and_its_level_are_said_together_and_the_next_message_waits_for_the_answer() {
+        let options = |model: &str, level: &str| {
+            json!([{"id":"model","name":"Model","category":"model","type":"select","currentValue":model,"options":[]},
+                {"id":"thought_level","name":"Thinking Level","category":"thought_level","type":"select","currentValue":level,"options":[]}])
+        };
+        let works =
+            |model: &str, level: &str| Out::Works(Mind { model: Some(model.into()), effort: Some(level.into()) });
+        let (mut agent, mut io) = open();
+        assert_eq!(io.write[2]["params"]["modelId"], "gemini-helium-low");
+        agent.read(
+            &update(json!({"sessionUpdate":"config_option_update","configOptions":options("gemini-helium", "low")})),
+            &mut io,
+        );
+        assert_eq!(io.out.last(), Some(&works("gemini-helium", "low")));
+
+        // Only the level: the model stays as it is, whichever that is.
+        io.write.clear();
+        agent.think(Mind { model: None, effort: Some("xhigh".into()) }, &mut io);
+        agent.say("давай".to_owned().into(), &mut io);
+        let [asked] = &io.write[..] else { panic!("{:?}", io.write) };
+        assert_eq!(asked["params"], json!({"sessionId":"s","configId":"thought_level","value":"xhigh"}));
+        agent.read(&json!({"id":asked["id"],"result":{"configOptions":options("gemini-helium", "xhigh")}}), &mut io);
+        assert_eq!(io.write[1]["method"], "session/prompt");
+        let done = json!({"id":io.write[1]["id"],"result":{"stopReason":"end_turn"}});
+        agent.read(&done, &mut io);
+
+        // One that it does not have. The message is not lost for that.
+        io.write.clear();
+        agent.think(Mind { model: Some("claude-sonnet-5-5".into()), effort: Some("xhigh".into()) }, &mut io);
+        agent.say("ещё".to_owned().into(), &mut io);
+        let said = "Unknown model ID: claude-sonnet-5-5-xhigh";
+        agent.read(&json!({"id":io.write[0]["id"],"error":{"code":-32602,"message":said}}), &mut io);
+        assert!(matches!(io.out.last(), Some(Out::Note(note)) if note.contains(said)));
+        assert_eq!(io.write[1]["method"], "session/prompt");
+
+        // Nobody has said anything, and it tells what it takes by itself.
+        let to = Launch { mind: Mind::default(), ..launch(None) };
+        let (mut agent, mut io) = (Antigravity::new(&to), Io::default());
+        agent.hello(&to, &mut io);
+        agent.read(&json!({"id":1,"result":{}}), &mut io);
+        agent.read(
+            &json!({"id":2,"result":{"sessionId":"s","configOptions":options("gemini-4-neon", "high")}}),
+            &mut io,
+        );
+        assert_eq!(io.out[0], works("gemini-4-neon", "high"));
     }
 
     #[test]

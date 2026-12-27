@@ -8,6 +8,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -15,17 +16,28 @@ use serde_json::{Value, json};
 /// Answers how many messages of the person it was given, and the last of them: so one sees what a conversation remembers. Told
 /// to work (`WORK`), it runs a slow command first.
 pub fn pretended_model() -> String {
-    let door = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", door.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for visitor in door.incoming().flatten() {
-            std::thread::spawn(move || while answer(&visitor).is_some() {});
-        }
-    });
-    address
+    pretended_model_that_notes().0
 }
 
-fn answer(mut visitor: &TcpStream) -> Option<()> {
+/// Which model somebody was asked for, and how hard it was to think. Newest last.
+pub type Asked = Arc<Mutex<Vec<(String, String)>>>;
+
+/// The same, and what it was asked for with every message can be looked at.
+pub fn pretended_model_that_notes() -> (String, Asked) {
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", door.local_addr().unwrap());
+    let asked = Asked::default();
+    let notes = asked.clone();
+    std::thread::spawn(move || {
+        for visitor in door.incoming().flatten() {
+            let notes = notes.clone();
+            std::thread::spawn(move || while answer(&visitor, &notes).is_some() {});
+        }
+    });
+    (address, asked)
+}
+
+fn answer(mut visitor: &TcpStream, notes: &Asked) -> Option<()> {
     let mut lines = BufReader::new(visitor);
     let mut first = String::new();
     lines.read_line(&mut first).ok().filter(|size| *size > 0)?;
@@ -43,6 +55,13 @@ fn answer(mut visitor: &TcpStream) -> Option<()> {
     lines.read_exact(&mut body).ok()?;
     let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
     let path = first.split(' ').nth(1).unwrap_or_default().split('?').next().unwrap_or_default().to_owned();
+    // Without tools Claude Code asks something for itself, like a title for the conversation. Codex names none in any request.
+    if path.ends_with("/responses") || asked["tools"].as_array().is_some_and(|tools| !tools.is_empty()) {
+        let effort =
+            [&asked["output_config"]["effort"], &asked["reasoning"]["effort"]].into_iter().find_map(Value::as_str);
+        let text = |value: Option<&str>| value.unwrap_or_default().to_owned();
+        notes.lock().unwrap().push((text(asked["model"].as_str()), text(effort)));
+    }
     if first.starts_with("GET") && path.ends_with("/responses") {
         // Whoever is signed in tries a web socket first.
         return visitor.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n").ok();

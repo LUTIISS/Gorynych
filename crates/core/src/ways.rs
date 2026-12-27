@@ -585,7 +585,8 @@ impl Core {
         for (id, messages) in waiting {
             for _ in 0..messages {
                 // A message without an end would take the next answer for its own.
-                let over = inner.emit(self, id, &Body::Turn { status: TurnStatus::Stopped, problem: None });
+                let over =
+                    inner.emit(self, id, &Body::Turn { status: TurnStatus::Stopped, problem: None, works: None });
                 if let (Some(over), Some(row)) = (over, inner.store.member(id)?) {
                     inner.store.write(|to| to.keep_place_as_it_was(&row, over))?;
                 }
@@ -834,6 +835,7 @@ impl Core {
                 let MemberRow { account, model, mode, role, .. } = member;
                 to.add_member(&new, &id, account, model.as_deref(), *mode, 0)?;
                 to.set_role(&new, role.as_deref())?;
+                to.keep_beside(&new, &member.beside)?;
                 if !comes(member) {
                     // What it has said stays, and needs a name.
                     to.remove_member(&new)?;
@@ -895,7 +897,7 @@ mod tests {
                     (None, body)
                 }
                 [who, "says"] => (Some(who), Body::Answer { text: "!".into() }),
-                [who, "ends"] => (Some(who), Body::Turn { status: TurnStatus::Done, problem: None }),
+                [who, "ends"] => (Some(who), Body::Turn { status: TurnStatus::Done, problem: None, works: None }),
                 [who, "reads", ..] => (Some(who), Body::Read { of: number(2).unwrap(), during: number(3) }),
                 _ => panic!("{what}"),
             };

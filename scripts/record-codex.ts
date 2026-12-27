@@ -12,6 +12,8 @@ import { createInterface } from "node:readline";
  * in, nobody's subscription is touched, and nothing leaves this Mac. After a new version of Codex:
  *
  *     node scripts/record-codex.ts && git diff crates/core/fixtures/codex
+ *
+ * One scene alone, when it is new: `node scripts/record-codex.ts effort`.
  */
 
 type Json = Record<string, any>;
@@ -74,6 +76,12 @@ const scenes: Record<string, Scene> = {
     open: { approvalPolicy: "never", sandbox: "read-only", model: "no-such-model" },
     asks: "Say anything.",
     model: [{ refuses: "The 'no-such-model' model is not supported when using Codex with a ChatGPT account." }],
+  },
+  effort: {
+    open: { approvalPolicy: "never", sandbox: "read-only", config: { model_reasoning_effort: "low" } },
+    asks: "Say: the pot cooks.",
+    turn: { effort: "high" },
+    model: [{ says: "The pot cooks." }],
   },
   interrupt: {
     open: { approvalPolicy: "never", sandbox: "danger-full-access" },
@@ -205,7 +213,8 @@ async function record(scene: Scene): Promise<string> {
   return `${lines.join("\n")}\n`;
 }
 
-for (const [name, scene] of Object.entries(scenes)) {
+const wanted = process.argv.slice(2);
+for (const [name, scene] of Object.entries(scenes).filter(([name]) => wanted.length === 0 || wanted.includes(name))) {
   const said = await record(scene);
   writeFileSync(join(OUT, `${name}.jsonl`), said);
   console.log(`${name}: ${said.trim().split("\n").length} messages`);

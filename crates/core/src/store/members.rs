@@ -8,9 +8,15 @@ use rusqlite::{OptionalExtension as _, Row, params};
 
 use super::{EVENT, Store, TOLD, Writing, event, text_of};
 use crate::accounts::AccountRef;
+use crate::mind::{Beside, Mind};
 use crate::model::{Body, ChatEvent, Mode, TurnStatus};
 
-pub(super) const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told, back FROM member";
+/// What is kept of a member that has no place in the tables: a new one would shut the way back to the app before (docs/how-to/store.md).
+pub(super) const MIND: &str = "mind ";
+
+/// The last one is kept under `MIND`.
+pub(super) const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told, back,
+    (SELECT value FROM own WHERE name = 'mind ' || member.id) FROM member";
 
 #[derive(Clone, PartialEq)]
 pub struct MemberRow {
@@ -32,6 +38,8 @@ pub struct MemberRow {
     pub busy: bool,
     /// It has to be told that the person has gone back, and what the way that was left has done to the files (`talk::Back`).
     pub back: Option<String>,
+    /// How hard it is to think, and what has worked last.
+    pub beside: Beside,
 }
 
 fn member(row: &Row) -> rusqlite::Result<MemberRow> {
@@ -40,6 +48,7 @@ fn member(row: &Row) -> rusqlite::Result<MemberRow> {
     let provider = crate::provider::Provider::ALL.into_iter().find(|p| p.key() == provider);
     let mode: String = row.get(4)?;
     let after_plan: Option<String> = row.get(8)?;
+    let beside: Option<Vec<u8>> = row.get(13)?;
     Ok(MemberRow {
         id: row.get(0)?,
         chat: row.get(1)?,
@@ -54,6 +63,7 @@ fn member(row: &Row) -> rusqlite::Result<MemberRow> {
         role: row.get(10)?,
         role_told: row.get(11)?,
         back: row.get(12)?,
+        beside: beside.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default(),
     })
 }
 
@@ -237,6 +247,21 @@ impl Writing<'_> {
             after_plan = CASE WHEN ?2 = 'plan' AND mode != 'plan' THEN mode ELSE after_plan END WHERE id = ?3";
         self.db.execute(sql, params![model, text_of(&mode), id])?;
         Ok(())
+    }
+
+    /// What the person has chosen for this one.
+    pub fn set_mind(&self, member: &MemberRow, mind: &Mind) -> Result<()> {
+        self.db.execute("UPDATE member SET model = ? WHERE id = ?", params![mind.model, member.id])?;
+        self.keep_beside(&member.id, &Beside { effort: mind.effort.clone(), ..member.beside.clone() })
+    }
+
+    pub fn keep_beside(&self, member: &str, beside: &Beside) -> Result<()> {
+        let name = format!("{MIND}{member}");
+        if *beside == Beside::default() {
+            self.forget_own(&name)
+        } else {
+            self.keep_own(&name, &serde_json::to_vec(beside)?)
+        }
     }
 
     pub fn set_session(&self, id: &str, session: Option<&str>) -> Result<()> {

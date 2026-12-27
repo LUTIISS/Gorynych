@@ -436,6 +436,9 @@ mod tests {
             provider,
             account_name: String::new(),
             model: None,
+            effort: None,
+            works: None,
+            keeps: None,
             mode: Mode::Program,
             state,
             queued: 0,
@@ -652,6 +655,7 @@ mod tests {
             }],
             limits_checked_at: None,
             models: Vec::new(),
+            usual: None,
             rev: 0,
         };
         let mood = |used, resets_at: &str, chats: Vec<Chat>, hour| {

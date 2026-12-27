@@ -18,6 +18,7 @@ import type {
   EventBody,
   FolderList,
   Found,
+  HadMind,
   Hit,
   Left,
   Live,
@@ -63,6 +64,7 @@ import { action, type Language, speak, spoken, translated, word } from "./langua
 import { EntranceOfTheMac } from "./entrance.ts";
 import { Ground } from "./ground.ts";
 import { Line } from "./line.ts";
+import { PretendedMinds } from "./minds.ts";
 import { Papers } from "./papers.ts";
 import { Refusal } from "./refusal.ts";
 import { Replies } from "./replies.ts";
@@ -226,6 +228,7 @@ export class MockCore {
   readonly before = new Before(this);
   /** What is said while somebody is at work. */
   readonly line = new Line(this);
+  readonly minds = new PretendedMinds(this);
   readonly unsent = new Unsent(this);
   readonly fences = new Fences(this);
   readonly trusts = new Trusts(this);
@@ -267,6 +270,8 @@ export class MockCore {
     this.events = world.events ?? [];
     this.devices = world.devices ?? [device("mac", "Mac")];
     this.folders = world.folders ?? {};
+    // Whoever is at it when the page opens has said long ago what works.
+    for (const member of this.state.chats.flatMap(({ members }) => members)) if (member.state !== "idle") member.works = this.minds.of(member);
   }
 
   // Life of the server
@@ -561,6 +566,9 @@ export class MockCore {
   setMember(id: string, change: Partial<Member>) {
     const member = this.member(id);
     Object.assign(member, change);
+    if (member.state === "idle") member.works = undefined;
+    // Its program says it as soon as it begins.
+    else if (member.state === "working") member.works ??= this.minds.of(member);
     this.pushChat(member.chatId);
   }
 
@@ -1117,21 +1125,27 @@ export class MockCore {
         return member;
       }
       case "PATCH members/:id": {
-        const { model, mode, role } = body;
+        const { model, effort, mode, role } = body;
         const { state, provider } = this.member(id);
         if (role) this.role(role);
         // Codex takes nothing in the middle of an answer, the others take a mode.
-        const waits = state !== "idle" && (model !== undefined || provider === "codex");
+        const waits = state !== "idle" && mode !== undefined && provider === "codex";
         if (mode === "plan" && this.member(id).mode !== "plan") this.modesBeforePlans.set(id, this.member(id).mode);
         if (mode === "full") this.answerFor(id);
         this.setMember(id, {
           ...(mode && { mode }),
           ...(model !== undefined && { model: model || undefined }),
+          ...(effort !== undefined && { effort: effort || undefined }),
           ...(role !== undefined && { role: role || undefined }),
           ...(waits && { later: true }),
         });
+        if (model !== undefined || effort !== undefined) this.setMember(id, { later: this.minds.isLater(this.member(id)) || undefined });
         return this.member(id);
       }
+      case "POST minds/:id":
+        if (id === "everywhere") return this.minds.everywhere(body.provider);
+        this.minds.back(body as unknown as HadMind[]);
+        return {};
       case "DELETE members/:id": {
         const { chatId, state, provider, accountName } = this.member(id);
         if (state !== "idle") throw new Refusal(word("Сначала останови ответ", "Stop the answer first"));
@@ -1346,7 +1360,7 @@ export class MockCore {
     if (!this.state.roles.some((role) => role.id === id)) throw new Refusal(word("Такой роли больше нет", "This role is gone"));
   }
 
-  private newMember(chatId: string, { accountId, model, mode, role }: NewMember): Member {
+  private newMember(chatId: string, { accountId, model, effort, mode, role }: NewMember): Member {
     const account = this.state.accounts.find((other) => other.id === accountId);
     if (!account) throw new Refusal(word("Такой подписки больше нет", "This subscription is gone"));
     if (role) this.role(role);
@@ -1358,6 +1372,7 @@ export class MockCore {
       provider,
       accountName: name,
       model,
+      effort,
       mode: mode ?? "program",
       state: "idle",
       queued: 0,
@@ -1523,7 +1538,8 @@ export class Actor {
       if (memberId !== this.id || body.kind !== "ask" || answered.has(body.id)) continue;
       this.core.store(this.chatId, { kind: "ask_done", id: body.id, allowed: false, withdrawn: true }, this.id);
     }
-    this.core.store(this.chatId, { kind: "turn", status, problem }, this.id);
+    const works = this.core.minds.words(this.core.member(this.id));
+    this.core.store(this.chatId, { kind: "turn", status, problem, works }, this.id);
     Object.assign(this.core.chat(this.chatId), { unread: true, outcome: status });
     this.core.live.delete(this.id);
     // Before anybody hears that this one is free, so that the chat is never quiet for a moment.

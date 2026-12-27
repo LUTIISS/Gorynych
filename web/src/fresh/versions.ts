@@ -61,6 +61,15 @@ export const versions: Version[] = [
     version: "0.17.0",
     pieces: [
       {
+        icon: "gauge",
+        title: ["Max можно сделать обычным", "Max can be your usual"],
+        text: [
+          "У поля видно, какая модель ответит и насколько глубоко будет думать. Выбери один раз, и так будет во всех чатах. Сам Claude Code держит Max только до конца одной сессии.",
+          "Beside the field you see which model will answer and how hard it will think. Choose once, and all chats do so. Claude Code itself keeps Max only until the session ends.",
+        ],
+        to: "/new",
+      },
+      {
         icon: "pause",
         title: ["Kill switch: замри, отомри", "Kill switch: red light, green light"],
         text: [

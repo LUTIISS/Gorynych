@@ -42,6 +42,7 @@ use crate::line::{Given, leave_line, wait_in_line};
 use crate::log;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
+use crate::mind::{self, Beside, MindChange, Minds};
 use crate::model::*;
 use crate::notes;
 use crate::papers;
@@ -293,6 +294,8 @@ pub(crate) struct Inner {
     pub refused: HashSet<String>,
     /// What a member may do for once, and the message that this is meant for.
     pub allowed: HashMap<String, (i64, Acts)>,
+    /// What somebody was told about another model or effort than was wanted (mind.rs).
+    pub minds: Minds,
     pub bringing: Option<Bringing>,
     /// Whether the person is here.
     pub here: Here,
@@ -460,7 +463,8 @@ impl Core {
         let bringing = bring::left_from_before(&store)?;
         let accounts = Accounts::new(data.join("accounts"), paths.home.clone());
         let desk = papers::Desk::new(&data);
-        let known = accounts.list().into_iter().map(|account| (account.clone(), unknown(&account))).collect();
+        let known = |account: AccountRef| (account.clone(), mind::as_last_time(&store, &account));
+        let known = accounts.list().into_iter().map(known).collect();
         let inner = Inner {
             store,
             known,
@@ -474,6 +478,7 @@ impl Core {
             given: HashMap::new(),
             refused: HashSet::new(),
             allowed: HashMap::new(),
+            minds: Minds::default(),
             bringing,
             here: Here::default(),
             left: Vec::new(),
@@ -549,6 +554,7 @@ impl Core {
         core.cut_as_before()?;
         core.learn_from_the_falls()?;
         core.watch_as_before()?;
+        core.take_over_minds()?;
         core.recover()?;
         Ok(core)
     }
@@ -796,7 +802,8 @@ impl Core {
             let is_fine =
                 |seq| between == Between::Renewed || matches!(inner.store.has_gone_on(&member.id, seq), Ok(false));
             let goes_on = message.is_some_and(|message| is_fine(message.seq));
-            left.push(Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) });
+            let problem = Some(between.in_words(goes_on).into());
+            left.push(Body::Turn { status: TurnStatus::Failed, problem, works: None });
             // With the words in the chat and their draft still there the next start would say them once more. A disk that is full is no reason not to open:
             // then all of it waits in memory, like everything that an agent has said.
             let whose = member.clone();
@@ -984,6 +991,7 @@ impl Core {
             "The main subscription of this Mac cannot be removed"
         ))?;
         inner.known.remove(&account);
+        mind::forget_models(&inner.store, id);
         inner.logins.retain(|_, task| task.login.account_id != id);
         for member in inner.store.everyone()?.into_iter().filter(|member| member.account == account) {
             if let Some(task) = inner.tasks.remove(&member.id) {
@@ -1016,6 +1024,7 @@ impl Core {
                     // Only for the picture of it: nothing depends on whether it was written.
                     let _ = inner.store.write(|to| to.note_spent(&known.id, key, *used, resets_at.as_deref()));
                 }
+                mind::note_models(&inner.store, &before, &known);
                 self.send(Push::Account { account: known });
             }
         }
@@ -1235,6 +1244,9 @@ impl Core {
         language::speak(now);
         if before != now {
             self.renamed.notify_one();
+        }
+        if changes.contains_key(mind::USUAL) {
+            inner.tell_who_works(self);
         }
         Ok(())
     }
@@ -1531,15 +1543,16 @@ impl Core {
         model: Option<Option<String>>,
         mode: Option<Mode>,
     ) -> Result<Member> {
+        if model.is_some() {
+            self.change_mind(id, &MindChange { model, effort: None })?;
+        }
         let member = {
             let mut inner = self.lock();
             let row = inner.store.member(id)?.context(word!("Такого участника нет", "There is no such member"))?;
-            let model = model.unwrap_or(row.model.clone()).filter(|model| !model.is_empty());
             let mode = mode.unwrap_or(row.mode);
-            inner.store.write(|to| to.set_settings(id, model.as_deref(), mode))?;
+            inner.store.write(|to| to.set_settings(id, row.model.as_deref(), mode))?;
             // The program is told in a moment. Until it says no, it is taken at its word.
             if let Some(with) = inner.live.get_mut(id).and_then(|now| now.with.as_mut())
-                && with.model == model
                 && row.account.provider.takes_mode(mode)
             {
                 with.mode = mode;
@@ -1762,7 +1775,7 @@ impl Core {
         let (member, next) = is_there(&inner)?;
         // Without a conversation there is nothing that it could remember.
         let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none(), &around).ok()?;
-        let settings = member::Settings { model: member.model, mode: member.mode };
+        let settings = inner.settings_of(&member);
         // A command alone tells nothing, and then it is told with the next message.
         let back = member.back.filter(|_| told.is_some());
         let (seq, session, files) = (next.seq, member.session, files_of(next.body));
@@ -1782,7 +1795,7 @@ impl Core {
         let around = self.look_around(id, &message);
         let inner = self.lock();
         let (mut member, message, has_begun) = what(&inner)?;
-        let settings = member::Settings { model: member.model.clone(), mode: member.mode };
+        let settings = inner.settings_of(&member);
         let (seq, session, back) = (message.seq, member.session.clone(), member.back.clone());
         if has_begun && session.is_some() {
             // How far it goes by itself may have been changed while it was at work. Everything else it knows.
@@ -1876,8 +1889,9 @@ impl Core {
     }
 
     pub(crate) fn settings(&self, id: &str) -> Option<(Provider, member::Settings)> {
-        let row = self.lock().store.member(id).ok()??;
-        Some((row.account.provider, member::Settings { model: row.model, mode: row.mode }))
+        let inner = self.lock();
+        let row = inner.store.member(id).ok()??;
+        Some((row.account.provider, inner.settings_of(&row)))
     }
 
     /// What the program of a member works with. The page shows when that is not yet what the person has chosen.
@@ -1956,7 +1970,8 @@ impl Core {
         }
         let is_open = self.is_open_in_terminal(&member);
         let fence = self.fence_for(id, member.mode);
-        let MemberRow { account, model, mode, session, .. } = member;
+        let mind = self.lock().begins_with(&member);
+        let MemberRow { account, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
         let gate = |ask| Some(gate::Way::new(ask, self.quiet_folder(), &self.data));
         // Codex opens every file without a question, and what it has read is on its way to the maker of its model. So where the person
@@ -1980,7 +1995,7 @@ impl Core {
             run,
             folder,
             more,
-            model,
+            mind,
             mode,
             fence,
             gate,
@@ -2185,6 +2200,7 @@ impl Core {
     ) {
         let mut inner = self.lock();
         if let Ok(Some(member)) = inner.store.member(id) {
+            let works = inner.has_worked(&member);
             let with: With = Arc::new(move |to, end| {
                 // With the end alone in the file an answer that is over would go on by itself after a sudden end of the app.
                 to.set_busy(&member.id, false)?;
@@ -2192,7 +2208,7 @@ impl Core {
                 // Without a place the person can go back all the same, and the program is told in words what was said.
                 to.keep_place(&member, end, place.as_deref())
             });
-            inner.emit_with(self, id, &Body::Turn { status, problem }, Some(with));
+            inner.emit_with(self, id, &Body::Turn { status, problem, works }, Some(with));
         }
         inner.store.rest(id);
         inner.has_answered(id, said);
@@ -2488,6 +2504,7 @@ pub(crate) fn unknown(account: &AccountRef) -> Account {
         limits: Vec::new(),
         limits_checked_at: None,
         models: Vec::new(),
+        usual: None,
         rev: 0,
     }
 }
@@ -2706,10 +2723,7 @@ impl Inner {
     fn member(&self, row: &MemberRow) -> Result<Member> {
         let now = self.live.get(&row.id);
         let state = now.map(|now| now.state).unwrap_or_default();
-        let counts =
-            |with: &member::Settings| with.model == row.model && row.account.provider.counts_now(with.mode, row.mode);
-        let later =
-            state != MemberState::Idle && now.and_then(|now| now.with.as_ref()).is_some_and(|with| !counts(with));
+        let later = self.is_for_later(row, state, now.and_then(|now| now.with.as_ref()));
         Ok(Member {
             id: row.id.clone(),
             chat_id: row.chat.clone(),
@@ -2717,6 +2731,9 @@ impl Inner {
             provider: row.account.provider,
             account_name: row.account.shown_name().to_owned(),
             model: row.model.clone(),
+            effort: row.beside.effort.clone(),
+            works: self.works_of(row, state),
+            keeps: Self::keeps_of(row),
             mode: row.mode,
             state,
             queued: self.store.queue(row)?.len(),
@@ -2732,6 +2749,9 @@ impl Inner {
         let id = Uuid::new_v4().to_string();
         let model = new.model.as_deref().filter(|model| !model.is_empty());
         to.add_member(&id, chat, &account, model, new.mode, seen)?;
+        if let Some(effort) = new.effort.clone().filter(|effort| !effort.is_empty()) {
+            to.keep_beside(&id, &Beside { effort: Some(effort), ..Beside::default() })?;
+        }
         if let Some(role) = &new.role {
             to.role(role)?.context(word!("Такой роли больше нет", "This role is gone"))?;
             to.set_role(&id, Some(role))?;
@@ -2874,6 +2894,7 @@ pub(crate) mod steps {
         let member = |account: &&str| NewMember {
             account_id: account.to_string(),
             model: None,
+            effort: None,
             mode: Mode::default(),
             role: None,
         };

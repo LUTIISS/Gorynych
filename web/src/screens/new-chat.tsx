@@ -26,6 +26,11 @@ import { accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
 import { useIsFirst } from "@/meeting/state";
+import { mindsBySlash } from "@/mind/by-slash";
+import { type Choices, withMinds } from "@/mind/mind";
+import { MindAtField } from "@/mind/mind-button";
+import { MindsAreNew } from "@/mind/minds-are-new";
+import { subjectOf, useMinds } from "@/mind/subject";
 import { useCopies } from "@/project/copy-choice";
 import { trees } from "@/project/shelf";
 import { useOffer } from "@/pasted/act";
@@ -188,6 +193,11 @@ function Form() {
   const backTab = useKeysOf()("mode") === BACK_TAB;
   useShortcut("mode", goRound);
 
+  const minds = useMinds();
+  const subjects = members.map((account) => subjectOf({ id: account.id, name: accountName(account), provider: account.provider, account, own: chosen[account.id]! }, minds));
+  const [isMindOpen, setMindOpen] = useState(false);
+  useShortcut("mind", members.length > 0 ? () => setMindOpen(true) : undefined);
+
   // Whoever is signed in from here is wanted here.
   const { name: overlay, subject } = useOverlay();
   const signedIn = overlay === "sign-in" && accounts.some(({ id, status }) => id === subject && status === "ready") ? subject : null;
@@ -199,12 +209,14 @@ function Form() {
   const names = [...members.map(({ provider }) => providerNames[provider]), project?.name ?? ""];
   const write = (words: string) => editNewChat({ words });
   const voice = useVoice({ place: NEW, names, onChange: write, onSubmit: () => void start() });
+  const setMinds = (minds: Choices) => editNewChat({ members: withMinds(chosen, minds) });
   const slash = useSlash({
     id: voice.id,
     projectId: project?.id,
     providers: members.map(({ provider }) => provider),
     value: draft.words,
     write,
+    own: mindsBySlash(subjects, setMinds, () => setMindOpen(true)),
   });
   const offers = useFolderOffers();
   const files = useFiles(NEW, voice.id, project && offers.take);
@@ -241,6 +253,7 @@ function Form() {
 
   const start = async (event?: FormEvent) => {
     event?.preventDefault();
+    if (slash.does(draft.words)) return write("");
     if (!project || lacking || busy) return;
     setProblem(undefined);
     let place = folder;
@@ -259,9 +272,9 @@ function Form() {
       projectId: project.id,
       folder: place,
       members: members.map(({ id }) => {
-        const { model, mode, role } = chosen[id]!;
+        const { model, effort, mode, role } = chosen[id]!;
         // The part may have been thrown away on another device since it was chosen here.
-        return { accountId: id, model, mode, role: roles.some((one) => one.id === role) ? role : undefined };
+        return { accountId: id, model, effort, mode, role: roles.some((one) => one.id === role) ? role : undefined };
       }),
       // A task for some of them only is said when the chat is there, because until then nobody in it has a name.
       text: isForAll ? words || undefined : undefined,
@@ -332,6 +345,7 @@ function Form() {
       </div>
       <Dock>
         <RoomLine />
+        <MindsAreNew subjects={subjects} onLook={() => setMindOpen(true)} />
         {problem ? (
           <p role="alert" className="rounded-xl bg-danger-tint px-3.5 py-2.5 text-small text-danger">
             {problem}
@@ -369,13 +383,20 @@ function Form() {
           <span id={hint} hidden>
             {backTab && goRound ? text.mode.howToLeave : null} {first.isShown ? text.bubbles.howToReach : null}
           </span>
-          <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0">
+          <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0 @max-md:gap-0.5">
             <ClipButton onFiles={files.take} />
-            {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded={lacking !== undefined} bounds={bounds} /> : null}
+            {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} bounds={bounds} /> : null}
+            <MindAtField
+              subjects={subjects}
+              onChoose={setMinds}
+              isOpen={isMindOpen}
+              onOpen={setMindOpen}
+              isIcon={lacking !== undefined}
+            />
             <ModeAnnouncer mode={members.length > 0 ? mode : undefined} />
             <p className="min-w-0 flex-1 text-small text-muted-foreground not-first:ps-1 first:ps-1.5 md:first:ps-2">{lacking}</p>
             <VoiceButton voice={voice} />
-            <Button type="submit" variant="primary" disabled={busy !== undefined || lacking !== undefined}>
+            <Button type="submit" variant="primary" disabled={busy !== undefined || lacking !== undefined} className="@max-xs:px-2">
               {busy === "copy" ? text.trees.creating : busy ? text.newChat.starting : text.newChat.start}
             </Button>
           </VoiceBar>

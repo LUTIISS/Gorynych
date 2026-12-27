@@ -320,7 +320,7 @@ impl Watch {
         match &event.body {
             Body::User { .. } => words.push(Word::Begins),
             Body::Answer { text } => _ = self.said.insert(chat.clone(), text.clone()),
-            Body::Turn { status, problem } => {
+            Body::Turn { status, problem, .. } => {
                 let member = event.member_id.clone().unwrap_or_default();
                 self.ended.entry(chat.clone()).or_default().push((member, *status, problem.clone()));
             }
@@ -478,6 +478,9 @@ mod tests {
             provider: Provider::Claude,
             account_name: ["личный", "рабочий"][place].into(),
             model: None,
+            effort: None,
+            works: None,
+            keeps: None,
             mode: Mode::Program,
             state: *state,
             queued: 0,
@@ -539,7 +542,7 @@ mod tests {
     }
 
     fn turn(member: &str, status: TurnStatus, problem: Option<&str>) -> Push {
-        event(member, Body::Turn { status, problem: problem.map(str::to_owned) })
+        event(member, Body::Turn { status, problem: problem.map(str::to_owned), works: None })
     }
 
     /// Everything that is told while these come in.

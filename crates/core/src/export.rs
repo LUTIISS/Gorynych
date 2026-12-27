@@ -217,7 +217,7 @@ fn told(event: &ChatEvent, names: &HashMap<String, String>, link: impl Fn(&Attac
         Body::Returned { files, more, stayed, undoes, .. } => {
             format!("_{}_", went_back(files, *more, stayed, undoes.is_some(), "`"))
         }
-        Body::Turn { status: TurnStatus::Failed, problem } => {
+        Body::Turn { status: TurnStatus::Failed, problem, .. } => {
             let problem = problem.as_deref().unwrap_or_default();
             say!("_{who}: ответ оборвался. {problem}_", "_{who}: the answer broke off. {problem}_")
         }

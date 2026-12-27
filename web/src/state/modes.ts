@@ -15,12 +15,12 @@ const shown = createStore<Record<string, Mode>>({});
 
 const chatWith = (memberId: string) => data.get().chats.find(({ members }) => members.some(({ id }) => id === memberId));
 
-const wishes = createWishes({
+const wishes = createWishes<Mode>({
   change: (memberId, mode) => changeMember(memberId, { mode }),
   known(memberId) {
     const chat = chatWith(memberId);
     const member = chat?.members.find(({ id }) => id === memberId);
-    return chat && member ? { mode: member.mode, rev: chat.rev } : undefined;
+    return chat && member ? { choice: member.mode, rev: chat.rev } : undefined;
   },
   show: (next, soon) => (soon ? shown.setSoon(next) : shown.set(next)),
   failed(memberId, error) {

@@ -6,6 +6,36 @@ export interface Model {
   id: string;
   name: string;
   hint?: string;
+  /** How hard it can think, from the least on. Missing when there is nothing to choose. */
+  levels?: Level[];
+  /** The one of them that it takes by itself, as its program is set up on that Mac. */
+  usual?: string;
+  /** What the program calls it in its answers, when that is another name. */
+  full?: string;
+}
+
+export interface Level {
+  id: string;
+  name: string;
+  /** What the program says about it. */
+  hint?: string;
+}
+
+/** By the names of the program. What is missing is as usual (`mind/mind.ts`). */
+export interface Mind {
+  model?: string;
+  effort?: string;
+}
+
+/** The same as words for people. */
+export interface Works {
+  model: string;
+  effort?: string;
+}
+
+/** What a member had of its own before it was given the usual. */
+export interface HadMind extends Mind {
+  id: string;
 }
 
 export interface LimitWindow {
@@ -39,6 +69,8 @@ export interface Account {
   limitsCheckedAt?: string;
   /** Empty until the program has named them. */
   models: Model[];
+  /** The model that the program takes by itself, as it is set up on that Mac. */
+  usual?: string;
 }
 
 export interface Project {
@@ -172,13 +204,19 @@ export interface Member {
   accountId: string;
   provider: Provider;
   accountName: string;
+  /** What was chosen for this one. Without it the usual of its program holds, the setting `minds`. */
   model?: string;
+  effort?: string;
+  /** What works in the answer that is being written, as the program has said it. */
+  works?: Mind;
+  /** What its conversation goes on with, as long as nobody has ever said what to take. */
+  keeps?: Mind;
   mode: Mode;
   /** "waiting" means it has asked the person something. */
   state: MemberState;
   /** Messages that wait until it is free. */
   queued: number;
-  /** The mode or the model was changed in the middle of an answer, and the program takes it only for the next one. */
+  /** The mode, the model or the effort was changed in the middle of an answer, and the program takes it only for the next one. */
   later?: boolean;
   /** The part it plays: the id of a role. */
   role?: string;
@@ -274,7 +312,7 @@ export type Choice =
       folder?: string;
       newCopy?: string;
       placedFor?: string;
-      members?: Record<string, { model?: string; mode: Mode; role?: string; before?: Mode; byHand?: boolean }>;
+      members?: Record<string, { model?: string; effort?: string; mode: Mode; role?: string; before?: Mode; byHand?: boolean }>;
       check?: Check | null;
       bounds?: Bounds;
     }
@@ -780,7 +818,7 @@ export type EventBody =
       /** The message whose answer this was. Missing when it has begun a new answer with it. */
       during?: number;
     }
-  | { kind: "turn"; status: TurnStatus; problem?: string }
+  | { kind: "turn"; status: TurnStatus; problem?: string; works?: Works }
   | { kind: "note"; text: string }
   /** The person has moved the chat to another project. Since then its agents work in another folder. */
   | { kind: "moved"; from: Spot; to: Spot }
@@ -1463,6 +1501,7 @@ export type Push =
 export interface NewMember {
   accountId: string;
   model?: string;
+  effort?: string;
   mode?: Mode;
   role?: string;
 }

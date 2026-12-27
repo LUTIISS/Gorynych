@@ -4,11 +4,11 @@ import { createWishes } from "./wishes";
 
 /** A Mac that answers when the test tells it to. */
 function setUp() {
-  const mac = { mode: "ask" as Mode, rev: 1 };
+  const mac = { choice: "ask" as Mode, rev: 1 };
   const calls: { mode: Mode; agree(): void; refuse(): void }[] = [];
   let shown: Record<string, Mode> = {};
   const failed = vi.fn();
-  const wishes = createWishes({
+  const wishes = createWishes<Mode>({
     change: (_id, mode) =>
       new Promise((agree, refuse) => {
         calls.push({ mode, agree: () => agree(undefined), refuse: () => refuse(new Error("нет")) });
@@ -20,7 +20,7 @@ function setUp() {
     failed,
   });
   const push = (mode: Mode) => {
-    mac.mode = mode;
+    mac.choice = mode;
     mac.rev += 1;
     wishes.look();
   };

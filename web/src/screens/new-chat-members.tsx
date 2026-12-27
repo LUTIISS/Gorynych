@@ -1,8 +1,8 @@
 import { Check, Plus, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "wouter";
-import type { Account, Mode, Model } from "@/api/types";
-import { MemberSettings, PROGRAMS_OWN } from "@/components/member-settings";
+import type { Account, Mode } from "@/api/types";
+import { MemberSettings } from "@/components/member-settings";
 import { ProviderMark } from "@/components/provider-mark";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,8 @@ import { cn } from "@/lib/cn";
 import { percentOf, tightest } from "@/lib/limits";
 import { accountLabel, accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
+import { thinks, wordsOf } from "@/mind/mind";
+import { useMinds } from "@/mind/subject";
 import { useData } from "@/state/data";
 import { ChecksOthers } from "@/together/check-choice";
 import { CHECKER } from "@/together/roles";
@@ -121,7 +123,7 @@ function ReadyMember({ account, freest, settings, joining, mode, onChange, child
   const id = useId();
   const [isOpen, setOpen] = useState(false);
   const limit = tightest(account);
-  const own = useOwnWords(settings, account.models, mode);
+  const own = useOwnWords(settings, account, mode);
   const name = accountName(account);
   return (
     <li className="rounded-xl border bg-card">
@@ -136,7 +138,7 @@ function ReadyMember({ account, freest, settings, joining, mode, onChange, child
               </span>
             ) : null}
             {freest ? <span className="font-medium text-success">{text.newChat.freest}</span> : null}
-            {own ? <span className="basis-full text-soft-foreground">{own}</span> : null}
+            {own ? <span className="text-soft-foreground">{own}</span> : null}
           </AccountWords>
         </label>
         {settings ? (
@@ -173,7 +175,7 @@ function ReadyMember({ account, freest, settings, joining, mode, onChange, child
       </div>
       {settings && isOpen ? (
         <div id={`${id}-settings`} className="flex flex-col gap-3 border-t px-3.5 py-3 md:px-4">
-          <MemberSettings name={name} models={account.models} value={settings} onChange={onChange} />
+          <MemberSettings name={name} provider={account.provider} account={account} value={settings} onChange={onChange} />
           {children}
         </div>
       ) : null}
@@ -182,15 +184,16 @@ function ReadyMember({ account, freest, settings, joining, mode, onChange, child
 }
 
 /**
- * What is not as usual about this one: "Проверяющий, Opus 5". The mode is told only when somebody else has another one,
- * otherwise the button under the message says it for all.
+ * How this one will answer: "Проверяющий, Opus 5.6 · Max". The mode is told only when somebody else has another one, otherwise the button under
+ * the message says it for all.
  */
-function useOwnWords(settings: Settings | undefined, models: Model[], common: Mode | undefined): string {
+function useOwnWords(settings: Settings | undefined, account: Account, common: Mode | undefined): string {
   const role = useData((data) => data.roles.find(({ id }) => id === settings?.role)?.name);
+  const usual = useMinds()[account.provider];
   if (!settings) return "";
-  const { model, mode } = settings;
-  const own = model && model !== PROGRAMS_OWN ? (models.find(({ id }) => id === model)?.name ?? model) : undefined;
-  return [role, own, common === undefined ? modeShortNames[mode] : undefined].filter(Boolean).join(", ");
+  const { model, effort, mode } = settings;
+  const mind = wordsOf(thinks(account, { model, effort }, usual));
+  return [role, mind, common === undefined ? modeShortNames[mode] : undefined].filter(Boolean).join(", ");
 }
 
 function UnreadyMember({ account }: { account: Account }) {

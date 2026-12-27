@@ -18,7 +18,6 @@ import type {
   Sent,
   Session,
   Sign,
-  Skill,
   Stops,
   Task,
   TaskComment,
@@ -31,6 +30,7 @@ import type { Line } from "@/bounds/bounds";
 import type { DeedId } from "@/chronicle/deeds";
 import type { Pose } from "@/companion/kit";
 import type { Companion } from "@/companion/mood";
+import type { Callable } from "@/slash/find";
 import type { Standing } from "@/worktrees/standing";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
@@ -194,6 +194,8 @@ const text = {
       chronicle: "достижения ачивки пряники награды медали что сделано",
       chats: "разговоры сообщения очередь новый",
       "chats/mode": "спрашивает разрешения не спрашивать автоматически без вопросов план решает сам",
+      "chats/mind":
+        "какая модель по умолчанию усилие усилия effort глубина рассуждений рассуждение размышление думает мало думает долго думать дольше умнее глупый тупит экономить лимит low medium high xhigh extra max ultra reasoning thinking opus sonnet haiku fable gpt gemini",
       "chats/enter": "отправить сразу перебить очередь ввод",
       "chats/together": "очередь вместе склеить несколько сообщений",
       "chats/goes-on": "оборвался завис прервался продолжить после перезагрузки обновления",
@@ -416,6 +418,78 @@ const text = {
     failed: (name: string, problem: string) => `Режим не сменился: ${name}. ${problem}`,
     /** Under a message that was not sent because of it. */
     heldBack: "Режим не сменился.",
+  },
+
+  /** Which model works, and how hard it thinks. That is one decision, so it has one button and one panel. */
+  mind: {
+    title: "Модель и сколько думать",
+    /** While nobody knows yet what works. */
+    unknown: "Модель",
+    model: "Модель",
+    /** The programs call it "effort". What it does is that they think longer, so that is what one chooses. */
+    effort: "Сколько думать",
+    button: (whole: string) => `Модель и сколько думать. ${whole}`,
+    one: (name: string, what: string) => `${name}: ${what}`,
+    asks: "Узнаю, какие модели есть",
+    none: "Программа не назвала своих моделей.",
+    more: (n: number) => `Ещё ${n}`,
+    moreModels: (n: number) => `Ещё ${n} ${plural(n, "модель", "модели", "моделей")}`,
+    /** Under the scale. A level without a line here has the words of its program. */
+    levels: {
+      none: "Отвечает сразу, не раздумывая.",
+      minimal: "Почти не раздумывает.",
+      low: "Быстро и коротко, для простых дел.",
+      medium: "В меру, для обычных дел.",
+      high: "Думает дольше и больше проверяет.",
+      xhigh: "Думает долго, для трудных дел.",
+      max: "Думает столько, сколько может.",
+      ultra: "Думает столько, сколько может, и раздаёт части помощникам.",
+    } as Record<string, string>,
+    costs: "Чем выше, тем дольше ждать и тем быстрее уходит лимит.",
+    noLevels: "Сколько думать, эта модель выбирать не даёт.",
+    gone: (model: string) => `${model} больше нет в списке программы.`,
+    lacks: (level: string) => `${level} у этой модели нет, взято ближайшее.`,
+
+    /** At the foot of the panel: where that comes from, and what else it may hold for. */
+    onlyHere: (usual: string) => `Только в этом чате. Обычно ${usual}.`,
+    chosenHere: "Выбрано для этого чата.",
+    usual: "Как обычно у тебя.",
+    asProgram: (program: string) => `Так настроен ${program}.`,
+    asPrograms: "Так настроены сами программы.",
+    forAll: "Так во всех новых чатах",
+    back: "Как обычно",
+    backToProgram: (program: string) => `Как настроен ${program}`,
+    usualNow: "Теперь так обычно: в новых чатах и там, где не выбрано другое.",
+    others: (n: number) => `И в ${n} ${plural(n, "чате", "чатах", "чатах")}, где выбрано другое`,
+    isEverywhere: (n: number) => `Теперь как обычно ещё в ${n} ${plural(n, "чате", "чатах", "чатах")}. Сообщения и память на месте.`,
+    undo: "Вернуть",
+    notEverywhere: (problem: string) => `В других чатах ничего не поменялось. ${problem}`,
+    notBack: (problem: string) => `Вернуть не получилось. ${problem}`,
+
+    /** An answer is being written with what was there before. */
+    later: (name: string, now: string, next: string) => `${name} допишет на ${now}. Со следующего сообщения будет ${next}.`,
+    failed: (name: string, problem: string) => `Модель не сменилась: ${name}. ${problem}`,
+    heldBack: "Модель не сменилась.",
+
+    /** Once, in the first chat after the update that has brought it. */
+    isNew: (name: string, level: string, program: string) => `${name} сейчас думает на ${level}: так настроен ${program}. Теперь это выбираешь ты.`,
+    areNew: (who: string[]) => `Сейчас ${list.format(who)}: так настроены сами программы. Теперь это выбираешь ты.`,
+    thinksAt: (name: string, level: string) => `${name} думает на ${level}`,
+    takeMost: (level: string, many: number) => (many > 1 ? `Пусть все думают на ${level}` : `Пусть думает на ${level}`),
+    look: "Выбрать самому",
+    isTaken: (names: string[], level: string) =>
+      `Теперь ${list.format(names)} ${names.length > 1 ? "думают" : "думает"} на ${level} во всех чатах. Сменить можно кнопкой у поля.`,
+
+    /** What can be called with a slash, as in the terminal. */
+    calls: {
+      model: { hint: "[имя]", description: "Выбрать модель" },
+      effort: { hint: "[low, high, max]", description: "Выбрать, сколько думать" },
+    },
+
+    /** The same in the settings, where it is chosen once for all chats. */
+    usually: "Для новых чатов и для всех, где не выбрано другое. В одном чате это меняется прямо у поля.",
+    own: (n: number) => `Другое выбрано в ${n} ${plural(n, "чате", "чатах", "чатах")}.`,
+    takeAll: "Сделать как обычно",
   },
 
   /** How far agents go by themselves. The limits are another thing here: how much of a subscription is spent. */
@@ -803,7 +877,8 @@ const text = {
     orInProject: "а для одного проекта в его",
     search: "Найти скилл",
     noProject: "Добавь проект, и здесь появится всё, что в нём можно вызвать.",
-    from: { project: "Проект", yours: "Твои", program: "Claude Code" } satisfies Record<Skill["from"], string>,
+    /** `here`: what the field does by itself, and no agent hears of it. */
+    from: { here: "Горыныч", project: "Проект", yours: "Твои", program: "Claude Code" } satisfies Record<Callable["from"], string>,
     /** The first time a program has to start for it. */
     loading: (known: boolean) => (known ? "Собираю остальное, это до 8 секунд" : "Собираю список. В первый раз это до 8 секунд"),
     failed: (problem: string) => `Список не пришёл. ${problem}`,
@@ -1183,6 +1258,7 @@ const text = {
       folderView: "Вид папок",
       skillsOrder: "Порядок скиллов",
       usual: "С кем начинать чат",
+      minds: "Модель и сколько думать",
       overview: "Блоки сводки",
       tasksOf: "Чьи задачи показывать",
       boardTasks: "Задачи на доске",
@@ -2081,6 +2157,7 @@ const text = {
       "next-chat": "Следующий чат",
       "previous-chat": "Предыдущий чат",
       mode: "Сменить режим",
+      mind: "Модель и сколько думать",
       stop: "Остановить ответы в чате",
       dictate: "Диктовать",
       archive: "Чат в архив",
@@ -3234,8 +3311,6 @@ const text = {
     addProject: "Добавить проект",
     members: "Кто участвует",
     setUp: (name: string) => `Настроить: ${name}`,
-    model: "Модель",
-    modelDefault: "По умолчанию",
     mode: "Режим",
     noAccounts: "Отвечать пока некому",
     noAccountsText: "На Mac нет ни Claude Code, ни Codex, ни Antigravity. Поставь хотя бы одну программу и войди в неё.",

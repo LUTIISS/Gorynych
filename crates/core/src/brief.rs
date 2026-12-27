@@ -350,10 +350,10 @@ impl Core {
     async fn write_about(self: &Arc<Self>, chats: &[Wanted]) -> Result<Vec<String>> {
         let most = OF_ONE.min(MOST / chats.len().max(1));
         let materials = chats.iter().map(|wanted| self.material_of(wanted, most)).collect::<Result<Vec<_>>>()?;
-        let (account, model) = self.who_writes().context(nobody_writes())?;
+        let (account, mind) = self.who_writes().context(nobody_writes())?;
         let all: Vec<&str> = materials.iter().map(|material| material.text.as_str()).collect();
         let all = all.join("\n\n").replace("</chats", "<\\/chats");
-        let said = self.ask_once(&account, model, &format!("{TASK}\n\n<chats>\n{all}\n</chats>")).await?;
+        let said = self.ask_once(&account, mind, &format!("{TASK}\n\n<chats>\n{all}\n</chats>")).await?;
         let said = read(&said, "chats").context(not_understood())?;
         let said = lines_in(&said["chats"]);
         let is_alone = materials.len() == 1;
@@ -410,7 +410,7 @@ impl Core {
                     // Of a plan the title only says that there is one.
                     if PLANS.contains(&tool.as_str()) { format!("{asks} {}", shorten(detail, 1_500)) } else { asks }
                 }
-                Body::Turn { status: TurnStatus::Failed, problem } => {
+                Body::Turn { status: TurnStatus::Failed, problem, .. } => {
                     format!("(failed: {})", problem.as_deref().unwrap_or_default())
                 }
                 Body::Turn { status: TurnStatus::Stopped, .. } => "(stopped by the person)".to_owned(),
@@ -612,7 +612,8 @@ mod tests {
             body,
         };
         let answer = |seq, who| event(seq, Some(who), Body::Answer { text: "…".into() });
-        let turn = |seq, who| event(seq, Some(who), Body::Turn { status: TurnStatus::Done, problem: None });
+        let turn =
+            |seq, who| event(seq, Some(who), Body::Turn { status: TurnStatus::Done, problem: None, works: None });
         let events = [
             answer(1, "a"),
             answer(2, "a"),

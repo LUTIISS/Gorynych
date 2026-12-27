@@ -20,6 +20,9 @@ import { newKey } from "@/lib/key";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { accountName } from "@/lib/names";
+import { withMinds } from "@/mind/mind";
+import { MindAtField } from "@/mind/mind-button";
+import { subjectOf, useMinds } from "@/mind/subject";
 import { readUsual } from "@/profile/brought";
 import { sayFirst } from "@/state/begin-chat";
 import { data, putChat, useData } from "@/state/data";
@@ -74,6 +77,10 @@ export function NewTask({ turn }: { turn: number }) {
   const goRound = members.length > 0 ? () => setMode(nextMode(mode)) : undefined;
   const backTab = useKeysOf()("mode") === BACK_TAB;
   useShortcut("mode", goRound);
+  const minds = useMinds();
+  const subjects = members.map((account) => subjectOf({ id: account.id, name: accountName(account), provider: account.provider, account, own: chosen[account.id]! }, minds));
+  const [isMindOpen, setMindOpen] = useState(false);
+  useShortcut("mind", members.length > 0 ? () => setMindOpen(true) : undefined);
 
   const names = [...members.map(({ provider }) => providerNames[provider]), project?.name ?? ""];
   const voice = useVoice({ place: SLATE, names, onChange: setWords, onSubmit: () => void start() });
@@ -95,9 +102,9 @@ export function NewTask({ turn }: { turn: number }) {
     const chat: Omit<NewChat, "key"> = {
       projectId: project.id,
       members: members.map(({ id }) => {
-        const { model, mode, role } = chosen[id]!;
+        const { model, effort, mode, role } = chosen[id]!;
         // The part may have been thrown away since it was chosen here.
-        return { accountId: id, model, mode, role: roles.some((one) => one.id === role) ? role : undefined };
+        return { accountId: id, model, effort, mode, role: roles.some((one) => one.id === role) ? role : undefined };
       }),
       text: isForAll ? said || undefined : undefined,
       files: isForAll && there.length > 0 ? there.map(({ id }) => id) : undefined,
@@ -178,7 +185,14 @@ export function NewTask({ turn }: { turn: number }) {
             </Tip>
           ))}
         </span>
-        {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded bounds={bounds} /> : null}
+        {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} bounds={bounds} /> : null}
+        <MindAtField
+          subjects={subjects}
+          onChoose={(minds) => setOwn(withMinds(chosen, minds))}
+          isOpen={isMindOpen}
+          onOpen={setMindOpen}
+          isIcon
+        />
         <ModeAnnouncer mode={members.length > 0 ? mode : undefined} />
         <span className="flex-1" />
         <ClipButton onFiles={files.take} />

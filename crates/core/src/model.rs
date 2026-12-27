@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::before::Wish;
+use crate::mind::{Level, Mind, Works};
 use crate::provider::Provider;
 use crate::risk::Act;
 
@@ -15,6 +16,15 @@ pub struct Model {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// How hard it can think, from the least on (`mind.rs`). Empty when there is nothing to choose.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<Level>,
+    /// The one of them that it takes by itself, as its program is set up on this Mac.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usual: Option<String>,
+    /// What the program calls it in its answers, when that is another name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -57,6 +67,9 @@ pub struct Account {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limits_checked_at: Option<String>,
     pub models: Vec<Model>,
+    /// The model that the program takes by itself, as it is set up on this Mac.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usual: Option<String>,
     pub rev: u64,
 }
 
@@ -109,6 +122,14 @@ pub struct Member {
     pub account_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// What works in the answer that is being written, as the program has said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub works: Option<Mind>,
+    /// What its conversation goes on with, as long as nobody has ever said what to take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keeps: Option<Mind>,
     pub mode: Mode,
     pub state: MemberState,
     pub queued: usize,
@@ -507,6 +528,9 @@ pub enum Body {
         status: TurnStatus,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         problem: Option<String>,
+        /// Which model that was, and how hard it has thought.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        works: Option<Works>,
     },
     Note {
         text: String,
@@ -950,6 +974,8 @@ pub struct NewMember {
     pub account_id: String,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
     #[serde(default)]
     pub mode: Mode,
     #[serde(default)]

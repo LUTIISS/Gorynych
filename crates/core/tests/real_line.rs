@@ -38,7 +38,7 @@ async fn the_real_programs_read_a_message_in_the_middle_and_give_it_back_after_a
     unsafe { std::env::set_var("GORYNYCH_PROGRAMS", &programs) };
 
     for account in asked().into_iter().map(|name| format!("{name}/own")) {
-        let member = NewMember { account_id: account.clone(), model: None, mode: Mode::Full, role: None };
+        let member = NewMember { account_id: account.clone(), model: None, effort: None, mode: Mode::Full, role: None };
         let chat = desk.core.create_chat(&desk.project, &[member], None).unwrap();
         let id = chat.members[0].id.clone();
 

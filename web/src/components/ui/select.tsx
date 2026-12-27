@@ -33,6 +33,12 @@ interface SelectProps {
   className?: string;
 }
 
+/** How the choice looks while it is closed. The one of the model has it too, and opens something else. */
+export const selectLook = cn(
+  "flex h-control w-full min-w-0 items-center gap-2 rounded-lg border bg-background px-3 text-start text-small",
+  "transition-colors duration-150 hover:border-input disabled:opacity-60 data-[state=open]:border-input",
+);
+
 const line = cn(
   "flex min-h-control cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-small select-none",
   "outline-none data-highlighted:bg-hover data-[state=checked]:font-medium",
@@ -49,12 +55,7 @@ export function Select({ label, value, options, onChange, placeholder, disabled,
     >
       <Radix.Trigger
         aria-label={label}
-        className={cn(
-          "flex h-control w-full min-w-0 items-center gap-2 rounded-lg border bg-background px-3 text-start text-small",
-          "transition-colors duration-150 hover:border-input disabled:opacity-60 data-[state=open]:border-input",
-          "data-placeholder:text-muted-foreground",
-          className,
-        )}
+        className={cn(selectLook, "data-placeholder:text-muted-foreground", className)}
       >
         <span className="min-w-0 flex-1 truncate">
           <Radix.Value placeholder={placeholder} />

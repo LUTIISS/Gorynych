@@ -11,6 +11,7 @@ import { boundsSettled } from "./bounds";
 import { change, data, putChat } from "./data";
 import { keeper } from "./drafts";
 import { beforeLeaving, holdsBack, takesAlong } from "./luggage";
+import { mindsSettled } from "./minds";
 import { modesSettled } from "./modes";
 import type { Outgoing } from "./outbox";
 import { session } from "./session";
@@ -191,10 +192,10 @@ async function deliver(message: Outgoing, before: (Promise<IsLate> | undefined)[
   if (!own) return false;
   if (own.status !== "sending") update(key, { status: "sending" });
   for (;;) {
-    // A mode chosen a moment ago has to be there before the message is.
-    const isSettled = await modesSettled(to);
-    if (!isSettled || !(await boundsSettled())) {
-      fail(key, isSettled ? words.bounds.heldBack : words.mode.heldBack);
+    // What was chosen a moment ago has to be there before the message is.
+    const heldBack = await whatHoldsBack(to);
+    if (heldBack) {
+      fail(key, heldBack);
       return false;
     }
     try {
@@ -214,6 +215,12 @@ async function deliver(message: Outgoing, before: (Promise<IsLate> | undefined)[
     if (line !== "back") return line === "late";
     update(key, { status: "sending" });
   }
+}
+
+async function whatHoldsBack(to: string[]): Promise<string | undefined> {
+  if (!(await modesSettled(to))) return words.mode.heldBack;
+  if (!(await mindsSettled(to))) return words.mind.heldBack;
+  return (await boundsSettled()) ? undefined : words.bounds.heldBack;
 }
 
 /** The page that has shown the list may be gone. Then nobody can look at a new one, and only the words are left to be sent. */

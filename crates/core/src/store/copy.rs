@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
+use super::members::MIND;
 use super::{INDEX, Knows, NEWS, SAID, Store, Writing, fold, words_of};
 use crate::bounds::{self, Place};
 use crate::brief::Brief;
@@ -44,8 +45,8 @@ const PATHS: [(&str, &str); 5] = [
     ("unwanted_source", "path"),
 ];
 /// What the core notes for itself, by the beginning of the name: only where conversations of the terminal go on, which quick
-/// replies nobody wants to see again, what was begun and not sent, and how far agents go.
-const NOTED: [&str; 5] = ["session ", "terminal ", REPLIES, begun::KEPT, bounds::KEPT];
+/// replies nobody wants to see again, what was begun and not sent, how far agents go, and how hard each of them is to think.
+const NOTED: [&str; 6] = ["session ", "terminal ", MIND, REPLIES, begun::KEPT, bounds::KEPT];
 const REPLIES: &str = "replies";
 /// Settings with which agents do more without asking: a new chat that never asks, and tools that were allowed for good.
 const FREER: &str = "name = 'mode' AND value = '\"full\"' OR name = 'allowed' AND value NOT IN ('[]', 'null')";
@@ -128,8 +129,9 @@ impl Store {
                 }
             }
         }
-        // Half an hour of writing that was not sent is worth a copy, and so is a boundary.
-        for (name, kept) in self.owns(begun::KEPT)?.into_iter().chain(self.owns(bounds::KEPT)?) {
+        // Half an hour of writing that was not sent is worth a copy, and so is a boundary or how hard somebody is to think.
+        let noted = [begun::KEPT, bounds::KEPT, MIND].into_iter().map(|beginning| self.owns(beginning));
+        for (name, kept) in noted.collect::<Result<Vec<_>>>()?.into_iter().flatten() {
             for bytes in [name.as_bytes(), kept.as_slice()] {
                 sum.update((bytes.len() as u64).to_le_bytes());
                 sum.update(bytes);
@@ -363,6 +365,7 @@ impl Writing<'_> {
                     "UPDATE main.member SET seen = ?, told = ? WHERE id = ?",
                     params![now(seen)?.unwrap_or(0), now(told)?, member],
                 )?;
+                self.take_own(&format!("{MIND}{member}"))?;
                 let name = format!("terminal {member}");
                 if let Some(mut mark) = self.noted_in_copy(&name)? {
                     mark["seq"] = now(mark["seq"].as_i64())?.into();

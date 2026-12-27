@@ -211,7 +211,8 @@ impl Mac {
     }
 
     fn chat(&self, title: &str) -> (String, Member) {
-        let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Program, role: None };
+        let member =
+            NewMember { account_id: "claude/own".into(), model: None, effort: None, mode: Mode::Program, role: None };
         let chat = self.core().create_chat(&self.project, &[member], None).unwrap();
         self.core().change_chat(&chat.id, &ChatChange { title: Some(title.into()), ..ChatChange::default() }).unwrap();
         (chat.id, chat.members[0].clone())
@@ -810,7 +811,8 @@ async fn one_of_another_account_comes_in_by_its_key_and_nothing_else_of_that_acc
     tokio::spawn(axum::serve(door, home_door(server.clone(), |_, _| false)).into_future());
     let folder = there.dir.path().join("Проект");
     let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
-    let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Program, role: None };
+    let member =
+        NewMember { account_id: "claude/own".into(), model: None, effort: None, mode: Mode::Program, role: None };
     let chat = core.create_chat(&project, &[member], None).unwrap();
 
     let link = || new_link(&home_address(port), |code, ends| core.add_link(code, ends, None)).unwrap().0;
@@ -1092,7 +1094,8 @@ async fn whoever_waits_on_the_other_mac_still_counts_after_too_much_has_happened
 async fn what_is_answered_in_a_notice_goes_to_the_mac_and_to_the_agent_that_were_meant() {
     let (here, mut there) = (Mac::new().await, Mac::new().await);
     let (chat, first) = there.chat("Вход");
-    let second = NewMember { account_id: "codex/own".into(), model: None, mode: Mode::Program, role: None };
+    let second =
+        NewMember { account_id: "codex/own".into(), model: None, effort: None, mode: Mode::Program, role: None };
     there.core().add_member(&chat, &second).unwrap();
     let mut ear = here.hears().await;
     let id = here.takes_in(&there).await;

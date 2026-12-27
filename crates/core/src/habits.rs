@@ -997,7 +997,7 @@ mod tests {
             || Body::User {
                 text: "Дальше".into(), to: Vec::new(), files: Vec::new(), repeated: false, offered: false
             };
-        let turn = |status| Body::Turn { status, problem: None };
+        let turn = |status| Body::Turn { status, problem: None, works: None };
         let after = |events: &[Body]| {
             let mut follow = Follow::default();
             events.iter().for_each(|event| follow.hear(event));

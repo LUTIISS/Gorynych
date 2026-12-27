@@ -1,4 +1,5 @@
 import type { Account, Model, Provider } from "@/api/types";
+import { modelOf } from "@/mind/mind";
 import { providerNames } from "@/text";
 
 /** Who writes the overview: a subscription and one of its models. */
@@ -8,21 +9,25 @@ export interface Writer {
   model?: Model;
 }
 
-/** Part of the name of the lightest model of each program, in the order they are asked (crates/core/src/digest.rs). */
-const light: [Provider, string][] = [
-  ["claude", "haiku"],
-  ["antigravity", "low"],
-  ["codex", "mini"],
+/** The lightest model of each program by a part of its name, in the order they are asked. The same as `smallest` in crates/core/src/mind.rs. */
+const light: [Provider, string[]][] = [
+  ["claude", ["haiku"]],
+  // It has no name for a light one, only models that can think little.
+  ["antigravity", ["low"]],
+  ["codex", ["mini", "luna"]],
 ];
+
+const lightest = ({ models }: Account, names: string[]): Model | undefined =>
+  names.flatMap((name) => models.find(({ id, levels = [] }) => id.includes(name) || levels.some((level) => level.id === name)) ?? [])[0];
 
 const ready = (accounts: Account[]) => accounts.filter(({ status }) => status === "ready");
 
 /** Whom the core asks when the person has not chosen anybody. Undefined when nobody is signed in. */
 export function usualWriter(accounts: Account[]): Writer | undefined {
-  for (const [provider, name] of light) {
+  for (const [provider, names] of light) {
     const all = ready(accounts).filter((account) => account.provider === provider);
     const account = all.find(({ own }) => own) ?? all[0];
-    if (account) return { account, model: account.models.find(({ id }) => id.includes(name)) };
+    if (account) return { account, model: lightest(account, names) };
   }
   return undefined;
 }
@@ -43,7 +48,7 @@ export function readChosen(value: unknown): Chosen | undefined {
 export function writerOf(accounts: Account[], chosen: Chosen | undefined): Writer | undefined {
   const account = ready(accounts).find(({ id }) => id === chosen?.account);
   if (!account) return usualWriter(accounts);
-  return { account, model: account.models.find(({ id }) => id === chosen?.model) };
+  return { account, model: chosen?.model === undefined ? undefined : modelOf(account.models, chosen.model)?.model };
 }
 
 /** "Claude Haiku 5" */

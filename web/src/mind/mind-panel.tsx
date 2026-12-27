@@ -1,0 +1,286 @@
+import { Check, ChevronDown } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import type { Mind, Model } from "@/api/types";
+import { ProviderMark } from "@/components/provider-mark";
+import { Button } from "@/components/ui/button";
+import { menuLine } from "@/components/ui/menu";
+import { cn } from "@/lib/cn";
+import { language } from "@/lib/language";
+import { useData } from "@/state/data";
+import { setUsualMinds, takeUsualEverywhere } from "@/state/minds";
+import { programNames, text } from "@/text";
+import { asUsual, chatsWithOwn, type Choices, choose, firstOf, hasOwn, thinks, wordsOf } from "./mind";
+import { Scale } from "./scale";
+import type { Subject } from "./subject";
+
+export interface MindPanelProps {
+  subjects: Subject[];
+  /** It counts at once: nothing here is saved. */
+  onChoose(minds: Choices): void;
+  /** In the settings it is chosen what is usual. Everywhere else it is only for those in this chat, until the person says otherwise. */
+  isForAll?: boolean;
+}
+
+/** Which model works and how hard it thinks, together: the models from above, and nearest to the hand the scale, because that changes most often. */
+export function MindPanel({ subjects, onChoose, isForAll }: MindPanelProps) {
+  const [open, setOpen] = useState<string>();
+  const [only, ...others] = subjects;
+  if (!only) return null;
+  const isAlone = others.length === 0;
+  const canThink = subjects.some(({ now }) => now.level !== undefined);
+  return (
+    <div className="flex min-h-0 flex-col">
+      {subjects.map((subject, place) => (
+        <div key={subject.id} className={cn("flex flex-col", isAlone && "min-h-0", place > 0 && "mt-1")}>
+          {place > 0 ? <div className={menuLine} /> : null}
+          <One
+            subject={subject}
+            isAlone={isAlone}
+            isOpen={isAlone || open === subject.id}
+            onOpen={() => setOpen(open === subject.id ? undefined : subject.id)}
+            onPress={(press) => onChoose({ [subject.id]: choose(subject.own, subject.usual, press) })}
+          />
+        </div>
+      ))}
+      {canThink ? <p className="px-2.5 pt-1 pb-2 text-pretty text-muted-foreground">{text.mind.costs}</p> : null}
+      <Foot subjects={subjects} onChoose={onChoose} isForAll={isForAll} />
+    </div>
+  );
+}
+
+interface OneProps {
+  subject: Subject;
+  isAlone: boolean;
+  isOpen: boolean;
+  onOpen(): void;
+  onPress(press: Mind): void;
+}
+
+function One({ subject, isAlone, isOpen, onOpen, onPress }: OneProps) {
+  const { name, program, now, isAsked } = subject;
+  const words = text.mind;
+  const levels = now.model?.levels ?? [];
+  const list = useId();
+  if (program.models.length === 0) {
+    return (
+      <p role="status" className="px-2.5 py-2 text-muted-foreground">
+        {isAlone ? null : `${name}. `}
+        {isAsked ? words.asks : words.none}
+      </p>
+    );
+  }
+  return (
+    <>
+      {isAlone ? null : (
+        <div className="flex min-h-control items-center gap-2 ps-2.5">
+          <ProviderMark provider={program.provider} />
+          <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+          <Button
+            variant="ghost"
+            size="compact"
+            aria-label={words.one(name, `${words.model} ${now.name ?? ""}`)}
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? list : undefined}
+            onClick={onOpen}
+            className="min-w-0 shrink gap-1.5 px-2.5"
+          >
+            <span className="truncate">{now.name}</span>
+            <ChevronDown className={cn("transition-transform duration-150", isOpen && "rotate-180")} />
+          </Button>
+        </div>
+      )}
+      {isOpen ? <Models id={list} subject={subject} isAlone={isAlone} onPress={onPress} /> : null}
+      {isAlone ? <div className={menuLine} /> : null}
+      {levels.length > 0 ? (
+        <>
+          {isAlone ? <p className="px-2.5 pt-1.5 text-muted-foreground">{words.effort}</p> : null}
+          <div className="px-1.5 pt-1">
+            <Scale
+              label={isAlone ? words.effort : `${words.effort}: ${name}`}
+              levels={levels}
+              value={now.level?.id}
+              onChange={(effort) => onPress({ effort })}
+              isLow={!isAlone}
+            />
+          </div>
+          {isAlone ? <Meaning subject={subject} /> : now.lacks ? <Quiet>{words.lacks(now.lacks.name)}</Quiet> : null}
+        </>
+      ) : (
+        <Quiet>{now.model || !now.name ? words.noLevels : words.gone(now.name)}</Quiet>
+      )}
+    </>
+  );
+}
+
+const Quiet = ({ children }: { children: ReactNode }) => <p className="px-2.5 py-1.5 text-pretty text-muted-foreground">{children}</p>;
+
+/** What the chosen step means. In English the program has its own words for it, and in Russian it has none. */
+function Meaning({ subject: { now } }: { subject: Subject }) {
+  const { level, lacks } = now;
+  if (!level) return null;
+  const own = text.mind.levels[level.id];
+  const meaning = language === "en" ? (level.hint ?? own) : (own ?? level.hint);
+  return (
+    <p aria-live="polite" className="px-2.5 pt-1.5">
+      {meaning ? (/[.!?]$/.test(meaning) ? meaning : `${meaning}.`) : null} {lacks ? text.mind.lacks(lacks.name) : null}
+    </p>
+  );
+}
+
+interface ModelsProps {
+  id: string;
+  subject: Subject;
+  isAlone: boolean;
+  onPress(press: Mind): void;
+}
+
+/** The program names its new models first, and the older ones are behind one press. */
+function Models({ id, subject: { name, program, now }, isAlone, onPress }: ModelsProps) {
+  const [isWhole, setWhole] = useState(false);
+  const group = useId();
+  const first = firstOf(program.models, now.model?.id);
+  const shown = isWhole ? program.models : first;
+  const hidden = program.models.length - shown.length;
+  return (
+    <div
+      id={id}
+      role="radiogroup"
+      aria-label={isAlone ? text.mind.model : `${text.mind.model}: ${name}`}
+      className={cn("quiet-scrollbar flex flex-col overflow-y-auto overscroll-contain", isAlone ? "min-h-24" : "max-h-56")}
+    >
+      {shown.map((model) => (
+        <ModelRow key={model.id} group={group} model={model} isChosen={model.id === now.model?.id} onChoose={() => onPress({ model: model.id })} />
+      ))}
+      {hidden > 0 ? (
+        <button
+          type="button"
+          aria-label={text.mind.moreModels(hidden)}
+          onClick={({ currentTarget }) => {
+            // The button is gone in a moment, and whoever goes on with the keys has to be somewhere.
+            currentTarget.parentElement?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
+            setWhole(true);
+          }}
+          className="flex min-h-row shrink-0 items-center rounded-md px-2.5 text-start text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground"
+        >
+          {text.mind.more(hidden)}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ModelRow({ group, model, isChosen, onChoose }: { group: string; model: Model; isChosen: boolean; onChoose(): void }) {
+  return (
+    <label
+      className={cn(
+        "relative flex min-h-row shrink-0 cursor-pointer items-center gap-3 rounded-md px-2.5 transition-colors duration-150 hover:bg-hover",
+        "has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring",
+      )}
+    >
+      <input
+        type="radio"
+        name={group}
+        value={model.id}
+        checked={isChosen}
+        onChange={onChoose}
+        className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+      />
+      <span lang="en" className={cn("max-w-3/5 truncate", isChosen && "font-medium")}>
+        {model.name}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-end text-muted-foreground">{model.hint}</span>
+      <Check aria-hidden="true" className={cn("size-4 shrink-0", !isChosen && "invisible")} />
+    </label>
+  );
+}
+
+/** Where that comes from, and what else it may hold for. */
+function Foot({ subjects, onChoose, isForAll }: MindPanelProps) {
+  const chats = useData((data) => data.chats);
+  /** The person has just said that it is usual, and then the other chats are the next question. */
+  const [isMade, setMade] = useState(false);
+  const words = text.mind;
+  const [only, ...rest] = subjects;
+  if (!only) return null;
+  const isAlone = rest.length === 0;
+  const owners = subjects.filter(({ own }) => hasOwn(own));
+  const providers = [...new Set(subjects.map(({ program }) => program.provider))];
+  const hasUsual = subjects.some(({ usual }) => hasOwn(usual));
+  const asSetUp = isAlone ? words.asProgram(programNames[only.program.provider]) : words.asPrograms;
+
+  const others = isMade ? chatsWithOwn(chats, providers, subjects.map(({ id }) => id)) : 0;
+
+  const latest = useRef(onChoose);
+  useLayoutEffect(() => {
+    latest.current = onChoose;
+  });
+  const goBack = () => latest.current(Object.fromEntries(owners.map(({ id }) => [id, {}])));
+  const makeUsual = async () => {
+    const minds = Object.fromEntries(owners.map(({ own, usual, program }) => [program.provider, asUsual(own, usual)]));
+    // Only then does nobody here need anything of their own.
+    if (!(await setUsualMinds(minds))) return;
+    goBack();
+    setMade(true);
+  };
+
+  if (isForAll) {
+    return hasOwn(only.own) ? (
+      <Line>
+        <Act onClick={goBack}>{words.backToProgram(programNames[only.program.provider])}</Act>
+      </Line>
+    ) : (
+      <Line says={asSetUp} />
+    );
+  }
+  if (owners.length === 0) {
+    return (
+      <Line says={isMade ? words.usualNow : hasUsual ? words.usual : asSetUp}>
+        {others > 0 ? <Act onClick={() => void takeUsualEverywhere(providers).then(() => setMade(false))}>{words.others(others)}</Act> : null}
+      </Line>
+    );
+  }
+  const usually = wordsOf(thinks(only.program, {}, only.usual));
+  const isSame = usually === "" || usually === wordsOf(only.now);
+  return (
+    <Line says={isAlone && !isSame ? words.onlyHere(usually) : words.chosenHere}>
+      {/* Of two of one program it would not be clear whose is meant */}
+      {providers.length === subjects.length ? (
+        <Act isMain onClick={() => void makeUsual()}>
+          {words.forAll}
+        </Act>
+      ) : null}
+      <Act onClick={goBack}>{words.back}</Act>
+    </Line>
+  );
+}
+
+function Line({ says, children }: { says?: string; children?: ReactNode }) {
+  return (
+    <>
+      <div className={menuLine} />
+      <div className="flex flex-col gap-1.5 px-1 pt-1 pb-1">
+        {says ? (
+          <p role="status" className="px-1.5 py-0.5 text-pretty text-muted-foreground">
+            {says}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-1 px-1.5 empty:hidden">{children}</div>
+      </div>
+    </>
+  );
+}
+
+function Act({ isMain, onClick, children }: { isMain?: boolean; onClick(): void; children: ReactNode }) {
+  return (
+    <Button size="compact" variant={isMain ? "secondary" : "ghost"} onClick={onClick} className="px-2.5">
+      {children}
+    </Button>
+  );
+}
+
+/** Enter has nothing left to do after a choice with the arrows, so it is the way out of the panel. */
+export const leavesWithEnter = (leave: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+  event.preventDefault();
+  leave();
+};

@@ -64,6 +64,7 @@ export const places: readonly Place[] = [
   { ...page("keys"), says: ({ keys }) => allOf(keys.names) },
   { ...page("chronicle"), says: ({ chronicle }) => chronicle.hint },
   page("chats"),
+  { section: "chats", line: "mind", name: ({ mind }) => mind.title, says: ({ mind }) => mind.usually },
   { section: "chats", line: "mode", name: ({ setup }) => setup.mode, says: ({ setup }) => setup.modeText },
   { section: "chats", line: "enter", name: ({ setup }) => setup.lines.enter, says: ({ setup }) => both(setup.keysLine, setup.keysNow) },
   { section: "chats", line: "together", name: ({ setup }) => setup.lines.together },

@@ -14,7 +14,8 @@ cheapest model, and write down what came:
 | It asks before a command and an edit, and takes a yes or a no | No modes, no boundaries. Then it may only work in `plan` |
 | Text in pieces, tools with a beginning and an end | Nobody sees that it works |
 | A stop, and an end of its answer | It has to be ended by force every time |
-| Who is signed in, the limits, the models, without asking a model | The page has nothing to say about it |
+| Who is signed in, the limits, the models with their levels, without asking a model | The page has nothing to say about it |
+| Another model and another effort for a conversation that goes on, and a word about what works | It is started anew for every change, and what it has running ends |
 | Another folder for its settings and its login | One subscription only, like Antigravity |
 | A copy of a conversation up to a place | After going back it is told in words |
 
@@ -22,11 +23,11 @@ cheapest model, and write down what came:
 
 1. **`provider.rs`**: the variant, `ALL`, `key`, `title`, `program`, `folder_variable`, and whether it `takes_mode` while it runs. From here
    the compiler leads through every `match`.
-2. **A file of its own** with a `Protocol`: `arguments`, `hello`, `read`, `say`, `stop`, `add`, `answer`, and `mode` and `refuse` where it
-   can. It only translates. `need` says what an ask is about, and what it does not know is `Need::Other`. One line in `protocol` in
+2. **A file of its own** with a `Protocol`: `arguments`, `hello`, `read`, `say`, `stop`, `add`, `answer`, `think`, and `mode` and `refuse`
+   where it can. It only translates. `need` says what an ask is about, and what it does not know is `Need::Other`. One line in `protocol` in
    `agent.rs`, one in `lib.rs`. Each recording becomes a test there, with the version and the day.
 3. **`tools.rs`** has the names of actions that the person reads. Take those that are there: who has edited a file is known by them.
-4. **`accounts.rs`** (`shared`: what further accounts take from the main one), **`checks.rs`** (who is signed in, limits, models),
+4. **`accounts.rs`** (`shared`: what further accounts take from the main one), **`checks.rs`** (who is signed in, limits, models and what it takes by itself),
    **`login.rs`** (in and out).
 5. **`program.rs`**: what a session of it leaves in the environment (`INHERITED`), and its keys (`KEYS`). **`risk.rs`**: where its login
    lies (`SECRETS`). **`log.rs`**: its hosts (`KNOWN_HOSTS`). **`left.rs`**: how it looks when it runs for us (`is_an_agent`).
@@ -40,7 +41,7 @@ The compiler does not find comparisons (`== Provider::Claude`) and lists. Look a
 
 ## The stand-in
 
-`crates/stand-in/src/main.rs` plays it by its name, with its real protocol and the same words as the others (`Wire`), and `install` in
+`crates/stand-in/src/main.rs` plays it by its name, with its real protocol and the same words as the others (`Wire`), `minds.rs` there has its models, and `install` in
 `crates/stand-in/src/lib.rs` puts it there. Then the tests in `crates/core/tests` that go through all three have a fourth: `chats.rs`,
 `trouble.rs`, `line.rs`, `ways.rs`.
 

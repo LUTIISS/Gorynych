@@ -9,3 +9,6 @@ export const providerNames: Record<Provider, string> = {
   codex: "Codex",
   antigravity: "Antigravity",
 };
+
+/** And this is what is installed on the Mac, with settings of its own. */
+export const programNames: Record<Provider, string> = { ...providerNames, claude: "Claude Code" };

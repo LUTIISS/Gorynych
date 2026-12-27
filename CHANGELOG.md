@@ -5,6 +5,7 @@ mended, are at its release.
 
 ## 0.17.0, not released yet
 
+- **Max can be your usual.** Beside the field you see which model will answer and how hard it will think. Choose once, and all chats do so. Claude Code itself keeps Max only until the session ends.
 - **Kill switch: red light, green light.** Your VPN drops, and the agents stop in the middle of a word. It is back, and they finish the sentence. Stricter: without it macOS keeps the sites of Anthropic and OpenAI closed, or the whole internet.
 - **A GitHub task straight into a new chat.** Choose one from the list, and its project, its working copy and the first words are there. One tick, and every task gets a new copy with a branch of its own.
 - **The history of a project, with its branches.** All commits in one picture: which branch is where, which working copy stands at what, and what is not committed yet. And in which chat which agent has made it.

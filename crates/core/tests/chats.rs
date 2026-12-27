@@ -305,7 +305,7 @@ async fn a_core_that_died_says_which_answers_were_cut_off() {
     let events = desk.core.events(&chat.id, None, 100).unwrap().0;
     assert!(events.iter().any(|e| matches!(&e.body, Body::AskDone { id, withdrawn: true, .. } if *id == ask)));
     assert!(
-        matches!(&events.last().unwrap().body, Body::Turn { status: TurnStatus::Failed, problem: Some(said) } if said.contains("оборвался"))
+        matches!(&events.last().unwrap().body, Body::Turn { status: TurnStatus::Failed, problem: Some(said), .. } if said.contains("оборвался"))
     );
     assert!(desk.core.answer(&ask, true, None, BTreeMap::new()).is_err());
     // The other one goes on as if nothing had happened, and the first takes its conversation up again.
@@ -409,8 +409,7 @@ async fn a_conversation_the_program_has_lost_is_told_again() {
         let id = chat.members[0].id.clone();
         desk.say(&chat, "запомни слово арбуз");
         desk.turns(&[&id]).await;
-        // Another model is a new start of the program.
-        desk.core.change_member(&id, Some(Some("haiku".into())), None).unwrap();
+        desk.falls(&chat).await;
         for file in std::fs::read_dir(desk.data.join("accounts").join(place)).unwrap().flatten() {
             if file.file_name().to_string_lossy().starts_with("talk-") {
                 std::fs::remove_file(file.path()).unwrap();
@@ -436,6 +435,8 @@ async fn a_new_mode_counts_from_the_next_answer() {
     desk.say(&chat, "среда");
     desk.turns(&[&id]).await;
     assert!(!desk.said(&chat, &id)[0].contains("--permission-mode"));
+    // Its program has ended meanwhile, and the conversation is taken up.
+    desk.falls(&chat).await;
     desk.core.change_member(&id, Some(Some("opus".into())), Some(Mode::Plan)).unwrap();
     desk.say(&chat, "среда");
     desk.turns(&[&id]).await;
@@ -1217,7 +1218,7 @@ async fn a_stop_that_comes_a_moment_too_late_stops_nothing_that_comes_after_it()
             run,
             folder: dir.path().into(),
             more: Vec::new(),
-            model: None,
+            mind: Default::default(),
             mode: Mode::Auto,
             fence: Default::default(),
             gate: None,

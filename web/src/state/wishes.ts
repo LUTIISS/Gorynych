@@ -1,30 +1,29 @@
-import type { Mode } from "@/api/types";
-
-/** What the machine needs from outside, so that tests can stand in for the Mac. */
-export interface Wires {
+/** What the machine needs from outside, so that tests can stand in for the Mac. `T` is what can be chosen: a mode, or a model and its effort. */
+export interface Wires<T> {
   /** Asks the Mac. Rejects when it refuses or does not answer. */
-  change(memberId: string, mode: Mode): Promise<unknown>;
+  change(memberId: string, choice: T): Promise<unknown>;
   /** What the Mac last said about a member, and how new that is. */
-  known(memberId: string): { mode: Mode; rev: number } | undefined;
+  known(memberId: string): { choice: T; rev: number } | undefined;
   /**
-   * The modes to show instead of the known ones. A choice is shown at once. When a wish goes, that is `soon` enough:
-   * together with the news that has come instead of it, or the old mode would flash in between.
+   * What to show instead of the known. A choice is shown at once. When a wish goes, that is `soon` enough:
+   * together with the news that has come instead of it, or the old one would flash in between.
    */
-  show(wishes: Record<string, Mode>, soon: boolean): void;
+  show(wishes: Record<string, T>, soon: boolean): void;
   failed(memberId: string, error: unknown): void;
+  isSame?(one: T, other: T): boolean;
 }
 
-export interface Wishes {
+export interface Wishes<T> {
   /** With `settle` the Mac hears only the choice that has stood for that long. */
-  wish(memberIds: string[], mode: Mode, settle?: number): void;
+  wish(memberIds: string[], choice: T, settle?: number): void;
   /** Sends at once what is still settling, and resolves when the Mac has answered: to false when it has refused. */
   settled(memberIds: string[]): Promise<boolean>;
   /** The Mac has told something new. */
   look(): void;
 }
 
-interface Wish {
-  mode: Mode;
+interface Wish<T> {
+  choice: T;
   settling?: ReturnType<typeof setTimeout>;
   /** The Mac is being asked. Resolves to whether it has agreed to the last choice. */
   asking?: Promise<boolean>;
@@ -33,34 +32,35 @@ interface Wish {
 }
 
 /**
- * A mode is shown the moment it is chosen and is taken back if the Mac refuses.
+ * What is chosen is shown at that moment, and is taken back if the Mac refuses.
  *
  * Two things here are about safety. Going round with Shift+Tab passes through "decides by itself", and an agent at work
  * must not get that freedom for the blink in between, so a choice made that way has to stand for a moment first. And a
  * member has one request on its way at a time: two at once could arrive in the wrong order, and the member would act
  * more freely than the page says.
  */
-export function createWishes({ change, known, show, failed }: Wires): Wishes {
-  const wishes = new Map<string, Wish>();
+export function createWishes<T>({ change, known, show, failed, isSame = Object.is }: Wires<T>): Wishes<T> {
+  const wishes = new Map<string, Wish<T>>();
 
-  const tell = (soon: boolean) => show(Object.fromEntries([...wishes].map(([id, { mode }]) => [id, mode])), soon);
+  const tell = (soon: boolean) => show(Object.fromEntries([...wishes].map(([id, { choice }]) => [id, choice])), soon);
+  const isKnown = (now: { choice: T } | undefined, { choice }: Wish<T>) => now !== undefined && isSame(now.choice, choice);
 
   const drop = (id: string) => {
     wishes.delete(id);
     tell(true);
   };
 
-  const ask = async (id: string, wish: Wish): Promise<boolean> => {
-    while (known(id)?.mode !== wish.mode || wish.agreedAt !== undefined) {
-      const { mode } = wish;
+  const ask = async (id: string, wish: Wish<T>): Promise<boolean> => {
+    while (!isKnown(known(id), wish) || wish.agreedAt !== undefined) {
+      const { choice } = wish;
       let problem: { error: unknown } | undefined;
       try {
-        await change(id, mode);
+        await change(id, choice);
       } catch (error) {
         problem = { error };
       }
       wish.agreedAt = problem ? undefined : (known(id)?.rev ?? 0);
-      if (wish.mode === mode) {
+      if (isSame(wish.choice, choice)) {
         if (!problem) return true;
         drop(id);
         failed(id, problem.error);
@@ -74,7 +74,7 @@ export function createWishes({ change, known, show, failed }: Wires): Wishes {
     return true;
   };
 
-  const send = (id: string, wish: Wish): Promise<boolean> => {
+  const send = (id: string, wish: Wish<T>): Promise<boolean> => {
     wish.asking ??= ask(id, wish).finally(() => {
       wish.asking = undefined;
       look();
@@ -87,15 +87,15 @@ export function createWishes({ change, known, show, failed }: Wires): Wishes {
       if (wish.agreedAt === undefined || wish.asking || wish.settling !== undefined) continue;
       const now = known(id);
       // Until the news comes by the stream the wish is shown. Something newer may also be another person's choice.
-      if (!now || now.mode === wish.mode || now.rev > wish.agreedAt) drop(id);
+      if (!now || isKnown(now, wish) || now.rev > wish.agreedAt) drop(id);
     }
   };
 
   return {
-    wish(memberIds, mode, settle = 0) {
+    wish(memberIds, choice, settle = 0) {
       for (const id of memberIds) {
-        const wish = wishes.get(id) ?? { mode };
-        wish.mode = mode;
+        const wish = wishes.get(id) ?? { choice };
+        wish.choice = choice;
         clearTimeout(wish.settling);
         wish.settling = undefined;
         wishes.set(id, wish);

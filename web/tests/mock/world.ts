@@ -1,7 +1,8 @@
-import type { Account, Chat, ChatEvent, EventBody, FolderList, LimitWindow, Member, Project } from "../../src/api/types.ts";
+import type { Account, Chat, ChatEvent, EventBody, FolderList, LimitWindow, Member, Project, Works } from "../../src/api/types.ts";
 import { device, type MockCore } from "./core.ts";
 import { action, word } from "./language.ts";
 import { deeper } from "./folders.ts";
+import { modelsOfAntigravity, modelsOfClaude, modelsOfCodex } from "./minds.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -36,12 +37,8 @@ export const claudeOwn = () =>
     limits: [five(71, 2 * HOUR + 13 * MINUTE), week(42, 3 * DAY + 4 * HOUR)],
     limitsCheckedAt: earlier(4 * MINUTE),
     signInEnds: later(24 * DAY),
-    models: [
-      { id: "default", name: "Default (recommended)", hint: word("Opus 5, а под нагрузкой Sonnet 5", "Opus 5, or Sonnet 5 under load") },
-      { id: "opus", name: "Opus 5", hint: word("Для сложных задач", "For complex work") },
-      { id: "sonnet", name: "Sonnet 5", hint: word("Для обычной работы", "For everyday work") },
-      { id: "haiku", name: "Haiku 5", hint: word("Самая быстрая", "The fastest") },
-    ],
+    models: modelsOfClaude(),
+    usual: "claude-opus-5-6",
   });
 
 export const claudeWork = () =>
@@ -51,7 +48,8 @@ export const claudeWork = () =>
     limits: [five(93, 48 * MINUTE), week(81, 5 * DAY)],
     limitsCheckedAt: earlier(12 * MINUTE),
     signInEnds: later(5 * DAY + 3 * HOUR),
-    models: [{ id: "opus", name: "Opus 5" }],
+    models: modelsOfClaude().slice(0, 6),
+    usual: "claude-opus-5-6",
   });
 
 export const codexOwn = () =>
@@ -60,7 +58,8 @@ export const codexOwn = () =>
     plan: "Plus",
     limits: [five(18, 4 * HOUR + 2 * MINUTE), week(34, 6 * DAY)],
     limitsCheckedAt: earlier(2 * MINUTE),
-    models: [{ id: "gpt-6", name: "GPT-6 Codex", hint: word("По умолчанию в Codex", "The default in Codex") }],
+    models: modelsOfCodex(),
+    usual: "gpt-6",
   });
 
 export const antigravityOwn = () =>
@@ -68,7 +67,8 @@ export const antigravityOwn = () =>
     email: "me@example.com",
     limits: [five(5, 3 * HOUR), week(12, 2 * DAY + 6 * HOUR)],
     limitsCheckedAt: earlier(MINUTE),
-    models: [{ id: "gemini", name: "Gemini 4 Pro" }],
+    models: modelsOfAntigravity(),
+    usual: "gemini",
   });
 
 /** As many as somebody may well have, each with another way to run out. The first letters of their names tell them apart. */
@@ -147,9 +147,15 @@ export class Scribe {
   }
 
   end(by: Member, status: "done" | "stopped" | "failed" = "done", problem?: string): this {
-    return this.add(by.chatId, { kind: "turn", status, problem }, by.id);
+    return this.add(by.chatId, { kind: "turn", status, problem, works: worked[by.provider] }, by.id);
   }
 }
+
+const worked: Record<Member["provider"], Works> = {
+  claude: { model: "Opus 5.6", effort: "Medium" },
+  codex: { model: "GPT-6 Codex", effort: "Medium" },
+  antigravity: { model: "Gemini 4 Pro", effort: "High" },
+};
 
 const reasonOfClaude = () =>
   word(

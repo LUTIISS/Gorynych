@@ -15,6 +15,7 @@ export type ShortcutId =
   | "next-chat"
   | "previous-chat"
   | "mode"
+  | "mind"
   | "stop"
   | "dictate"
   | "archive"
@@ -47,6 +48,8 @@ export const shortcuts: readonly Shortcut[] = [
   { id: "next-chat", usual: "mod+alt+ArrowDown" },
   { id: "previous-chat", usual: "mod+alt+ArrowUp" },
   { id: "mode", usual: "shift+Tab" },
+  // The app of Claude has its effort under the same keys.
+  { id: "mind", usual: "mod+shift+KeyE" },
   { id: "stop", usual: "mod+Period" },
   { id: "dictate", usual: "mod+KeyD" },
   { id: "archive", usual: "mod+KeyE" },

@@ -55,8 +55,6 @@ interface ModeButtonProps {
   /** Leads to the settings of each. */
   onEach?: () => void;
   disabled?: boolean;
-  /** There are other things in the row: on a narrow screen only the icon stays. */
-  crowded?: boolean;
   /** Where the work of those who will answer ends. */
   bounds: BoundsHere;
 }
@@ -64,8 +62,8 @@ interface ModeButtonProps {
 /** In these an agent goes on by itself, so how far it goes is said together with them. */
 const ALONE: readonly Mode[] = ["auto", "full"];
 
-/** What those who will answer may do without asking. Always at hand, because it changes from one task to the next. */
-export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }: ModeButtonProps) {
+/** What those who will answer may do without asking. Always at hand, because it changes from one task to the next. On a phone only its icon. */
+export function ModeButton({ mode, onChoose, onEach, disabled, bounds }: ModeButtonProps) {
   const Icon = mode ? modeIcons[mode] : Split;
   const upTo = mode && ALONE.includes(mode) ? bounds.upTo : undefined;
   const name = [mode ? modeShortNames[mode] : text.mode.differ, upTo].filter(Boolean).join(", ");
@@ -80,13 +78,11 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }
           size="compact"
           disabled={disabled}
           aria-label={label}
-          title={crowded ? label : undefined}
-          className={cn("min-w-0 shrink gap-1.5 px-2.5", mode ? modeTones[mode === "full" && isUsual ? "auto" : mode] : "text-soft-foreground")}
+          title={label}
+          className={cn("min-w-0 shrink gap-1.5 px-2.5 @max-md:min-w-10", mode ? modeTones[mode === "full" && isUsual ? "auto" : mode] : "text-soft-foreground")}
         >
           <Icon />
-          <span className={cn("truncate", crowded ? "@max-lg:hidden" : upTo && "@max-md:hidden")}>{name}</span>
-          {/* Where there is no room for both, the icon says the mode */}
-          {upTo && !crowded ? <span className="truncate first-letter:uppercase @md:hidden">{upTo}</span> : null}
+          <span className="truncate @max-lg:hidden">{name}</span>
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

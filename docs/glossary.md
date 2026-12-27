@@ -24,6 +24,10 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | light | Of an ask: one may say yes to it from far away, without the chat (`is_light` in `risk.rs`) | |
 | refusal | A no of the core for something beyond the boundaries. It stands in the chat and can be allowed after all, once or for good (`let_through` in `bounds.rs`) | «Один раз», “Just this once” |
 | mode | How much an agent decides by itself: `ask`, `edits`, `auto`, `full`, `plan`, `program` | «Решает сам», “Decides on its own” |
+| mind | A model and how hard it thinks, in one choice (`mind.rs`). What a program is told is its `mind` | «Модель и сколько думать», “Model and effort” |
+| level | A stop on the scale of a model, as its program calls it: `low`, `xhigh`, `max`. The chosen one is the `effort` | «Low», “Extra high” |
+| usual | What holds where nothing else was chosen: the setting `minds` for the person, `usual` of an account or a model for the program | «Обычно», “Usually” |
+| works | What the program says that it has really worked with | “Opus 5.6 · Max” at an answer |
 | draft, begun | What was typed and not sent. `begun.rs` keeps it on the Mac | «Черновик», “Draft” |
 | outbox | Messages on their way from a page to the Mac, also while there is no connection (`outbox.ts`, `send.ts`) | «Ждёт связи», “Waiting for a connection” |
 | line | Messages that wait until somebody is free (`line.rs`). `held`: why it stands still. `given`: said into the running work | «Очередь», “Queue” |

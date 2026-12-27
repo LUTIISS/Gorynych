@@ -24,6 +24,7 @@ const ELSEWHERE: Record<string, string> = {
   FilesReturned: "before.rs TakenBack",
   FilesWish: "before.rs Wish",
   Found: "model.rs Found",
+  HadMind: "mind.rs Had",
   InsideCopy: "copies.rs Inside",
   Item: "digest.rs Item",
   Kept: "library.rs Kept",

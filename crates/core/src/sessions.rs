@@ -487,7 +487,7 @@ pub(crate) fn turn_of_codex(turn: &Value, folder: &Path, begun: i64) -> Vec<Said
                 }
                 // Said into the work. In a chat every message has an end of its own (`transcript::in_rounds`).
                 if !said.is_empty() {
-                    said.push((at.clone(), Body::Turn { status: TurnStatus::Done, problem: None }));
+                    said.push((at.clone(), Body::Turn { status: TurnStatus::Done, problem: None, works: None }));
                 }
                 Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false, offered: false }
             }
@@ -515,7 +515,7 @@ pub(crate) fn turn_of_codex(turn: &Value, folder: &Path, begun: i64) -> Vec<Said
         Some("failed") => TurnStatus::Failed,
         _ => TurnStatus::Done,
     };
-    said.push((turn["completedAt"].as_i64().map_or(at, rfc), Body::Turn { status, problem: None }));
+    said.push((turn["completedAt"].as_i64().map_or(at, rfc), Body::Turn { status, problem: None, works: None }));
     said
 }
 
@@ -525,7 +525,7 @@ fn story_of_antigravity(told: &[Value], folder: &Path, at: &str) -> Vec<Said> {
     let mut message = String::new();
     let end = |said: &mut Vec<Body>| {
         if said.last().is_some_and(|last| !matches!(last, Body::Turn { .. })) {
-            said.push(Body::Turn { status: TurnStatus::Done, problem: None });
+            said.push(Body::Turn { status: TurnStatus::Done, problem: None, works: None });
         }
     };
     for update in told.iter().map(|message| &message["params"]["update"]) {
@@ -805,7 +805,7 @@ impl Core {
                 bail!(word!("Такой подписки больше нет", "This subscription is gone"));
             }
         }
-        let the_same = NewMember { account_id: account.id(), model: None, mode, role: None };
+        let the_same = NewMember { account_id: account.id(), model: None, effort: None, mode, role: None };
         let members = if asked.members.is_empty() { vec![the_same] } else { asked.members.clone() };
         // Two who go on with the same memory would write into one conversation. The first may also be in another chat, or in
         // the trash, from where it can come back.
@@ -876,7 +876,13 @@ impl Core {
             let speaker = match speaker {
                 Some(speaker) => speaker,
                 None => {
-                    let gone = NewMember { account_id: account.id(), model: None, mode: Mode::Program, role: None };
+                    let gone = NewMember {
+                        account_id: account.id(),
+                        model: None,
+                        effort: None,
+                        mode: Mode::Program,
+                        role: None,
+                    };
                     let gone = inner.add_member(to, &id, &gone, 0)?;
                     to.remove_member(&gone)?;
                     gone
@@ -1156,7 +1162,7 @@ fn goes_on_from(longer: &Path, shorter: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn file_of_claude(root: &Path, id: &str) -> Result<PathBuf> {
+pub(crate) fn file_of_claude(root: &Path, id: &str) -> Result<PathBuf> {
     // The id comes from the page and becomes a part of a path.
     Uuid::parse_str(id).ok().context(word!("Такого разговора нет", "There is no such conversation"))?;
     let name = format!("{id}.jsonl");

@@ -401,7 +401,7 @@ async fn what_a_chat_has_left_behind_is_counted_without_a_model() {
     git(&["add", "login.ts"]);
     let printed = git(&["commit", "-m", "Вход без пароля"]);
     let seq = acts(&chat, "Команда", "git commit -m \"Вход без пароля\"", Some(printed));
-    let end = Body::Turn { status: TurnStatus::Done, problem: None };
+    let end = Body::Turn { status: TurnStatus::Done, problem: None, works: None };
     desk.happened(&chat, "2026-12-24T10:12:00.000Z", Some(&member), end);
 
     let traces = desk.core.traces(&chat.id).await.unwrap();

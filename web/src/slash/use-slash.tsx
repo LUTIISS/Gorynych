@@ -2,7 +2,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from
 import type { Provider, Skill } from "@/api/types";
 import { typeInto } from "@/lib/type-into";
 import { useChoice } from "@/lib/use-choice";
-import { callOf, findSkills, knows, lettersAt, NAME_AND_SPACE } from "@/slash/find";
+import { type Callable, callOf, findSkills, knows, lettersAt, NAME_AND_SPACE, type Own } from "@/slash/find";
 import { useSkills } from "@/slash/shelf";
 import { SlashList } from "@/slash/slash-list";
 
@@ -14,7 +14,11 @@ interface SlashOptions {
   providers: Provider[];
   value: string;
   write(text: string): void;
+  /** What this field can do by itself. One of the person with the same name goes before it. */
+  own?: Own[];
 }
+
+const NOTHING: Own[] = [];
 
 export interface Slash {
   /** For the field. */
@@ -35,10 +39,12 @@ export interface Slash {
   skill: Skill | undefined;
   /** The same for other words. */
   skillIn(words: string): Skill | undefined;
+  /** Does what these words call, when that is something for the field and no message. */
+  does(words: string): boolean;
 }
 
 /** A slash at the beginning of a message opens a list of what can be called. */
-export function useSlash({ id, projectId, providers, value, write }: SlashOptions): Slash {
+export function useSlash({ id, projectId, providers, value, write, own = NOTHING }: SlashOptions): Slash {
   const [letters, setLetters] = useState<string>();
   // Escape leaves the slash and closes the list until another message begins.
   const [isClosed, setClosed] = useState(false);
@@ -52,7 +58,13 @@ export function useSlash({ id, projectId, providers, value, write }: SlashOption
     () => shelf.skills.filter((skill) => !here || here.split(",").some((one) => knows(skill, one as Provider))),
     [shelf.skills, here],
   );
-  const found = useMemo(() => findSkills(usable, letters ?? ""), [usable, letters]);
+  const names = own.map(({ name }) => name).join();
+  const found = useMemo(() => {
+    const its = names.split(",").flatMap((name) => own.filter((one) => one.name === name && !usable.some((skill) => skill.name === name)));
+    const listed = its.map(({ name, hint, description }): Callable => ({ name, hint, description, from: "here", only: [] }));
+    return findSkills([...listed, ...usable], letters ?? "");
+  }, [usable, letters, names]);
+  const ownIn = (name: string | undefined) => own.find((one) => one.name === name && !usable.some((skill) => skill.name === name));
   const isOpen = letters !== undefined && !isClosed && projectId !== undefined;
   const skillIn = (words: string) => {
     const name = callOf(words)?.name;
@@ -61,9 +73,15 @@ export function useSlash({ id, projectId, providers, value, write }: SlashOption
   const skill = skillIn(value);
 
   const field = () => document.getElementById(id) as HTMLTextAreaElement | null;
-  const take = ({ name }: Skill) => {
+  const take = ({ name }: Callable) => {
     const box = field();
     const before = NAME_AND_SPACE.exec(value)?.[0].length ?? 0;
+    const itself = ownIn(name);
+    if (itself) {
+      if (box) typeInto(box, "", { from: 0, to: before }, write);
+      setLetters(undefined);
+      return itself.run("");
+    }
     if (box) typeInto(box, `/${name} `, { from: 0, to: before }, write);
     setLetters(undefined);
   };
@@ -134,5 +152,12 @@ export function useSlash({ id, projectId, providers, value, write }: SlashOption
     },
     skill,
     skillIn,
+    does(words) {
+      const said = callOf(words);
+      const itself = ownIn(said?.name);
+      if (!said || !itself) return false;
+      itself.run(said.rest.trim());
+      return true;
+    },
   };
 }

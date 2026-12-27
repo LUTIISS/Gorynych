@@ -17,6 +17,7 @@
 //! - `ошибка`: fails politely;  `упади`: dies in the middle, `упади: СЛОВА` with these last words;  `лимит`: tells that 93% is spent
 //! - `лимит кончился`: tells that all of it is spent until 2099, and fails for that
 //! - `план`: shows a plan and, when it is approved, goes on in another mode by itself
+//! - `чем думаешь`: says the model and the effort that it works with, by its own names (`minds.rs`)
 //! - `права`: says what it may do without asking;  `мусор`: prints a byte that is no letter among its errors
 //! - `фон 10`: ends its answer, and a second later comes back by itself with news from the background
 //! - `долго`: runs a command in a group of its own, as the real programs do, and hears nothing meanwhile
@@ -30,7 +31,7 @@
 //!
 //! A file `starts` in its folder gets a line every time it is started there. A file `refuse` makes it refuse to open a conversation,
 //! a file `slow` makes it think before it says who is signed in, and save something when it has. A file `refuse-mode` names the mode
-//! it refuses, an empty one means all. With a file `drawers`, which says where the conversations of Claude lie, it looks for one only
+//! it refuses, an empty one means all. With a file `answers-as` Claude gives the answers to the model that is named there. With a file `drawers`, which says where the conversations of Claude lie, it looks for one only
 //! beside the folder in which it was started. Several tests may have written a line into it.
 //!
 //! What is said in the middle of `медленно` and `работай` it reads there, and says so: "Учёл: ...". How that is told is as it was
@@ -54,6 +55,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use gorynych_stand_in::minds::{AcpMind, ClaudeMind, CodexMind, OF_ANTIGRAVITY};
 use gorynych_stand_in::strange::{OfClaude, of_antigravity, of_codex};
 use serde_json::{Value, json};
 
@@ -105,7 +107,7 @@ fn main() {
             }
             ["login", "--status"] => std::process::exit(1),
             ["login", ..] => sign_in(&home("NOTHING"), "https://accounts.example/auth?x=1"),
-            ["models"] => println!("gemini-a\tGemini A\ngemini-b\tGemini B"),
+            ["models"] => OF_ANTIGRAVITY.iter().for_each(|(id, name)| println!("{id}\t{name}")),
             ["usage", ..] => println!(
                 "{}",
                 json!({"command":{"data":{"groups":[{"buckets":[{"id":"w","window":"weekly","remaining_fraction":0.4}]}]}}})
@@ -349,6 +351,8 @@ trait Wire {
     fn memory(&self) -> PathBuf;
     /// What it may do without asking.
     fn rights(&self) -> String;
+    /// The model and the effort.
+    fn mind(&self) -> String;
     fn background(&mut self, _going: bool) {}
     /// What it has heard and not read yet, without a word about it.
     fn loses(&mut self) {}
@@ -865,6 +869,10 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             return;
         }
         "что слышал" => say(wire, text),
+        "чем думаешь" => {
+            let mind = wire.mind();
+            say(wire, mind.trim());
+        }
         "вижу" => say(wire, text.lines().next().unwrap()),
         "который раз" => say(wire, &format!("раз {times}")),
         "лимит" => {
@@ -1016,6 +1024,7 @@ struct Claude {
     calls: u32,
     /// What came of it when nobody was asked.
     answered: Option<Heard>,
+    mind: ClaudeMind,
 }
 
 impl Claude {
@@ -1037,6 +1046,7 @@ impl Claude {
             after("--settings").map(|settings| serde_json::from_str(&settings).unwrap()).unwrap_or_default();
         Self {
             heard: listen(),
+            mind: ClaudeMind::begin(&home, old.as_deref(), &session, words),
             home,
             session,
             message: 0,
@@ -1114,9 +1124,13 @@ impl Claude {
 
     fn uses(&mut self, tool: &str, input: &Value) {
         let used = json!({"type":"tool_use","id":"tool","name":tool,"input":input});
-        write(
-            json!({"type":"assistant","uuid":self.entry(),"message":{"id":"t","content":[used]},"parent_tool_use_id":null}),
-        );
+        let said = json!({"id":"t","model":self.who(),"content":[used]});
+        write(json!({"type":"assistant","uuid":self.entry(),"message":said,"parent_tool_use_id":null}));
+    }
+
+    /// The model that has really answered.
+    fn who(&self) -> String {
+        std::fs::read_to_string(self.home.join("answers-as")).unwrap_or_else(|_| self.mind.applied().0)
     }
 
     fn request(&mut self, tool: &str, input: Value) {
@@ -1164,7 +1178,11 @@ impl Wire for Claude {
                 self.tells_of(&message["uuid"], "queued");
                 self.unread.push(message["uuid"].clone());
                 let can = if is_deaf() { json!([]) } else { json!(["msg_lifecycle_v1"]) };
-                write(json!({"type":"system","subtype":"init","session_id":self.session,"capabilities":can}));
+                self.mind.keep();
+                let model = self.mind.applied().0;
+                write(
+                    json!({"type":"system","subtype":"init","session_id":self.session,"model":model,"capabilities":can}),
+                );
                 Heard::Said(words_of(&message["message"]["content"], |part| {
                     let source = &part["source"];
                     (part["type"] == "image" && source["type"] == "base64" && source["media_type"] == "image/png")
@@ -1200,11 +1218,16 @@ impl Wire for Claude {
                     // They lie on top of what it was started with, so nothing of that goes away.
                     Some("apply_flag_settings") => {
                         self.asks_about_all |= Self::is_told_to_ask(&message["request"]["settings"]);
+                        self.mind.take(&message["request"]["settings"]);
                         Value::Null
+                    }
+                    Some("get_settings") => {
+                        let (model, effort) = self.mind.applied();
+                        json!({"effective":{},"sources":[],"applied":{"model":model,"effort":effort,"ultracode":false}})
                     }
                     Some("initialize") => {
                         json!({
-                            "models": [{"value":"opus","displayName":"Opus","description":"Самая сильная"},{"value":"haiku","displayName":"Haiku"}],
+                            "models": ClaudeMind::list(),
                             "commands": [{"name":"code-review","description":"Review the changes","argumentHint":"[low|high]"},{"name":"heapdump","description":"Dump"}],
                         })
                     }
@@ -1249,7 +1272,8 @@ impl Wire for Claude {
         self.open = false;
         self.event(json!({"type":"content_block_stop"}));
         // The whole block follows its pieces.
-        let said = json!({"id":format!("m{}", self.message),"content":[{"type":"text","text":"the same once more"}]});
+        let again = json!([{"type":"text","text":"the same once more"}]);
+        let said = json!({"id":format!("m{}", self.message),"model":self.who(),"content":again});
         write(json!({"type":"assistant","uuid":self.entry(),"message":said,"parent_tool_use_id":null}));
     }
 
@@ -1305,6 +1329,11 @@ impl Wire for Claude {
 
     fn rights(&self) -> String {
         self.mode.clone().unwrap_or(AS_CONFIGURED.into())
+    }
+
+    fn mind(&self) -> String {
+        let (model, effort) = self.mind.applied();
+        format!("{model} {}", effort.unwrap_or_default())
     }
 
     fn begins_to_write(&mut self, path: &str, text: &str) {
@@ -1379,6 +1408,7 @@ struct Codex {
     hook: Option<(String, bool)>,
     /// How many commands it has wanted to run.
     calls: u32,
+    mind: CodexMind,
 }
 
 /// By this it knows a hook again.
@@ -1397,6 +1427,7 @@ impl Codex {
             turn: Value::Null,
             hook: Self::hook(),
             calls: 0,
+            mind: CodexMind::default(),
         }
     }
 
@@ -1439,8 +1470,12 @@ impl Codex {
         if let Value::Array(turns) = turns { turns } else { Vec::new() }
     }
 
-    fn opened(&self) -> Value {
-        json!({"thread":{"id":self.thread,"path":self.turns_of(&self.thread),"turns":[]}})
+    /// `from`: the conversation that is taken up, or copied.
+    fn opened(&mut self, from: Option<&str>, params: &Value) -> Value {
+        self.mind = CodexMind::begin(&self.home, from, &self.thread, params);
+        let now = self.mind.now();
+        let thread = json!({"id":self.thread,"path":self.turns_of(&self.thread),"turns":[]});
+        json!({"thread":thread,"model":now["model"],"reasoningEffort":now["effort"]})
     }
 
     fn note(&self, method: &str, params: Value) {
@@ -1485,7 +1520,7 @@ impl Codex {
                 self.thread = format!("thread-{}", std::process::id());
                 std::fs::write(self.memory(), "").unwrap();
                 self.take_rights(params);
-                reply(self.opened());
+                reply(self.opened(None, params));
             }
             Some("thread/list") => reply(laid_down(&self.home, &paged("thread-list", params), json!({"data":[]}))),
             Some("thread/read") => {
@@ -1528,7 +1563,7 @@ impl Codex {
                         self.thread = name;
                         std::fs::write(self.turns_of(&self.thread), json!(turns).to_string()).unwrap();
                         self.take_rights(params);
-                        reply(self.opened());
+                        reply(self.opened(Some(first), params));
                     }
                     None => {
                         let is_there = self.home.join(format!("talk-{first}")).exists();
@@ -1545,7 +1580,8 @@ impl Codex {
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
                 } else if self.memory().exists() {
                     self.take_rights(params);
-                    reply(self.opened());
+                    let same = self.thread.clone();
+                    reply(self.opened(Some(&same), params));
                 } else {
                     let said = format!("thread/resume failed: no rollout found for thread id {}", self.thread);
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
@@ -1554,6 +1590,12 @@ impl Codex {
             Some("turn/start") => {
                 let turn = format!("turn-{}", known(&self.memory()) + 1);
                 reply(json!({"turn":{"id":turn}}));
+                if self.mind.take(params) {
+                    self.note(
+                        "thread/settings/updated",
+                        json!({"threadId":self.thread,"threadSettings":self.mind.now()}),
+                    );
+                }
                 self.note("turn/started", json!({"turn":{"id":turn}}));
                 let asked = json!({"type":"userMessage","id":"asked","clientId":params["clientUserMessageId"],"content":params["input"]});
                 self.turn = json!({"id":turn,"status":"completed","startedAt":now(),"items":[asked]});
@@ -1597,9 +1639,8 @@ impl Codex {
             Some("account/rateLimits/read") => {
                 reply(json!({"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300}}}))
             }
-            Some("model/list") => reply(
-                json!({"data":[{"id":"gpt-x","displayName":"GPT-X"},{"id":"old","displayName":"Old","hidden":true}]}),
-            ),
+            Some("model/list") => reply(json!({"data":CodexMind::list(),"nextCursor":null})),
+            Some("config/read") => reply(json!({"config":CodexMind::config(&self.home),"origins":{}})),
             Some("account/login/start") => {
                 reply(
                     json!({"type":"chatgptDeviceCode","loginId":"l","verificationUrl":"https://auth.example/device","userCode":"ABCD-1234"}),
@@ -1725,6 +1766,10 @@ impl Wire for Codex {
     fn rights(&self) -> String {
         std::fs::read_to_string(self.memory().with_extension("rights")).unwrap_or(AS_CONFIGURED.into())
     }
+
+    fn mind(&self) -> String {
+        self.mind.words()
+    }
 }
 
 // Antigravity: `agy acp`.
@@ -1738,12 +1783,14 @@ struct Acp {
     mode: Option<String>,
     /// Everything that was said in its conversation, as it tells it again.
     said: Vec<Value>,
+    mind: AcpMind,
 }
 
 impl Acp {
     fn start(home: PathBuf) -> Self {
         let (session, turn, said) = (String::new(), Value::Null, Vec::new());
-        Self { heard: listen(), home, session, turn, message: 0, mode: None, said }
+        let mind = AcpMind::begin(&home, None, "none");
+        Self { heard: listen(), home, session, turn, message: 0, mode: None, said, mind }
     }
 
     fn update(&self, update: Value) {
@@ -1754,6 +1801,11 @@ impl Acp {
         let laid_down = laid_down_for(&self.home, "session-load", session, json!([]));
         let Value::Array(said) = laid_down_for(&self.home, "said", session, laid_down) else { panic!("no list") };
         said
+    }
+
+    fn opened(&mut self, from: Option<&str>) -> Value {
+        self.mind = AcpMind::begin(&self.home, from, &self.session);
+        json!({"sessionId":self.session,"configOptions":self.mind.options()})
     }
 
     fn call(&mut self, message: &Value) -> Heard {
@@ -1775,7 +1827,23 @@ impl Acp {
             Some("session/new") => {
                 self.session = format!("session-{}", std::process::id());
                 std::fs::write(self.memory(), "").unwrap();
-                reply(json!({"sessionId":self.session}));
+                reply(self.opened(None));
+            }
+            Some("session/set_model" | "session/set_config_option") => {
+                let params = &message["params"];
+                let named = params["modelId"].as_str().or(params["value"].as_str()).unwrap();
+                let is_taken = if params["configId"] == "thought_level" {
+                    self.mind.take_level(named)
+                } else {
+                    self.mind.take(named)
+                };
+                if !is_taken {
+                    let said = format!("Unknown model ID: {named}");
+                    write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":said}}));
+                    return Heard::Other;
+                }
+                reply(json!({}));
+                self.update(json!({"sessionUpdate":"config_option_update","configOptions":self.mind.options()}));
             }
             Some("session/list") => {
                 let name = paged("session-list", &message["params"]);
@@ -1791,7 +1859,8 @@ impl Acp {
                 self.session = message["params"]["sessionId"].as_str().unwrap().to_owned();
                 if self.memory().exists() {
                     self.said = self.told(&self.session);
-                    reply(json!({"sessionId":self.session}));
+                    let same = self.session.clone();
+                    reply(self.opened(Some(&same)));
                 } else {
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"Failed to read session"}}));
                 }
@@ -1814,7 +1883,7 @@ impl Acp {
                             self.said.truncate(last + 1);
                         }
                         self.session = name;
-                        reply(json!({"sessionId":self.session}));
+                        reply(self.opened(Some(first)));
                     }
                     None => {
                         let is_there = self.home.join(format!("talk-{first}")).exists();
@@ -1928,5 +1997,9 @@ impl Wire for Acp {
 
     fn rights(&self) -> String {
         self.mode.clone().unwrap_or(AS_CONFIGURED.into())
+    }
+
+    fn mind(&self) -> String {
+        self.mind.words()
     }
 }

@@ -439,7 +439,7 @@ impl Core {
                 _ => (self.know_project(&story.folder)?, true),
             },
         };
-        let member = NewMember { account_id: account.id(), model: None, mode, role: None };
+        let member = NewMember { account_id: account.id(), model: None, effort: None, mode, role: None };
         // What goes on in another chat is left to that one. Whether a terminal is using it is looked at with the first message:
         // by then it may be closed, and it is the same conversation in both places.
         let memory = if is_used { format!("{COPY_OF}{}", session.id) } else { session.id.clone() };

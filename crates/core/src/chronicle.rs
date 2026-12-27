@@ -161,7 +161,7 @@ fn grew_again(story: &Story) -> Found {
     let mut spent: Option<&str> = None;
     for (place, (_, event)) in story.events.iter().enumerate() {
         match &event.body {
-            Body::Turn { status: TurnStatus::Failed, problem: Some(problem) } if is_about_a_limit(problem) => {
+            Body::Turn { status: TurnStatus::Failed, problem: Some(problem), .. } if is_about_a_limit(problem) => {
                 spent = event.member_id.as_deref();
             }
             Body::Turn { status: TurnStatus::Done, .. } if event.member_id.as_deref() == spent => spent = None,
@@ -520,11 +520,15 @@ mod tests {
         }
 
         fn done(self, at: &str, member: &str) -> Self {
-            self.add(at, Some(member), Body::Turn { status: TurnStatus::Done, problem: None })
+            self.add(at, Some(member), Body::Turn { status: TurnStatus::Done, problem: None, works: None })
         }
 
         fn failed(self, at: &str, member: &str, problem: &str) -> Self {
-            self.add(at, Some(member), Body::Turn { status: TurnStatus::Failed, problem: Some(problem.into()) })
+            self.add(
+                at,
+                Some(member),
+                Body::Turn { status: TurnStatus::Failed, problem: Some(problem.into()), works: None },
+            )
         }
 
         fn tool(self, at: &str, member: &str, name: &str, title: &str, printed: Option<&str>) -> Self {

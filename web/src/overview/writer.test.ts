@@ -27,6 +27,12 @@ describe("who writes the overview", () => {
     expect(nameOf([codex, gemini, claude])).toBe("claude/own: Claude HAIKU");
     expect(nameOf([codex, gemini])).toBe("antigravity/own: Antigravity GEMINI-3-FLASH-LOW");
     expect(nameOf([codex])).toBe("codex/own: Codex GPT-5.5-MINI");
+    expect(nameOf([account("codex", "own", ["gpt-6", "gpt-6-luna"])])).toBe("codex/own: Codex GPT-6-LUNA");
+    const levels = ["low", "high"].map((id) => ({ id, name: id }));
+    const google = account("antigravity", "own", [], { models: [{ id: "pro", name: "Pro" }, { id: "neon", name: "Neon", levels }] });
+    expect(nameOf([google])).toBe("antigravity/own: Antigravity Neon");
+    // Chosen before levels were one model with a scale.
+    expect(nameOf([google], { account: "antigravity/own", model: "neon-high" })).toBe("antigravity/own: Antigravity Neon");
   });
 
   it("is the login of this Mac rather than one that was added", () => {

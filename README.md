@@ -19,6 +19,8 @@ this app is about.
   back as well: first there is a list, what others have changed stays, and one press takes it back.
 - **It decides by itself, and asks when it matters.** Everyday commands and edits go on. A question comes before what cannot be
   undone or leaves your Mac: a push, a publish, a deletion outside of the project, anything that reads a key.
+- **You see how hard they think.** The model and its effort stand at the field, one press changes both, in the middle of a chat as well, and at
+  every answer stands what has really worked. "Max" can be your usual one: Claude Code itself keeps it only until the session ends.
 - **You draw the line.** Changed files, a commit, a branch, a draft, a pull request for review: beyond it an agent is stopped before
   anything happens, and you are shown what it wanted. Merging stays with you.
 - **A foreign project starts nothing by itself.** The hooks, servers and helper commands that a folder brings along run after you have seen

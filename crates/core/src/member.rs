@@ -17,6 +17,7 @@ use crate::bounds::Fence;
 use crate::core::Core;
 use crate::cut;
 use crate::drive;
+use crate::mind::Mind;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
 use crate::risk::{self, Act, Acts, Need};
 use crate::tools;
@@ -85,7 +86,7 @@ pub struct Next {
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Settings {
-    pub model: Option<String>,
+    pub mind: Mind,
     pub mode: Mode,
 }
 
@@ -276,7 +277,7 @@ impl Work {
     }
 
     /// The person has changed the settings. Where the program can, the mode counts at once, also for the answer that is
-    /// being written. Otherwise the program is started anew for the next message.
+    /// being written. Otherwise the program is started anew for the next message. Another model or effort it hears with that message.
     fn changed(&mut self) {
         let Some((provider, wanted)) = self.core.settings(&self.id) else { return };
         self.chosen = wanted.mode;
@@ -286,12 +287,11 @@ impl Work {
             self.tell(In::Fence);
         }
         self.answer_what_the_mode_allows();
-        if self.agent.is_none() || self.settings == wanted {
+        if self.agent.is_none() || self.settings.mode == wanted.mode {
             return;
         }
-        if self.settings.model == wanted.model && provider.takes_mode(wanted.mode) {
-            self.before = self.settings.mode;
-            self.settings = wanted;
+        if provider.takes_mode(wanted.mode) {
+            self.before = std::mem::replace(&mut self.settings.mode, wanted.mode);
             self.tell(In::Mode(self.settings.mode));
             self.core.works_with(&self.id, Some(&self.settings));
         } else if !self.busy {
@@ -342,7 +342,8 @@ impl Work {
         let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);
         let is_fenced_otherwise = self.fence != self.core.fence_for(&self.id, settings.mode);
         let is_elsewhere = self.session != session;
-        let is_another = self.settings != settings || is_outgrown || is_fenced_otherwise || is_elsewhere;
+        let can_go_on = self.settings.mode == settings.mode && self.settings.mind.can_become(&settings.mind);
+        let is_another = !can_go_on || is_outgrown || is_fenced_otherwise || is_elsewhere;
         if self.agent.is_some() && (is_another || !self.is_trusted_as_before()) {
             self.close();
         }
@@ -361,8 +362,21 @@ impl Work {
             self.core.look_after(&self.id, seq);
         }
         (self.session, self.back) = (session, back);
+        self.thinks_like(settings.mind);
         self.say(text, &files);
         true
+    }
+
+    /// Nothing is started anew for that: whatever it has going in the background goes on, and it need not read its conversation once more.
+    fn thinks_like(&mut self, mind: Mind) {
+        if self.agent.is_none() || self.settings.mind == mind {
+            return;
+        }
+        let another = |had: &Option<String>, wanted: &Option<String>| wanted.clone().filter(|_| had != wanted);
+        let Mind { model, effort } = &self.settings.mind;
+        self.tell(In::Think(Mind { model: another(model, &mind.model), effort: another(effort, &mind.effort) }));
+        self.settings.mind = mind;
+        self.core.works_with(&self.id, Some(&self.settings));
     }
 
     fn say(&mut self, text: String, files: &[Attachment]) {
@@ -370,7 +384,7 @@ impl Work {
             match self.core.launch(&self.id) {
                 Ok(launch) => {
                     self.folder.clone_from(&launch.folder);
-                    self.settings = Settings { model: launch.model.clone(), mode: launch.mode };
+                    self.settings = Settings { mind: launch.mind.clone(), mode: launch.mode };
                     self.fence = launch.fence;
                     self.trust = launch.trust.clone();
                     self.core.works_with(&self.id, Some(&self.settings));
@@ -538,6 +552,7 @@ impl Work {
                 }
             }
             Out::Limits(windows) => core.set_limits(&id, windows),
+            Out::Works(mind) => core.works(&id, &self.settings.mind, mind),
             Out::Note(text) => core.emit(&id, Body::Note { text }),
             // Late: the next message is being answered already.
             Out::Suggest(_) if self.busy => {}

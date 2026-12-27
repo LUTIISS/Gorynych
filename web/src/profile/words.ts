@@ -1,6 +1,9 @@
-import type { Mode, ProfileInside, ProfileItem, ProfilePart, Rule, Sign } from "@/api/types";
+import type { Mode, ProfileInside, ProfileItem, ProfilePart, Provider, Rule, Sign } from "@/api/types";
 import { ruleWords } from "@/clock/rule";
-import { modeNames, text } from "@/text";
+import { type Minds, thinks, wordsOf } from "@/mind/mind";
+import { data } from "@/state/data";
+import { readMinds } from "@/state/minds";
+import { modeNames, providerNames, text } from "@/text";
 import { allParts, type Choice, counted, NEVER } from "./choice";
 
 const words = text.profile;
@@ -24,6 +27,16 @@ export function nameOf({ part, id, there }: ProfileItem): string {
 
 const named = (names: Readonly<Record<string, string>>, value: unknown) => (typeof value === "string" ? names[value] : undefined);
 
+/** "Claude Opus 5.6 · Max, Codex GPT-6 · High": as it will be here. */
+function mindWords(minds: Minds): string | undefined {
+  const { accounts } = data.get();
+  const all = Object.entries(minds).map(([provider, mind]) => {
+    const account = accounts.find((one) => one.provider === provider) ?? { provider: provider as Provider, models: [] };
+    return [providerNames[account.provider], wordsOf(thinks(account, mind))].filter(Boolean).join(" ");
+  });
+  return all.join(", ") || undefined;
+}
+
 /** How a setting is called on this page. Of most of them there is no more to say than that they are there. */
 function valueWords(id: string, value: unknown): string | undefined {
   const { themes, palettes, textSizes, languages } = text.setup;
@@ -38,6 +51,8 @@ function valueWords(id: string, value: unknown): string | undefined {
       return named(languages, value);
     case "mode":
       return named(modeNames, value);
+    case "minds":
+      return mindWords(readMinds(value));
     default:
       return undefined;
   }

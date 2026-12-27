@@ -27,6 +27,11 @@ import { cn } from "@/lib/cn";
 import { hasGoneOn } from "@/lib/focus";
 import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { readMeeting } from "@/meeting/state";
+import { mindsBySlash } from "@/mind/by-slash";
+import { LaterLine } from "@/mind/later-line";
+import { MindAtField } from "@/mind/mind-button";
+import { MindsAreNew } from "@/mind/minds-are-new";
+import { useSubjects } from "@/mind/subject";
 import { readPresent, seasonOf, stageOf } from "@/present/season";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
@@ -43,6 +48,7 @@ import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { keeper, useDraft } from "@/state/drafts";
 import { useTakesWords } from "@/state/field";
+import { chooseMinds } from "@/state/minds";
 import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
 import { atEnd } from "@/state/reading";
 import { sendMessage } from "@/state/send";
@@ -118,17 +124,20 @@ export function Composer() {
   const hasFiles = files.files.length > 0;
   // What can be called there, and how its agents may go about it, is a matter of that Mac.
   const mac = useMacOf(chat.id);
+  // Alone in the chat, there is nobody to check, and nobody else to talk to.
+  const checker = members.length > 1 ? chat.check?.by : undefined;
+  const chosen = members.filter(({ id }) => isChosen(recipients, id, checker));
+  const everybody = useSubjects(members, name);
+  const [isMindOpen, setMindOpen] = useState(false);
   const slash = useSlash({
     id: voice.id,
     projectId: mac ? undefined : chat.projectId,
     providers: members.map(({ provider }) => provider),
     value: words,
     write,
+    own: mac ? undefined : mindsBySlash(everybody.filter(({ id }) => isChosen(recipients, id, checker)), chooseMinds, () => setMindOpen(true)),
   });
 
-  // Alone in the chat, there is nobody to check, and nobody else to talk to.
-  const checker = members.length > 1 ? chat.check?.by : undefined;
-  const chosen = members.filter(({ id }) => isChosen(recipients, id, checker));
   // A skill of one program would only be strange words to another.
   const able = chosen.filter(({ provider }) => knows(slash.skill, provider));
   const to = idsOf(able);
@@ -144,6 +153,7 @@ export function Composer() {
   const send = (event?: FormEvent, otherWay = false) => {
     event?.preventDefault();
     if (!ready) return;
+    if (!hasFiles && slash.does(words)) return write("");
     const offered = words.trim() === taken.current && !hasFiles;
     const now = hasTwoWays && enter.saysNow !== otherWay;
     void sendMessage(chat.id, words.trim(), to, {
@@ -220,6 +230,8 @@ export function Composer() {
   const mode = commonMode(subjects.map(modeOf));
   const goRound = to.length > 0 && !mac ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined;
   useShortcut("mode", goRound);
+  const minds = everybody.filter(({ id }) => subjects.some((member) => member.id === id));
+  useShortcut("mind", mac ? undefined : () => setMindOpen(true));
   useShortcut("stop", atWork(chat).length > 0 ? () => stopAll(chat) : undefined);
   const stopsHere = useStopsHere(words === "" && !hasFiles && members.some(({ state }) => state !== "idle"));
 
@@ -237,7 +249,6 @@ export function Composer() {
   }
 
   const several = members.length > 1;
-  const later = subjects.filter((member) => member.later).map((member) => name(member.id));
   const [only] = members;
   const otherWay = {
     label: enter.saysNow ? text.line.toLine : text.line.nowText,
@@ -252,7 +263,7 @@ export function Composer() {
 
   const onlySome = slash.skill !== undefined && able.length < chosen.length;
   const isAskedAboutFolder = useBroughtNow(chat.id)?.state === "asks";
-  const isEdgeFree = useEdge(members, later.length > 0 || onlySome || way !== undefined || isAskedAboutFolder);
+  const isEdgeFree = useEdge(members, subjects.some(({ later }) => later) || onlySome || way !== undefined || isAskedAboutFolder);
   const who = useSetting("companion", readCompanion);
   const isOut = useIsOut();
   const companion = isEdgeFree && who !== "none" && !isOut ? who : undefined;
@@ -295,9 +306,8 @@ export function Composer() {
         <LeftRunning chatId={chat.id} />
         <SignedOut members={members} />
         {mac ? null : <BroughtCard chat={chat} onLeave={() => field()?.focus({ preventScroll: true })} />}
-        {later.length > 0 ? (
-          <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
-        ) : null}
+        {mac ? null : <MindsAreNew key={chat.id} subjects={minds} onLook={() => setMindOpen(true)} />}
+        <LaterLine members={subjects} minds={minds} />
         {slash.skill && onlySome ? (
           <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
         ) : null}
@@ -351,8 +361,15 @@ export function Composer() {
                   onChoose={(next) => chooseMode(to, next)}
                   onEach={() => overlay.open("settings")}
                   disabled={to.length === 0}
-                  crowded={several}
                   bounds={bounds}
+                />
+              )}
+              {mac ? null : (
+                <MindAtField
+                  subjects={minds}
+                  onChoose={chooseMinds}
+                  isOpen={isMindOpen}
+                  onOpen={setMindOpen}
                 />
               )}
               <ModeAnnouncer mode={mode} />

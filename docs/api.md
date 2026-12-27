@@ -69,6 +69,32 @@ What the core answers at once is not told, only the action itself is. An `ask` t
 changed ends with an `ask_done` with `auto: true`. A
 change to a wider mode also answers what has been asked before.
 
+### Which model, and how hard it thinks
+
+The programs name both, and nothing here goes by a list of our own. `Account.models` says for each `Model` which `levels` it has, from the least
+on, which one it takes by itself (`usual`) and, with Claude Code, how it is called in answers (`full`). `Account.usual` is the model that the
+program takes by itself. Both are as the program is set up on this Mac: whoever has `xhigh` in the settings of Claude Code sees that here.
+
+Three things decide, and the first that says something counts, for the model and for the effort each by itself:
+
+1. what was chosen for a member: `Member.model` and `Member.effort`;
+2. what the person usually wants: the setting `minds`, `{ "claude": { "model", "effort" }, "codex": …, "antigravity": … }`. It holds for every new
+   chat and for every old one that has nothing of its own, from the next message on;
+3. what the program does by itself.
+
+A model that does not have the level that is wanted takes the next one below it. The core tells the program and the page says it beforehand,
+by one rule (`crates/core/src/mind.rs`, `web/src/mind/mind.ts`).
+
+A change counts from the next message. No program is started anew for it, so whatever it has going in the background goes on. `later` says that
+an answer is still being written with what was there before.
+
+What has really worked is said by the program. `Member.works` is that while it writes. When an answer is over its `turn` has `works`,
+`{ model, effort? }` in words for people: they stand there long after the model has gone. Where the program took something else than it was
+told, a `note` says so, once. A conversation to which nobody has ever said what to take goes on with the model that it has, and `Member.keeps` is that.
+
+Up to 0.15 there was no effort, and a new chat took the model of the last one. With the update that model has become the usual one, once, and
+the setting `mindsAreNew` is `true` until the page has said that there is something to choose from.
+
 ### How far an agent goes
 
 The mode says whether an agent asks. `Bounds` say where its work ends and what it leaves alone (`crates/core/src/bounds.rs`):
@@ -474,7 +500,9 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/files/:id/copy?width=W&height=H` | bytes of a picture, up to 3 MB | `Attachment` |
 | `DELETE /api/files/:id` | | `{}`; only before it was sent |
 | `POST /api/chats/:id/members` | `NewMember` | `Member` |
-| `PATCH /api/members/:id` | `{ model?, mode?, role? }` | `Member`; a mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
+| `PATCH /api/members/:id` | `{ model?, effort?, mode?, role? }` | `Member`; an empty model or effort is as usual, see "Which model, and how hard it thinks". A mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
+| `POST /api/minds/everywhere` | `{ provider }` | `HadMind[]`; everybody of this program takes the usual one from now on, and this is what they had |
+| `POST /api/minds/back` | `HadMind[]` | `{}`; they get it back, but for whoever was given something else since |
 | `DELETE /api/members/:id` | | `{}`; what it said stays in the chat, and its name in `Chat.former` |
 | `POST /api/members/:id/stop` | | `{}` |
 | `POST /api/members/:id/again` | | `{}`; takes up its last answer, when that has broken off or was stopped. No new message appears: what comes goes on in the same place |

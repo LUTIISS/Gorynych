@@ -30,6 +30,7 @@ use gorynych_core::history::{History, HistoryChanges};
 use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::log;
+use gorynych_core::mind::{Had, MindChange};
 use gorynych_core::model::{
     Answers, Begun, Chat, ChatChange, Device, Found, Login, Mode, NewMember, NewMessage, Passage, Project, Repeat,
     Role, Rule, Spent, Stops, Tunnel, View,
@@ -260,6 +261,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/members/{id}/again", post(again))
         .route("/members/{id}/answer", post(answer_message))
         .route("/members/{id}/terminal", get(for_terminal))
+        .route("/minds/everywhere", post(minds_everywhere))
+        .route("/minds/back", post(minds_back))
         .route("/sessions", get(sessions))
         .route("/sessions/open", post(open_session))
         .route("/sessions/bring", post(bring).delete(stop_bringing))
@@ -343,7 +346,13 @@ async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Quer
     if page.before.is_none() {
         // The first time this takes a moment, and never again.
         let (core, chat) = (server.core.clone(), id.clone());
-        if let Ok(Err(problem)) = tokio::task::spawn_blocking(move || core.retell(&chat)).await {
+        let read = move || {
+            if let Err(problem) = core.learn_minds(&chat) {
+                note!("it is not known what a chat goes on with: {problem:#}");
+            }
+            core.retell(&chat)
+        };
+        if let Ok(Err(problem)) = tokio::task::spawn_blocking(read).await {
             note!("the words of an agent about its commands did not come: {problem:#}");
         }
     }
@@ -683,6 +692,7 @@ async fn add_member(
 #[derive(Deserialize)]
 struct ChangeMember {
     model: Option<String>,
+    effort: Option<String>,
     mode: Option<Mode>,
     role: Option<String>,
 }
@@ -703,8 +713,26 @@ async fn change_member(
         // An empty one ends the part.
         server.core.play_role(&id, Some(role.as_str()).filter(|role| !role.is_empty()))?;
     }
-    // An empty model means the program's own choice.
-    Ok(Json(server.core.change_member(&id, new.model.map(Some), new.mode)?).into_response())
+    if new.model.is_some() || new.effort.is_some() {
+        // Empty is as usual.
+        server.core.change_mind(&id, &MindChange { model: new.model.map(Some), effort: new.effort.map(Some) })?;
+    }
+    Ok(Json(server.core.change_member(&id, None, new.mode)?).into_response())
+}
+
+#[derive(Deserialize)]
+struct Whose {
+    provider: Provider,
+}
+
+/// Nobody of this program has anything of their own any more. The answer is what they had, for whoever wants it back.
+async fn minds_everywhere(State(server): Shared, Json(of): Json<Whose>) -> Answer<Vec<Had>> {
+    Ok(Json(tokio::task::spawn_blocking(move || server.core.all_as_usual(of.provider)).await??))
+}
+
+async fn minds_back(State(server): Shared, Json(had): Json<Vec<Had>>) -> Answer<Value> {
+    tokio::task::spawn_blocking(move || server.core.as_they_were(&had)).await??;
+    Ok(done())
 }
 
 async fn skills(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Skill>> {

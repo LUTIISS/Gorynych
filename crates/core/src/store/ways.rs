@@ -260,7 +260,7 @@ impl Writing<'_> {
                 Body::Read { of, during } => match seqs.get(of) {
                     Some(new) => (*of, *during) = (*new, during.and_then(|seq| seqs.get(&seq).copied())),
                     // The message that was read here has not come along, so the answer ends here.
-                    None => body = Body::Turn { status: TurnStatus::Done, problem: None },
+                    None => body = Body::Turn { status: TurnStatus::Done, problem: None, works: None },
                 },
                 // Only the first chat can undo it.
                 Body::Returned { moment, undoes, .. } => (*moment, *undoes) = (None, None),

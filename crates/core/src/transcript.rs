@@ -539,7 +539,7 @@ fn texts(content: &Content) -> impl Iterator<Item = &str> {
 fn in_rounds(way: Vec<Step>, ends: &HashMap<String, End>, keep: Keep) -> Vec<Said> {
     let mut all: Vec<Said> = Vec::new();
     let mut is_open = false;
-    let end = |status| Body::Turn { status, problem: None };
+    let end = |status| Body::Turn { status, problem: None, works: None };
     for Step { at, typed, said, is_stop, .. } in way {
         if is_stop && std::mem::take(&mut is_open) {
             all.push((at.clone(), end(TurnStatus::Stopped)));

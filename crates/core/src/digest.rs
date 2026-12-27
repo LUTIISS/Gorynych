@@ -16,6 +16,7 @@ use crate::accounts::AccountRef;
 use crate::agent::{self, In, Launch, Out};
 use crate::core::Core;
 use crate::cut;
+use crate::mind::{self, Mind};
 use crate::model::{AccountStatus, Body, Mode, Push, TurnStatus};
 use crate::notes::Note;
 use crate::once::to_the_end;
@@ -400,8 +401,8 @@ impl Core {
     async fn write_digest(self: &Arc<Self>, project: &str, folder: &Path) -> Result<()> {
         let last = self.lock().store.digest(project)?;
         let (material, chats, seq) = self.material(project, folder, &last).await?;
-        let (account, model) = self.who_writes().context(nobody_writes())?;
-        let said = self.ask_once(&account, model, &format!("{TASK}\n\n<material>\n{material}\n</material>")).await?;
+        let (account, mind) = self.who_writes().context(nobody_writes())?;
+        let said = self.ask_once(&account, mind, &format!("{TASK}\n\n<material>\n{material}\n</material>")).await?;
         let said = read(&said, "lately").context(not_understood())?;
         let inner = self.lock();
         // The person may have changed something while it was being written.
@@ -411,7 +412,7 @@ impl Core {
 
     /// The choice of the person, or the smallest model of a subscription that is signed in. For everything that is written
     /// without being asked.
-    pub(crate) fn who_writes(&self) -> Option<(AccountRef, Option<String>)> {
+    pub(crate) fn who_writes(&self) -> Option<(AccountRef, Mind)> {
         let ready: Vec<_> =
             self.state().ok()?.accounts.into_iter().filter(|account| account.status == AccountStatus::Ready).collect();
         let chosen = self.setting("digest");
@@ -419,27 +420,22 @@ impl Core {
         if let Some((account, model)) = chosen
             && ready.iter().any(|known| known.id == account)
         {
-            return Some((AccountRef::parse(account).ok()?, model.map(str::to_owned)));
+            let account = ready.iter().find(|known| known.id == account)?;
+            return Some((AccountRef::parse(&account.id).ok()?, mind::lightly(account, model)));
         }
-        let small = [(Provider::Claude, "haiku"), (Provider::Antigravity, "low"), (Provider::Codex, "mini")];
-        small.into_iter().find_map(|(provider, name)| {
+        let order = [Provider::Claude, Provider::Antigravity, Provider::Codex];
+        order.into_iter().find_map(|provider| {
             let account =
                 ready.iter().filter(|account| account.provider == provider).min_by_key(|account| !account.own)?;
-            let model = account.models.iter().find(|model| model.id.contains(name)).map(|model| model.id.clone());
-            Some((AccountRef::parse(&account.id).ok()?, model))
+            Some((AccountRef::parse(&account.id).ok()?, mind::lightly(account, mind::smallest(account))))
         })
     }
 
     /// One question to a model, without tools and without a trace.
-    pub(crate) async fn ask_once(
-        self: &Arc<Self>,
-        account: &AccountRef,
-        model: Option<String>,
-        text: &str,
-    ) -> Result<String> {
+    pub(crate) async fn ask_once(self: &Arc<Self>, account: &AccountRef, mind: Mind, text: &str) -> Result<String> {
         let _at_work = self.at_work();
         let mut run = self.command(account)?;
-        // Writing down what is there takes no long thinking, and that costs several times as much as the words. A version of
+        // Writing down what is there takes no long thinking, and that costs several times as much as the words (`mind::lightly`). A version of
         // Claude Code that does not know the name only thinks longer.
         run.env("CLAUDE_CODE_EFFORT_LEVEL", "low");
         let launch = Launch {
@@ -447,7 +443,7 @@ impl Core {
             run,
             folder: self.quiet_folder().to_owned(),
             more: Vec::new(),
-            model,
+            mind,
             mode: Mode::Ask,
             fence: Default::default(),
             gate: None,
@@ -530,7 +526,7 @@ impl Core {
                             let what = about.iter().chain([title]).cloned().collect::<Vec<_>>().join(": ");
                             format!("({name}: {}{})", shorten(&what, 120), if *failed { ", failed" } else { "" })
                         }
-                        Body::Turn { status: TurnStatus::Failed, problem } => {
+                        Body::Turn { status: TurnStatus::Failed, problem, .. } => {
                             format!("(failed: {})", problem.as_deref().unwrap_or(""))
                         }
                         _ => return None,

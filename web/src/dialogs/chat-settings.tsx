@@ -18,6 +18,7 @@ import { useOverlay } from "@/lib/overlay";
 import { SectionLabel } from "@/shell/chat-list";
 import { archive, remove, rename } from "@/state/chat-actions";
 import { putChat, useData } from "@/state/data";
+import { chooseMinds, useMindOf } from "@/state/minds";
 import { chooseMode, useModeOf } from "@/state/modes";
 import { readMode } from "@/state/new-chat";
 import { useSetting } from "@/state/settings";
@@ -239,30 +240,28 @@ function Rename({ chat }: { chat: Chat }) {
 interface MemberRowProps {
   member: Member;
   account: Account | undefined;
-  /** Resolves to whether it has been accepted. An empty value is the program's own choice, or no part at all. */
-  onChange(change: { model?: string; role?: string }): Promise<boolean>;
+  /** Resolves to whether it has been accepted. An empty one is no part at all. */
+  onChange(change: { role: string }): Promise<boolean>;
   children?: ReactNode;
 }
 
 function MemberRow({ member, account, onChange, children }: MemberRowProps) {
   const [leaving, setLeaving] = useState(false);
   const mode = useModeOf()(member);
+  const mind = useMindOf()(member);
   // Shown until the stream brings the same, so the choice does not jump back for a moment.
-  const [chosen, setChosen] = useState<Pick<Settings, "model" | "role">>();
-  const { model, role } = chosen ?? member;
-  useEffect(() => setChosen(undefined), [member.model, member.role]);
+  const [chosen, setChosen] = useState<Pick<Settings, "role">>();
+  const { role } = chosen ?? member;
+  useEffect(() => setChosen(undefined), [member.role]);
   // What a role did to the mode, and whether the person has chosen it by hand. While this dialog is open.
   const [memory, setMemory] = useState<Pick<Settings, "before" | "byHand">>({});
   const choose = async ({ before, byHand, ...next }: Settings) => {
     setMemory({ before, byHand });
     if (next.mode !== mode) chooseMode([member.id], next.mode);
-    if (next.model === model && next.role === role) return;
-    setChosen({ model: next.model, role: next.role });
-    const accepted = await onChange({
-      ...(next.model !== model && { model: next.model ?? "" }),
-      ...(next.role !== role && { role: next.role ?? "" }),
-    });
-    if (!accepted) setChosen(undefined);
+    if (next.model !== mind.model || next.effort !== mind.effort) chooseMinds({ [member.id]: { model: next.model, effort: next.effort } });
+    if (next.role === role) return;
+    setChosen({ role: next.role });
+    if (!(await onChange({ role: next.role ?? "" }))) setChosen(undefined);
   };
   const label = accountLabel(member);
   const name = [providerNames[member.provider], label].filter(Boolean).join(" ");
@@ -284,7 +283,14 @@ function MemberRow({ member, account, onChange, children }: MemberRowProps) {
           {text.settings.remove}
         </Button>
       </div>
-      <MemberSettings name={name} models={account?.models ?? []} value={{ model, role, mode, ...memory }} onChange={choose} />
+      <MemberSettings
+        name={name}
+        provider={member.provider}
+        account={account}
+        keeps={member.keeps}
+        value={{ ...mind, role, mode, ...memory }}
+        onChange={choose}
+      />
       {children}
       {member.later ? <p className="text-small text-muted-foreground">{text.mode.laterOne}</p> : null}
       <Confirm

@@ -59,8 +59,9 @@ more orders: `refuse`, `slow`, `deaf`, `starts`. If you need another behaviour, 
 `gh` is played too: its GitHub is a file (`crates/stand-in/src/github.rs`). The one that plays Whisper understands numbers in a sound
 (`crates/stand-in/src/sound.rs`).
 
-**With the real ones** three files run every Monday on GitHub, with the newest `claude` and `codex` that there are, and by hand after a change in
-how a program is spoken to: `cargo test -p gorynych-core --test real -- --ignored`, `--test real_line` and `--test real_bounds`, each test alone.
+**With the real ones** four files run every Monday on GitHub, with the newest `claude` and `codex` that there are, and by hand after a change in
+how a program is spoken to: `cargo test -p gorynych-core --test real -- --ignored`, `--test real_line`, `--test real_bounds` and
+`--test real_minds`, each test alone.
 They have a home of their own and talk to a small server that plays the model, so there is no login and no limit in them. `GORYNYCH_REAL` names a
 folder with others than those of this Mac, and `GORYNYCH_REAL_ONLY` one of the two.
 

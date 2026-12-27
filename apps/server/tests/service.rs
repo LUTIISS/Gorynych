@@ -518,7 +518,8 @@ async fn open_pages_hear_that_there_is_news_and_a_browser_beside_the_app_leaves_
     let browser = desk.device("Mac").await;
     let mut browser = Stream::open(&desk, &browser, "/api/stream").await;
     let say = |text: &str| {
-        let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask, role: None };
+        let member =
+            NewMember { account_id: "claude/own".into(), model: None, effort: None, mode: Mode::Ask, role: None };
         desk.core.create_chat(&desk.project, &[member], Some(text)).unwrap().id
     };
     for (text, sound) in [("привет", "ready"), ("ошибка", "wrong"), ("команда", "asks")] {
@@ -565,7 +566,13 @@ async fn when_the_page_does_not_open_a_plain_one_says_what_lives_and_shows_every
     let desk = Desk::new().await;
     let mac = desk.device("Mac").await;
     let phone = desk.phone(&Phone::new(1)).await;
-    let member = |account: &str| NewMember { account_id: account.into(), model: None, mode: Mode::Ask, role: None };
+    let member = |account: &str| NewMember {
+        account_id: account.into(),
+        model: None,
+        effort: None,
+        mode: Mode::Ask,
+        role: None,
+    };
     let words = "<script>alert(1)</script> & 'команда'";
     let members = [member("claude/own"), member("codex/own")];
     let chat = desk.core.create_chat(&desk.project, &members, Some(words)).unwrap();
@@ -629,7 +636,7 @@ async fn when_the_page_does_not_open_a_plain_one_says_what_lives_and_shows_every
 async fn on_the_plain_page_somebody_who_waits_gets_a_yes_and_is_stopped() {
     let desk = Desk::new().await;
     let mac = desk.device("Mac").await;
-    let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask, role: None };
+    let member = NewMember { account_id: "claude/own".into(), model: None, effort: None, mode: Mode::Ask, role: None };
     let chat = desk.core.create_chat(&desk.project, &[member], Some("команда")).unwrap();
     let place = format!("/state/chat/{}", chat.id);
     let wait = async {
@@ -737,7 +744,8 @@ async fn a_phone_can_ask_for_a_copy_but_only_the_mac_brings_something_back_or_ch
     let desk = Desk::new().await;
     let mac = desk.device("Mac").await;
     let phone = desk.phone(&Phone::new(7)).await;
-    let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Program, role: None };
+    let member =
+        NewMember { account_id: "claude/own".into(), model: None, effort: None, mode: Mode::Program, role: None };
     let chat = desk.core.create_chat(&desk.project, &[member], None).unwrap();
     desk.core.change_chat(&chat.id, &ChatChange { title: Some("Вход".into()), ..ChatChange::default() }).unwrap();
 
@@ -962,6 +970,35 @@ async fn how_far_agents_go_is_set_everywhere_in_a_project_and_with_a_new_chat() 
         (answer.status, &answer.body["problem"]),
         (StatusCode::UNPROCESSABLE_ENTITY, &json!("На это уже ответили"))
     );
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_model_and_its_effort_are_chosen_with_a_chat_and_for_one_member_and_all_can_go_back_to_the_usual() {
+    let desk = Desk::new().await;
+    let phone = desk.phone(&Phone::new(1)).await;
+    let send = async |method: &str, path: &str, body: Value| {
+        desk.changes_outside(Request::builder().method(method).uri(path), &phone, body).await
+    };
+    let members =
+        json!([{ "accountId": "claude/own", "model": "opus", "effort": "max" }, { "accountId": "codex/own" }]);
+    let new = json!({ "key": "k", "projectId": desk.project, "members": members });
+    let chat = send("POST", "/api/chats", new).await.body;
+    let claude = chat["members"][0].clone();
+    assert_eq!((&claude["model"], &claude["effort"]), (&json!("opus"), &json!("max")));
+    assert!(chat["members"][1].get("effort").is_none(), "as usual is said by saying nothing");
+
+    let path = format!("/api/members/{}", claude["id"].as_str().unwrap());
+    let changed = send("PATCH", &path, json!({ "effort": "low" })).await.body;
+    assert_eq!((&changed["model"], &changed["effort"]), (&json!("opus"), &json!("low")), "the other one stays");
+    let had = send("POST", "/api/minds/everywhere", json!({ "provider": "claude" })).await.body;
+    assert_eq!(had, json!([{ "id": claude["id"], "model": "opus", "effort": "low" }]));
+    let member = async || desk.look(&phone, "/api/state").await.body["chats"][0]["members"][0].clone();
+    assert!(member().await.get("effort").is_none() && member().await.get("model").is_none());
+    assert_eq!(send("POST", "/api/minds/back", had).await.status, StatusCode::OK);
+    assert_eq!(member().await["effort"], "low");
+    let back = send("PATCH", &path, json!({ "effort": "", "model": "" })).await.body;
+    assert!(back.get("effort").is_none() && back.get("model").is_none(), "empty is as usual: {back}");
+    assert!(send("POST", "/api/minds/everywhere", json!({ "provider": "nobody" })).await.status.is_client_error());
 }
 
 #[test(flavor = "multi_thread")]

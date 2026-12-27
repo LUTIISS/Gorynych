@@ -57,6 +57,7 @@ pub mod log;
 mod login;
 pub mod made;
 mod member;
+pub mod mind;
 pub mod model;
 mod moving;
 mod names;

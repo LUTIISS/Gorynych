@@ -16,7 +16,7 @@ use tokio::test;
 fn ends(desk: &Desk, chat: &Chat) -> Vec<String> {
     let events = desk.core.events(&chat.id, None, 100).unwrap().0.into_iter();
     let end = |event: ChatEvent| match event.body {
-        Body::Turn { status, problem } => Some(problem.unwrap_or_else(|| format!("{status:?}"))),
+        Body::Turn { status, problem, .. } => Some(problem.unwrap_or_else(|| format!("{status:?}"))),
         _ => None,
     };
     events.filter_map(end).collect()

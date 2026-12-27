@@ -38,6 +38,7 @@ import type {
   History,
   HistoryChanges,
   Found,
+  HadMind,
   Health,
   Hello,
   InsideCopy,
@@ -314,9 +315,14 @@ export const changeLearned = (change: Learning) => request<Reply[]>("PATCH", "/a
 export const addMember = (chatId: string, member: NewMember) =>
   request<Member>("POST", `/api/chats/${id(chatId)}/members`, { body: member });
 
-/** An empty role ends the part. */
-export const changeMember = (memberId: string, change: { model?: string; mode?: Mode; role?: string }) =>
+/** An empty role ends the part, and an empty model or effort is as usual. */
+export const changeMember = (memberId: string, change: { model?: string; effort?: string; mode?: Mode; role?: string }) =>
   request<Member>("PATCH", `/api/members/${id(memberId)}`, { body: change });
+
+/** Nobody of this program has a model or an effort of its own any more. Gives what they had. */
+export const mindsEverywhere = (provider: Provider) => request<HadMind[]>("POST", "/api/minds/everywhere", { body: { provider } });
+
+export const mindsBack = (had: HadMind[]) => request("POST", "/api/minds/back", { body: had });
 
 export const addRole = (role: Omit<Role, "id">) => request<Role>("POST", "/api/roles", { body: role });
 

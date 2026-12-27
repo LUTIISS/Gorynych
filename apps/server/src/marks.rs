@@ -89,9 +89,9 @@ impl Mark {
         // It leads to a subscription, and those of the other Mac are not here.
         member.account_id = format!("{}{}", self.0, member.provider.key());
         shortened(&mut member.account_name, LONGEST_TITLE);
-        for words in [&mut member.model, &mut member.suggestion].into_iter().flatten() {
-            shortened(words, LONGEST_TITLE);
-        }
+        let works = member.works.iter_mut().flat_map(|works| [&mut works.model, &mut works.effort]);
+        let said = [&mut member.model, &mut member.effort, &mut member.suggestion].into_iter().chain(works);
+        said.flatten().for_each(|words| shortened(words, LONGEST_TITLE));
         member.role = member.role.take().and_then(|mut role| self.put_on(&mut role).map(|()| role));
         Some(())
     }
@@ -164,6 +164,12 @@ impl Mark {
             }
             // With it the files over there could be put back once more, and that is done where they lie.
             Body::Returned { moment, .. } => *moment = None,
+            Body::Turn { works: Some(works), .. } => {
+                [Some(&mut works.model), works.effort.as_mut()]
+                    .into_iter()
+                    .flatten()
+                    .for_each(|words| shortened(words, LONGEST_TITLE));
+            }
             Body::Answer { .. } | Body::Tool { .. } | Body::Read { .. } | Body::Turn { .. } | Body::Note { .. } => {}
         }
         Some(event)

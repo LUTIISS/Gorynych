@@ -45,6 +45,15 @@ export async function choose(page: Page, name: string, option: string) {
   await page.getByRole("option", { name: new RegExp(`^${option}`) }).click();
 }
 
+/** The model of one member, where several of them are set up. */
+export async function chooseModel(page: Page, name: string, model: string) {
+  await page.getByRole("button", { name: new RegExp(`^${word("Модель и сколько думать", "Model and effort")}: ${name}:`) }).click();
+  const panel = page.getByRole("dialog", { name: word("Модель и сколько думать", "Model and effort") });
+  await panel.getByRole("radio", { name: new RegExp(`^${model.replaceAll(".", "\\.")}`) }).check();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+}
+
 /** Opens all that a list can be narrowed by: a menu, or a sheet on a phone. */
 export const openFilters = (page: Page) =>
   page.getByRole("main").getByRole("button", { name: word("Фильтры", "Filters"), exact: true }).click();

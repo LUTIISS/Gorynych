@@ -72,7 +72,7 @@ export function whyOfRust(text: string): string {
 const PACKAGES = { claude: "@anthropic-ai/claude-code", codex: "@openai/codex" };
 type Program = keyof typeof PACKAGES;
 /** The files of tests that start the real ones, in crates/core/tests. */
-export const FILES = ["real", "real_line", "real_bounds"];
+export const FILES = ["real", "real_line", "real_bounds", "real_minds"];
 
 /** The newest of both, beside those that this Mac has. Of all the scripts that packages bring only one runs: it lays `claude` into its place. */
 function fetchThem(): string {

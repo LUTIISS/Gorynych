@@ -400,7 +400,7 @@ impl Core {
         };
         ends.for_each(|at| add(at, None, None, None));
         for event in self.lock().store.failures(&since)? {
-            if let Body::Turn { status: TurnStatus::Failed, problem: Some(problem) } = event.body
+            if let Body::Turn { status: TurnStatus::Failed, problem: Some(problem), .. } = event.body
                 // What broke off with the app and went on by itself is told once, with the end of the app.
                 && !ends::went_on(&problem)
             {

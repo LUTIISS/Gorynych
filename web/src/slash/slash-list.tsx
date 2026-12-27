@@ -1,20 +1,19 @@
 import type { MouseEvent, ReactNode } from "react";
-import type { Skill } from "@/api/types";
 import { Marked } from "@/components/marked";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { useChoice } from "@/lib/use-choice";
 import { marksOf } from "@/lib/words";
-import { origins } from "@/slash/find";
+import { type Callable, shelves } from "@/slash/find";
 import { text } from "@/text";
 
 interface SlashListProps {
-  skills: Skill[];
+  skills: Callable[];
   /** What has been typed of a name. With letters the best comes first, whatever shelf it is from. */
   letters: string;
   choice: ReturnType<typeof useChoice>;
-  onTake(skill: Skill): void;
+  onTake(skill: Callable): void;
   isLoading: boolean;
   problem?: string;
   onRetry(): void;
@@ -28,7 +27,7 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
 /** What can be called, over the field. The focus stays in the field, and the arrows move the choice here. */
 export function SlashList({ skills, letters, choice, onTake, isLoading, problem, onRetry, isMixed }: SlashListProps) {
   const words = text.slash;
-  const row = (skill: Skill) => {
+  const row = (skill: Callable) => {
     const place = skills.indexOf(skill);
     return (
       <li
@@ -61,7 +60,7 @@ export function SlashList({ skills, letters, choice, onTake, isLoading, problem,
       >
         {letters
           ? skills.map(row)
-          : origins.map((from) => (
+          : shelves.map((from) => (
               <Shelf key={from} label={words.from[from]}>
                 {skills.filter((skill) => skill.from === from).map(row)}
               </Shelf>
@@ -109,7 +108,7 @@ function Shelf({ label, children }: { label: string; children: ReactNode[] }) {
 }
 
 /** The name, what can be written after it, and one line about what it does. On a phone the line goes below. */
-function SkillLine({ skill, letters = "", side }: { skill: Skill; letters?: string; side?: string }) {
+function SkillLine({ skill, letters = "", side }: { skill: Callable; letters?: string; side?: string }) {
   const { name, hint, description } = skill;
   return (
     <span className="flex min-w-0 flex-1 gap-x-4 max-md:flex-col md:items-baseline">

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use anyhow::Result;
 use rusqlite::{OptionalExtension as _, Row, params};
 
+use super::members::MIND;
 use super::own::{draft_of, gone_on_of};
 use super::{EVENT, SAID, Store, Writing, event, now};
 use crate::brief::Brief;
@@ -332,7 +333,7 @@ impl Writing<'_> {
         self.db.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
         self.db.execute("DELETE FROM turn WHERE seq IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
         // What is noted under the names of its members: where their conversations lie on the disk is among it.
-        for about in [&draft_of(""), &gone_on_of(""), crate::sessions::TERMINAL, crate::sessions::RETOLD] {
+        for about in [&draft_of(""), &gone_on_of(""), MIND, crate::sessions::TERMINAL, crate::sessions::RETOLD] {
             self.db
                 .execute("DELETE FROM own WHERE name IN (SELECT ?2 || id FROM member WHERE chat = ?1)", [id, about])?;
         }

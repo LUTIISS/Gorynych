@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::bounds::Fence;
 use crate::gate;
+use crate::mind::Mind;
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -52,6 +53,8 @@ pub struct Codex {
     before: HashMap<String, String>,
     /// Calls that somebody has said yes to at the gate. It may ask about them once more, to leave its sandbox with them.
     allowed: HashSet<String>,
+    /// Another model or effort, to be said with the next message.
+    thinks: Mind,
 }
 
 #[derive(Clone, Copy)]
@@ -87,8 +90,17 @@ impl Codex {
             // The chat has all of it. A long one would not fit into one message.
             open["excludeTurns"] = json!(true);
         }
-        if let Some(model) = &launch.model {
+        if let Some(model) = &launch.mind.model {
             open["model"] = json!(model);
+        }
+        // Said with the settings, an effort alone would take a conversation away from the model that it has worked with, to the usual one: tried
+        // with 0.178.0. So there it is said with the message.
+        let keeps_its_model = launch.session.is_some() && launch.mind.model.is_none();
+        let mut thinks = Mind::default();
+        match &launch.mind.effort {
+            Some(effort) if keeps_its_model => thinks.effort = Some(effort.clone()),
+            Some(effort) => open["config"]["model_reasoning_effort"] = json!(effort),
+            None => {}
         }
         if launch.is_bare {
             open["ephemeral"] = json!(true);
@@ -146,6 +158,7 @@ impl Codex {
             is_guarded: launch.gate.as_ref().is_some_and(gate::Way::is_open),
             before: HashMap::new(),
             allowed: HashSet::new(),
+            thinks,
         }
     }
 
@@ -217,9 +230,12 @@ impl Codex {
                 self.open(io);
             }
             (Request::Open, None) => {
-                let thread = &message["result"]["thread"];
+                let (result, thread) = (&message["result"], &message["result"]["thread"]);
                 self.thread = thread["id"].as_str().map(str::to_owned);
                 io.out.extend(self.thread.clone().map(Out::Session));
+                if self.thinks == Mind::default() {
+                    works_with(&result["model"], &result["reasoningEffort"], io);
+                }
                 io.out.extend(thread["path"].as_str().map(|path| Out::KeptIn(path.into())));
                 if std::mem::take(&mut self.stopping) {
                     self.held.clear();
@@ -460,6 +476,13 @@ impl Codex {
                     io.out.push(Out::AskGone(id));
                 }
             }
+            // After a message that has brought another one.
+            "thread/settings/updated" => {
+                let now = &params["threadSettings"];
+                works_with(&now["model"], &now["effort"], io);
+            }
+            // Its service has given the answer to another model. The shape is that of `codex app-server generate-ts` 0.178.0.
+            "model/rerouted" => works_with(&params["toModel"], &Value::Null, io),
             "account/rateLimits/updated" => {
                 let windows = limits(&params["rateLimits"]);
                 if !windows.is_empty() {
@@ -533,8 +556,18 @@ impl Protocol for Codex {
             return self.call("thread/compact/start", json!({ "threadId": thread }), Request::Turn, io);
         }
         let name = format!("{OURS}{}", Uuid::new_v4());
-        let params = json!({ "threadId": thread, "clientUserMessageId": name, "input": Self::input(message) });
+        let mut params = json!({ "threadId": thread, "clientUserMessageId": name, "input": Self::input(message) });
+        let Mind { model, effort } = std::mem::take(&mut self.thinks);
+        for (name, value) in [("model", model), ("effort", effort)] {
+            params.as_object_mut().expect("it is one").extend(value.map(|value| (name.to_owned(), json!(value))));
+        }
         self.call("turn/start", params, Request::Turn, io);
+    }
+
+    /// "For this turn and subsequent turns."
+    fn think(&mut self, mind: Mind, _io: &mut Io) {
+        self.thinks =
+            Mind { model: mind.model.or(self.thinks.model.take()), effort: mind.effort.or(self.thinks.effort.take()) };
     }
 
     /// Under a name that says that it is ours, as with any other message.
@@ -621,6 +654,13 @@ impl Protocol for Codex {
             _ => json!({ "decision": if allow { "accept" } else { "decline" } }),
         };
         io.write.push(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    }
+}
+
+fn works_with(model: &Value, effort: &Value, io: &mut Io) {
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    if model.is_string() {
+        io.out.push(Out::Works(Mind { model: text(model), effort: text(effort) }));
     }
 }
 
@@ -777,7 +817,7 @@ mod tests {
             provider: Provider::Codex,
             run: tokio::process::Command::new("codex"),
             folder: "/Users/you/shop".into(),
-            model: None,
+            mind: Mind::default(),
             mode,
             fence: Fence::default(),
             gate: None,
@@ -905,6 +945,62 @@ mod tests {
     fn a_recorded_stop_is_not_a_failure() {
         let (out, _) = play("interrupt", Mode::Program, |_, _, _| {});
         assert_eq!(out.last(), Some(&Out::Turn(TurnStatus::Stopped, None)));
+    }
+
+    fn mind(model: &str, effort: &str) -> Mind {
+        let some = |word: &str| (!word.is_empty()).then(|| word.to_owned());
+        Mind { model: some(model), effort: some(effort) }
+    }
+
+    #[test]
+    fn another_effort_goes_with_the_next_message_and_codex_says_what_it_works_with() {
+        let to = Launch { mind: mind("", "low"), ..launch(None, Mode::Ask) };
+        let (mut codex, mut io) = (Codex::new(&to), Io::default());
+        codex.hello(&to, &mut io);
+        let mut said = recorded("effort").into_iter();
+        for message in said.by_ref() {
+            codex.read(&message, &mut io);
+            if message["id"] == 2 {
+                break;
+            }
+        }
+        let opens = io.write.iter().find(|sent| sent["method"] == "thread/start").unwrap();
+        assert_eq!(opens["params"]["config"]["model_reasoning_effort"], "low");
+        assert!(io.out.contains(&Out::Works(mind("a-model", "low"))), "{:?}", io.out);
+        codex.think(mind("", "high"), &mut io);
+        codex.say("Say: the pot cooks.".to_owned().into(), &mut io);
+        let asked = &io.write.last().unwrap()["params"];
+        assert_eq!((&asked["effort"], &asked["model"]), (&json!("high"), &Value::Null), "only what is another one");
+        io.out.clear();
+        said.for_each(|message| codex.read(&message, &mut io));
+        assert_eq!(io.out[0], Out::Works(mind("a-model", "high")));
+        assert_eq!(
+            (texts(&io.out).as_str(), io.out.last()),
+            ("The pot cooks.", Some(&Out::Turn(TurnStatus::Done, None)))
+        );
+        // And it counts for those that follow, so nobody says it again.
+        codex.say("Again.".to_owned().into(), &mut io);
+        assert_eq!(io.write.last().unwrap()["params"]["effort"], Value::Null);
+    }
+
+    /// Tried with Codex 0.178.0 on 2026-12-27, with a model that only pretends: `thread/resume` with an effort among the settings and without a model
+    /// goes on with the usual model, and not with that of the conversation.
+    #[test]
+    fn an_effort_alone_does_not_take_a_conversation_away_from_its_model() {
+        let to = Launch { mind: mind("", "max"), ..launch(Some("old"), Mode::Ask) };
+        let (mut codex, mut io) = (Codex::new(&to), Io::default());
+        codex.hello(&to, &mut io);
+        codex.say("Go on.".to_owned().into(), &mut io);
+        codex.read(&json!({"id":1,"result":{}}), &mut io);
+        assert_eq!(io.write.last().unwrap()["params"]["config"], Value::Null);
+        let answer = json!({"id":2,"result":{"thread":{"id":"old"},"model":"gpt-6-luna","reasoningEffort":"low"}});
+        codex.read(&answer, &mut io);
+        assert_eq!(io.out, [Out::Session("old".into())], "what it had until now is not what was wanted");
+        let asked = &io.write.last().unwrap()["params"];
+        assert_eq!((&asked["effort"], &asked["model"]), (&json!("max"), &Value::Null));
+        let rerouted = json!({"method":"model/rerouted","params":{"threadId":"old","turnId":"t","fromModel":"gpt-6-luna","toModel":"gpt-5.5","reason":"highRiskCyberActivity"}});
+        codex.read(&rerouted, &mut io);
+        assert_eq!(io.out.last(), Some(&Out::Works(mind("gpt-5.5", ""))));
     }
 
     // The shapes of the next two were recorded with Codex 0.178.0 on 2026-12-24.

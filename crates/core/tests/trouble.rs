@@ -56,14 +56,13 @@ async fn a_conversation_outlives_a_login_that_has_run_out() {
     desk.turns(&[&id]).await;
     let refuse = home_of_antigravity().join("refuse");
     std::fs::write(&refuse, "").unwrap();
-    // Another model is a new start of the program.
-    desk.core.change_member(&id, Some(Some("gemini-b".into())), None).unwrap();
+    desk.falls(&chat).await;
     desk.say(&chat, "привет");
     assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Failed);
     std::fs::remove_file(&refuse).unwrap();
     desk.say(&chat, "который раз");
     desk.turns(&[&id]).await;
-    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "раз 2", "it is the same conversation");
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "раз 3", "it is the same conversation");
 }
 
 #[test(flavor = "multi_thread")]
@@ -106,7 +105,7 @@ async fn a_stop_is_heard_while_a_lost_conversation_is_replaced() {
     let id = chat.members[0].id.clone();
     desk.say(&chat, "привет");
     desk.turns(&[&id]).await;
-    desk.core.change_member(&id, Some(Some("haiku".into())), None).unwrap();
+    desk.falls(&chat).await;
     for file in std::fs::read_dir(desk.data.join("accounts/claude/x")).unwrap().flatten() {
         if file.file_name().to_string_lossy().starts_with("talk-") {
             std::fs::remove_file(file.path()).unwrap();

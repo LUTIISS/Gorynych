@@ -40,11 +40,11 @@ async fn every_program_tells_who_is_signed_in_and_what_is_left() {
     assert_eq!(claude.models[0].name, "Opus");
     assert!(claude.sign_in_ends.is_some());
     let codex = checked(&mut desk, "codex/own").await;
-    assert_eq!((codex.plan.as_deref(), codex.limits[0].used, codex.models.len()), (Some("Plus"), 12.0, 1));
+    assert_eq!((codex.plan.as_deref(), codex.limits[0].used, codex.models.len()), (Some("Plus"), 12.0, 2));
     let google = checked(&mut desk, "antigravity/own").await;
     assert_eq!(
         (google.email.as_deref(), google.limits[0].used.round(), google.models.len()),
-        (Some("g@example.com"), 60.0, 2)
+        (Some("g@example.com"), 60.0, 3)
     );
 }
 

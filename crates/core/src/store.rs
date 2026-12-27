@@ -834,7 +834,7 @@ mod tests {
             "nobody knows the places of old answers"
         );
 
-        let end = Body::Turn { status: TurnStatus::Done, problem: None };
+        let end = Body::Turn { status: TurnStatus::Done, problem: None, works: None };
         let end = store.write(|to| to.add_event("c", Some("m"), &end)).unwrap().seq;
         store.write(|to| to.keep_place(&member, end, None)).unwrap();
         assert_eq!((store.knew(end).unwrap(), store.has_answered_in("m", "s", end - 1).unwrap()), (None, true));
@@ -1006,7 +1006,7 @@ mod tests {
         };
         let full = "CREATE TRIGGER full BEFORE UPDATE OF busy ON member BEGIN SELECT RAISE(ABORT, 'no room'); END;";
         store.db.execute_batch(full).unwrap();
-        let end = [Body::Turn { status: TurnStatus::Done, problem: None }];
+        let end = [Body::Turn { status: TurnStatus::Done, problem: None, works: None }];
         let place =
             |to: &Writing| to.member("m").unwrap().map(|member| MemberRow { session: Some("s".into()), ..member });
         let with: With = Arc::new(move |to, end| {

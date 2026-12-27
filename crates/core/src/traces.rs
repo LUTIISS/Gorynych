@@ -240,7 +240,7 @@ mod tests {
             light: false,
         };
         let done = Body::AskDone { id: "q".into(), allowed: true, answers: None, withdrawn: false, auto: false };
-        let turn = || Body::Turn { status: TurnStatus::Done, problem: None };
+        let turn = || Body::Turn { status: TurnStatus::Done, problem: None, works: None };
         let events = [
             event(1, None, "10:00", user(&["a", "b"])),
             // Both work at the same time.

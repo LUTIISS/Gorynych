@@ -863,7 +863,7 @@ mod tests {
     #[test]
     fn the_words_before_an_edit_say_why_and_those_after_it_when_there_were_none() {
         let turn = |seq, member| {
-            event(seq, Some(member), Body::Turn { status: crate::model::TurnStatus::Done, problem: None })
+            event(seq, Some(member), Body::Turn { status: crate::model::TurnStatus::Done, problem: None, works: None })
         };
         let told = told(&[
             answer(

@@ -254,6 +254,27 @@ async fn on_a_new_mac_everything_is_there_from_the_first_day_and_goes_again_with
     assert!(mac.core.profile().unwrap().taken.is_none() && mac.core.put_profile_back().is_err());
 }
 
+/// Up to 0.15 the model stood only beside whom the person takes most often, and there was no effort.
+#[test(flavor = "multi_thread")]
+async fn a_profile_from_an_older_version_brings_the_usual_models_along() {
+    let desk = somebody().await;
+    let packed = desk.core.profile_file(&BTreeSet::new()).unwrap();
+    let usual = json!([{ "provider": "claude", "model": "opus" }, { "provider": "codex" }]);
+    let old = rewritten(&packed, |paper| paper["settings"]["usual"] = usual);
+    let mac = NewMac::new();
+    let inside = mac.core.look_into_profile(&old).unwrap();
+    mac.core.take_profile(&all(&inside)).unwrap();
+    assert_eq!(mac.core.setting("minds"), Some(json!({ "claude": { "model": "opus" } })));
+    mac.core.put_profile_back().unwrap();
+    assert_eq!(mac.core.setting("minds"), None);
+
+    // One that knows it by itself says it better.
+    let new = rewritten(&old, |paper| paper["settings"]["minds"] = json!({ "claude": { "effort": "max" } }));
+    let inside = mac.core.look_into_profile(&new).unwrap();
+    mac.core.take_profile(&all(&inside)).unwrap();
+    assert_eq!(mac.core.setting("minds"), Some(json!({ "claude": { "effort": "max" } })));
+}
+
 #[test(flavor = "multi_thread")]
 async fn what_is_here_already_is_not_asked_about_and_what_differs_is_the_choice_of_the_person() {
     let desk = somebody().await;

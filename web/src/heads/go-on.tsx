@@ -63,7 +63,7 @@ async function handOver(chat: Chat, left: Member, to: Account, words: string) {
   const isSame = to.provider === left.provider;
   const next =
     chat.members.find(({ accountId }) => accountId === to.id) ??
-    (await addMember(chat.id, { accountId: to.id, model: isSame ? left.model : undefined, mode: left.mode, role: left.role }));
+    (await addMember(chat.id, { accountId: to.id, ...(isSame && { model: left.model, effort: left.effort }), mode: left.mode, role: left.role }));
   if (chat.check?.by === left.id) putChat(await changeChat(chat.id, { check: { ...chat.check, by: next.id } }));
   await sendMessage(chat.id, words, [next.id]);
   // After it: whoever is free would begin with the line.

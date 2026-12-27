@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::gate;
+use crate::mind::Mind;
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -44,6 +45,8 @@ pub struct Claude {
     skills: Option<HashSet<String>>,
     /// Those of folders further below, that were looked into before it was started.
     below: BTreeSet<String>,
+    /// What it works with, as it has said itself.
+    works: Mind,
 }
 
 struct Ask {
@@ -70,6 +73,7 @@ impl Claude {
             allowed: HashSet::new(),
             skills: None,
             below: BTreeSet::new(),
+            works: Mind::default(),
         }
     }
 
@@ -141,7 +145,25 @@ impl Claude {
         }
     }
 
+    /// The answer to `get_settings` (`WORKS`). Of all that is in it only what counts at this moment is looked at.
+    fn works_with(&mut self, applied: &Value, io: &mut Io) {
+        let Some(model) = applied["model"].as_str() else { return };
+        self.works = Mind { model: Some(model.to_owned()), effort: applied["effort"].as_str().map(str::to_owned) };
+        io.out.push(Out::Works(self.works.clone()));
+    }
+
+    /// Another model has answered than the one it said, maybe because that one is overloaded or its limit is spent. How hard that one thinks
+    /// it does not say.
+    fn answers_as(&mut self, model: &Value, io: &mut Io) {
+        let Some(model) = model.as_str().filter(|model| !model.starts_with('<')) else { return };
+        if self.works.model.as_deref().is_some_and(|known| known != model) {
+            self.works = Mind { model: Some(model.to_owned()), effort: None };
+            io.out.push(Out::Works(self.works.clone()));
+        }
+    }
+
     fn assistant(&mut self, message: &Value, io: &mut Io) {
+        self.answers_as(&message["model"], io);
         let known = message["id"].as_str().is_some_and(|id| self.streamed.contains(id));
         for block in message["content"].as_array().into_iter().flatten() {
             match block["type"].as_str() {
@@ -252,8 +274,11 @@ impl Protocol for Claude {
         .map(String::from)
         .into();
         let mut add = |name: &str, value: &str| arguments.extend([name.to_owned(), value.to_owned()]);
-        if let Some(model) = &launch.model {
+        if let Some(model) = &launch.mind.model {
             add("--model", model);
+        }
+        if let Some(effort) = &launch.mind.effort {
+            add("--effort", effort);
         }
         if let Some(mode) = name_of(launch.mode) {
             add("--permission-mode", mode);
@@ -312,7 +337,12 @@ impl Protocol for Claude {
         arguments
     }
 
-    fn hello(&mut self, _launch: &Launch, _io: &mut Io) {}
+    /// It does not say by itself how hard it thinks. Asked for it answers at once, without the net and before the first message.
+    fn hello(&mut self, launch: &Launch, io: &mut Io) {
+        if !launch.is_bare {
+            self.request(WORKS, json!({ "subtype": "get_settings" }), io);
+        }
+    }
 
     fn read(&mut self, message: &Value, io: &mut Io) {
         // A helper that Claude has started inside its answer talks to Claude, not to the person.
@@ -363,7 +393,11 @@ impl Protocol for Claude {
             }
             Some("control_response") => {
                 let answer = &message["response"];
-                let is_about_mode = answer["request_id"].as_str().is_some_and(|id| id.starts_with(MODE));
+                let is_about = |what: &str| answer["request_id"].as_str().is_some_and(|id| id.starts_with(what));
+                if is_about(WORKS) {
+                    self.works_with(&answer["response"]["applied"], io);
+                }
+                let is_about_mode = is_about(MODE);
                 self.changing = self.changing.saturating_sub(is_about_mode.into());
                 if is_about_mode && answer["subtype"] == "error" {
                     let said = answer["error"].as_str().unwrap_or_default();
@@ -430,6 +464,17 @@ impl Protocol for Claude {
     fn mode(&mut self, mode: Mode, io: &mut Io) {
         self.changing += 1;
         self.request(MODE, json!({ "subtype": "set_permission_mode", "mode": name_of(mode) }), io);
+    }
+
+    /// Both count for the message right behind them, and the model need not be looked up in the net first, as with `set_model`. The conversation is
+    /// not read anew for another effort: recorded with 2.1.332 on 2026-12-27, 40 tokens were new and 21,687 came out of the cache.
+    fn think(&mut self, mind: Mind, io: &mut Io) {
+        let mut settings = json!({});
+        for (name, value) in [("model", mind.model), ("effortLevel", mind.effort)] {
+            settings.as_object_mut().expect("it is one").extend(value.map(|value| (name.to_owned(), json!(value))));
+        }
+        self.request("think-", json!({ "subtype": "apply_flag_settings", "settings": settings }), io);
+        self.request(WORKS, json!({ "subtype": "get_settings" }), io);
     }
 
     /// The same rules as at its start, from this moment on. The hook of `gate.rs` has to wait for the next start. Tried with 2.1.332 on
@@ -575,6 +620,7 @@ fn need(tool: &str, input: &Value) -> Need {
 }
 
 const MODE: &str = "mode-";
+const WORKS: &str = "works-";
 
 /// `None` leaves it to the settings of the program.
 fn name_of(mode: Mode) -> Option<&'static str> {
@@ -673,7 +719,7 @@ mod tests {
             provider: Provider::Claude,
             run: tokio::process::Command::new("claude"),
             folder: "/p".into(),
-            model: Some("opus".into()),
+            mind: Mind { model: Some("opus".into()), effort: Some("max".into()) },
             mode,
             fence: Fence::default(),
             gate: None,
@@ -1003,6 +1049,51 @@ mod tests {
             old.contains("--resume s1") && old.contains("--permission-mode default") && old.contains("--model opus")
         );
         assert!(!old.contains("--session-id"));
+    }
+
+    /// Recorded with Claude Code 2.1.332 on 2026-12-27: `system/init` names the model and says nothing about the effort.
+    #[test]
+    fn it_is_asked_what_it_works_with_and_told_another_effort_without_a_new_start() {
+        let to = launch(None, Mode::Ask);
+        assert!(claude().arguments(&to).join(" ").contains("--model opus --effort max"));
+        let (mut claude, mut io) = (claude(), Io::default());
+        claude.hello(&to, &mut io);
+        let asked = io.write.remove(0);
+        assert_eq!(asked["request"], json!({ "subtype": "get_settings" }));
+        let says = |id: &Value, model: &str, effort: Value| {
+            let applied = json!({"model":model,"effort":effort,"advisor":null,"ultracode":false});
+            json!({"type":"control_response","response":{"subtype":"success","request_id":id,
+                "response":{"effective":{"env":{"SECRET":"x"}},"sources":[],"applied":applied}}})
+        };
+        claude.read(&says(&asked["request_id"], "claude-opus-5-5", json!("max")), &mut io);
+        let works = |model: &str, effort: Option<&str>| {
+            Out::Works(Mind { model: Some(model.into()), effort: effort.map(str::to_owned) })
+        };
+        assert_eq!(io.out, [works("claude-opus-5-5", Some("max"))]);
+
+        io.out.clear();
+        claude.think(Mind { model: None, effort: Some("low".into()) }, &mut io);
+        let [told, asked] = &std::mem::take(&mut io.write)[..] else { panic!("nothing was told") };
+        assert_eq!(told["request"], json!({"subtype":"apply_flag_settings","settings":{"effortLevel":"low"}}));
+        // A model without such a scale.
+        let answer = says(&asked["request_id"], "claude-haiku-4-5-20251001", Value::Null);
+        claude.read(&answer, &mut io);
+        assert_eq!(io.out, [works("claude-haiku-4-5-20251001", None)]);
+
+        // Another one answers in its place, and that is told once. What the program says by itself is said by none.
+        io.out.clear();
+        for model in ["claude-haiku-4-5-20251001", "<synthetic>", "claude-sonnet-5-5", "claude-sonnet-5-5"] {
+            claude.read(
+                &json!({"type":"assistant","message":{"id":"m","model":model,"content":[]},"parent_tool_use_id":null}),
+                &mut io,
+            );
+        }
+        assert_eq!(io.out, [works("claude-sonnet-5-5", None)]);
+        // An older version knows no such question.
+        let error = json!({"type":"control_response","response":{"subtype":"error","request_id":asked["request_id"],"error":"Unsupported"}});
+        let known = io.out.len();
+        claude.read(&error, &mut io);
+        assert_eq!(io.out.len(), known);
     }
 
     /// Recorded with Claude Code 2.1.332 on 2026-12-25: with a rule that asks about every file it asks about these too.

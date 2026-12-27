@@ -42,7 +42,11 @@ export function MemberChips({ to, checker, onToggle }: MemberChipsProps) {
       {...hands}
       role="group"
       aria-label={text.composer.to}
-      className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain @max-md:gap-1"
+      className={cn(
+        "no-scrollbar flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain @max-md:gap-1",
+        // Two have just room enough on the smallest phone, and nothing goes on behind them.
+        chat.members.length > 2 ? "fade-aside" : "@md:fade-aside",
+      )}
     >
       {chat.members.map((member) => (
         <MemberChip

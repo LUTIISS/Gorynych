@@ -4,6 +4,7 @@ import { ModeWords } from "@/components/mode-button";
 import { Switch } from "@/components/ui/switch";
 import { TOUCH, useMedia } from "@/lib/hooks";
 import { allModes } from "@/lib/modes";
+import { MindsSettings } from "@/mind/minds-settings";
 import { Choice } from "@/settings/choice";
 import { Card, Line } from "@/settings/parts";
 import { readMode } from "@/state/new-chat";
@@ -20,6 +21,7 @@ export function ChatsSettings() {
   const isJoined = useIsJoined();
   return (
     <>
+      <MindsSettings />
       <Line id="mode">
         <Choice<Mode>
           label={words.mode}

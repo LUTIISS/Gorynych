@@ -124,7 +124,8 @@ impl Desk {
     }
 
     fn ask(&self, text: &str) -> String {
-        let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask, role: None };
+        let member =
+            NewMember { account_id: "claude/own".into(), model: None, effort: None, mode: Mode::Ask, role: None };
         self.core.create_chat(&self.project, &[member], Some(text)).unwrap().id
     }
 }

@@ -25,14 +25,27 @@ export const NAME_AND_SPACE = /^\/\S*\s?/;
 /** The nearest first, as the core gives them. */
 export const origins = ["project", "yours", "program"] as const satisfies Skill["from"][];
 
+/** What can be called at a field: the skills, and what the field does by itself. */
+export type Callable = Omit<Skill, "from"> & { from: Skill["from"] | "here" };
+export const shelves = ["here", ...origins] as const;
+
 /** From here on a word says enough to look for it in a description. */
 const ENOUGH = 3;
 
+/** What the field does by itself. It is no message, and no agent hears of it. */
+export interface Own {
+  name: string;
+  hint?: string;
+  description: string;
+  /** With what is written behind the name. */
+  run(rest: string): void;
+}
+
 /** The names that begin like that, then those that have it inside, then what is described by it. Equals keep their order. */
-export function findSkills(skills: Skill[], letters: string): Skill[] {
-  if (!letters) return origins.flatMap((from) => skills.filter((skill) => skill.from === from));
+export function findSkills<T extends Pick<Callable, "name" | "description" | "from">>(skills: T[], letters: string): T[] {
+  if (!letters) return shelves.flatMap((from) => skills.filter((skill) => skill.from === from));
   const wanted = plain(letters);
-  const rank = ({ name, description }: Skill) => {
+  const rank = ({ name, description }: T) => {
     const where = plain(name);
     if (where.startsWith(wanted)) return 0;
     if (where.includes(wanted)) return 1;

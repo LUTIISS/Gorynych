@@ -163,7 +163,8 @@ test("a hundred skills open without a wait, and the chosen one is always in sigh
   await page.goto(`${core.url}/chat/safari`);
   await messageBox(page).click();
   await page.keyboard.type("/");
-  await expect(options(page)).toHaveCount(core.skills.length);
+  // And two that the field does by itself: /model and /effort.
+  await expect(options(page)).toHaveCount(core.skills.length + 2);
   await page.keyboard.press("ArrowUp");
   await expect(active(page)).toContainText("/security-review");
   await expect(active(page)).toBeInViewport({ ratio: 1 });

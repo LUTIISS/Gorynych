@@ -115,12 +115,19 @@ impl Desk {
         tokio::time::timeout(PATIENCE, wait).await.unwrap_or_else(|_| panic!("waited too long for {what}"))
     }
 
+    /// Its program is gone, and with the next message another one takes the conversation up. Only for a chat with one member.
+    pub async fn falls(&mut self, chat: &Chat) {
+        self.say(chat, "упади");
+        assert_eq!(self.turns(&[&chat.members[0].id]).await[0].0, TurnStatus::Failed);
+    }
+
     /// Waits until everybody named has finished, and says how each did.
     pub async fn turns(&mut self, members: &[&str]) -> Vec<(TurnStatus, Option<String>)> {
         let mut ends: Vec<Option<(TurnStatus, Option<String>)>> = vec![None; members.len()];
         self.until("the end of an answer", |push| {
-            if let Push::Event { event: ChatEvent { member_id: Some(id), body: Body::Turn { status, problem }, .. } } =
-                push
+            if let Push::Event {
+                event: ChatEvent { member_id: Some(id), body: Body::Turn { status, problem, .. }, .. },
+            } = push
                 && let Some(place) = members.iter().position(|member| member == id)
             {
                 ends[place] = Some((*status, problem.clone()));
@@ -157,5 +164,5 @@ impl Desk {
 }
 
 pub fn member(account: &str) -> NewMember {
-    NewMember { account_id: account.into(), model: None, mode: Mode::Program, role: None }
+    NewMember { account_id: account.into(), model: None, effort: None, mode: Mode::Program, role: None }
 }
