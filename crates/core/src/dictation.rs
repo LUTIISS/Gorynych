@@ -6,6 +6,9 @@
 //! through is lost, and Whisper puts a full stop where there was only a breath. So it always ends in a pause, and it is read
 //! again with what came after. When the same words have come twice, and the second time a sentence ends with them although
 //! others follow, they are written down for good, and the next passage begins in that pause.
+//!
+//! Whoever speaks wants to see their words at once, and many go on for a long time without a pause. So in between there is a glance at
+//! what has come since the last one: it ends in the middle of a word, is only shown, and counts for nothing.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -35,7 +38,7 @@ const BREATH: usize = windows(100);
 const AFTER: usize = windows(700);
 const BEFORE: usize = windows(320);
 /// From here on finished sentences are put aside, so that the last words never have to wait for many others,
-const ENOUGH: usize = windows(12_000);
+const ENOUGH: usize = windows(8_000);
 /// and from here on also what does not look finished, before it is more than Whisper can look at.
 const TOO_MUCH: usize = windows(22_000);
 /// More than this is only there when it has all come at once. Then Whisper goes through it by itself, one look after another, but
@@ -47,6 +50,15 @@ const MISSED: usize = windows(500);
 const BLUR: usize = windows(250);
 /// What is shorter needs only half a look, which takes half the time.
 const HALF: usize = 13 * RATE;
+/// So much more has to be said before the next glance,
+const GLANCE: usize = windows(600);
+/// and out of less than this mostly something is made up. Tried on 2026-12-27 with two minutes of Russian: of 40 glances at half a second 31 were wrong,
+/// of 40 at 1.2 seconds four, and all four were caught by the two limits below.
+const GLIMPSE: usize = windows(1100);
+/// So many letters a second are the credits of some subtitles, or the same words over and over.
+const CREDITS: f64 = 25.0;
+/// Whisper itself is less sure of what it makes up. Of real words it was 0.8 on the average.
+const SURE: f64 = 0.5;
 /// So many letters a second nobody says.
 const FASTEST: f64 = 40.0;
 /// How much of a text its last words are, in letters.
@@ -76,6 +88,9 @@ pub struct Dictation {
     written: String,
     /// What was read since then, each time up to another pause. The last one is what counts for now.
     drafts: Vec<(usize, String)>,
+    /// Up to here the last glance has looked, and what it saw after the last draft.
+    glanced: usize,
+    glimpse: String,
 }
 
 /// From which second of a passage and to which it was said, roughly, and the words.
@@ -188,12 +203,38 @@ impl Dictation {
         }
         let windows = self.settled..end;
         let sound = self.loudness.raise(&self.sound[windows.start * WINDOW..windows.end * WINDOW]);
-        let after = tail(self.written.trim()).to_owned();
+        let after = tail(self.written.trim(), TAIL).to_owned();
         Some(Passage { windows, is_cut, is_last: is_over && !is_cut, sound, after })
+    }
+
+    /// What was said since the last pause, while somebody goes on, and what was said right before it.
+    pub fn glance(&mut self) -> Option<(Vec<i16>, String)> {
+        let (from, to) = (self.read, self.speech.len());
+        let is_speaking = self.spoken > 0 && self.quiet() < BREATH;
+        let is_new = self.words_in(from..to) >= GLIMPSE && to >= self.glanced + GLANCE;
+        // More than half a look takes as long as reading it, and by then a breath has come.
+        if !is_speaking || !is_new || (to - from) * WINDOW >= HALF {
+            return None;
+        }
+        self.glanced = to;
+        let sound = self.loudness.raise(&self.sound[from * WINDOW..to * WINDOW]);
+        Some((sound, tail(&self.text(), TAIL).to_owned()))
+    }
+
+    /// What that was, without the last word: somebody is in the middle of it. When it can be nothing but made up, the glance before it stays.
+    pub fn glimpse(&mut self, said: &[Sentence], sure: f64) {
+        let words = said.iter().map(|(_, _, words)| words.as_str()).collect::<String>();
+        let words = words.trim();
+        let seconds = (self.glanced - self.read.min(self.glanced)) as f64 * WINDOW as f64 / RATE as f64;
+        if sure < SURE || words.chars().count() as f64 > CREDITS * seconds {
+            return;
+        }
+        self.glimpse = words.rsplit_once(char::is_whitespace).map_or(String::new(), |(before, _)| before.to_owned());
     }
 
     /// What was said in a passage.
     pub fn write(&mut self, passage: &Passage, said: &[Sentence]) {
+        self.glimpse.clear();
         let text = &said.iter().map(|(_, _, words)| words.as_str()).collect::<String>();
         let heard = said.last().map_or(0.0, |(_, to, _)| *to);
         let Range { start, end } = passage.windows;
@@ -237,6 +278,11 @@ impl Dictation {
     pub fn text(&self) -> String {
         let draft = self.drafts.last().map_or("", |(_, text)| text);
         joined(&self.written, draft).split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// With what a glance has seen of the rest.
+    pub fn shown(&self) -> String {
+        joined(&self.text(), &self.glimpse)
     }
 
     /// How much is spoken there, in windows.
@@ -315,9 +361,9 @@ fn ends_a_sentence(text: &str) -> bool {
     text.trim_end().trim_end_matches(['"', '»', '”', ')']).ends_with(['.', '!', '?', '…'])
 }
 
-/// The last words of a text.
-pub fn tail(text: &str) -> &str {
-    let from = text.char_indices().rev().nth(TAIL - 1);
+/// The last words of a text, so many letters at most.
+pub fn tail(text: &str, most: usize) -> &str {
+    let from = text.char_indices().rev().nth(most - 1);
     from.map_or(text, |(at, _)| text[at..].split_once(' ').map_or("", |(_, rest)| rest))
 }
 
@@ -390,17 +436,63 @@ mod tests {
             (self.said.text(), self.read)
         }
 
-        /// As it comes from a microphone.
-        fn live(&mut self, sound: &[i16]) {
+        /// As it comes from a microphone. Gives back what the person has seen after each piece.
+        fn live(&mut self, sound: &[i16]) -> Vec<String> {
+            let mut seen = Vec::new();
             for piece in sound.chunks(RATE / 4) {
                 self.hear(piece);
                 self.read(false);
+                if let Some((sound, _)) = self.said.glance() {
+                    self.said.glimpse(&sound::written(&sound, None), 0.9);
+                }
+                seen.push(self.said.shown());
             }
+            seen
         }
     }
 
     fn seconds(samples: usize) -> f64 {
         samples as f64 / RATE as f64
+    }
+
+    #[test]
+    fn the_words_are_seen_a_moment_after_they_were_said_also_without_a_pause() {
+        // Seven seconds without a breath, then a pause, and more of the same.
+        let some = |from: usize| (from..from + 25).filter(|number| !number.is_multiple_of(5));
+        let sound = [say(some(1)), silence(0.5), say(some(101))].concat();
+        let mut live = Room::default();
+        let seen = live.live(&sound);
+        let whole = text(some(1).chain(some(101)));
+        let bare = |text: &str| text.replace('.', "");
+        assert!(seen.iter().all(|now| bare(&whole).starts_with(&bare(now))), "{seen:?}");
+        // After three seconds there are the words of the first two.
+        assert!(seen[11].split(' ').count() >= 4, "{}", seen[11]);
+        // And never does the text go back, but for the last word of it.
+        let count = |text: &String| text.split_whitespace().count();
+        assert!(seen.windows(2).all(|two| count(&two[1]) + 1 >= count(&two[0])), "{seen:?}");
+        let (written, _) = live.end();
+        assert_eq!(bare(&written), bare(&whole), "what was only seen is not written down");
+    }
+
+    /// Two of those that Whisper has made up on 2026-12-27 out of the beginning of a sentence.
+    #[test]
+    fn what_a_glance_has_made_up_is_not_shown() {
+        let mut room = Room::default();
+        room.hear(&say([1, 2, 3, 4]));
+        let glance = |room: &mut Room, words: &str, sure| {
+            room.said.glanced = 0;
+            room.said.glance().expect("somebody speaks");
+            room.said.glimpse(&[(0.0, 1.4, words.to_owned())], sure);
+            room.said.shown()
+        };
+        assert_eq!(glance(&mut room, " Раз два три", 0.8), "Раз два");
+        assert_eq!(
+            glance(&mut room, " Субтитры создавал DimaTorzok и ещё кто-то", 0.85),
+            "Раз два",
+            "nobody speaks so fast"
+        );
+        assert_eq!(glance(&mut room, " В этом видео", 0.29), "Раз два", "it is not sure of it itself");
+        assert_eq!(glance(&mut room, " Раз два три четыре", 0.8), "Раз два три");
     }
 
     #[test]
@@ -650,10 +742,10 @@ mod tests {
 
     #[test]
     fn a_passage_is_given_the_last_words_before_it_and_no_half_ones() {
-        assert_eq!(tail("Раз. Два."), "Раз. Два.");
+        assert_eq!(tail("Раз. Два.", TAIL), "Раз. Два.");
         let long = "слово ".repeat(100);
-        let end = tail(long.trim_end());
+        let end = tail(long.trim_end(), TAIL);
         assert!(end.starts_with("слово ") && end.ends_with("слово") && end.chars().count() < TAIL, "{end}");
-        assert_eq!(tail(&"а".repeat(500)), "");
+        assert_eq!(tail(&"а".repeat(500), TAIL), "");
     }
 }

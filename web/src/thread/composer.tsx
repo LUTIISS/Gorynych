@@ -329,6 +329,7 @@ export function Composer() {
               <MessageBox
                 {...slash.field}
                 id={voice.id}
+                voice={voice}
                 name="message"
                 aria-label={text.composer.label}
                 aria-describedby={backTab || next.isShown || line.isShown ? hint : undefined}

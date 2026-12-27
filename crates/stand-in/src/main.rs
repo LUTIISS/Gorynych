@@ -125,7 +125,8 @@ fn main() {
 /// Understands the numbers of `sound.rs`. It tells in the file `ear-heard` beside its model what it was asked. Other files there
 /// are orders to it: `ear-fails`, for once or for `always`, `ear-slow` with milliseconds for every answer, `ear-stops` with the
 /// number behind which it writes nothing more, and `ear-echoes`: with half a look it writes the last sentence twice, the second
-/// one with no time for it, or as if somebody had said it when there is anything in that file.
+/// one with no time for it, or as if somebody had said it when there is anything in that file. How often it only had a glance
+/// stands in `ear-glances`, a letter for each.
 fn ear(model: &Path, silence: &Path) {
     use gorynych_stand_in::sound;
     assert!(silence.exists(), "without it every silence becomes words");
@@ -179,9 +180,14 @@ fn ear(model: &Path, silence: &Path) {
         let stops = order("ear-stops").and_then(|number| number.trim().parse().ok());
         let mut said = sound::written(&samples, stops);
         let text: String = said.iter().map(|(_, _, words)| words.as_str()).collect();
-        tell(&format!("{language} {} {}:{text}", question["likely"], question["words"]));
+        if question["glance"] == true {
+            std::fs::write(folder.join("ear-glances"), order("ear-glances").unwrap_or_default() + "o").unwrap();
+        } else {
+            tell(&format!("{language} {} {}:{text}", question["likely"], question["words"]));
+        }
+        let is_glance = question["glance"] == true;
         let is_half = question["half"] == true;
-        assert!(!is_half || samples.len() < 13 * 16_000, "more than half a look can see");
+        assert!(!(is_half || is_glance) || samples.len() < 13 * 16_000, "more than half a look can see");
         if let Some(how) = order("ear-echoes").filter(|_| is_half)
             && let Some((from, to, words)) = said.pop()
         {
@@ -192,7 +198,7 @@ fn ear(model: &Path, silence: &Path) {
             }
         }
         let language = if language == "auto" { "ru" } else { language };
-        write(json!({ "language": language, "said": said }));
+        write(json!({ "language": language, "said": said, "sure": 0.9 }));
     }
 }
 

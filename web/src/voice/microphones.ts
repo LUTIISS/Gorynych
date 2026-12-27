@@ -70,6 +70,9 @@ const PLAIN: MediaTrackConstraints = {
 const ask = (deviceId?: string) =>
   navigator.mediaDevices.getUserMedia({ audio: deviceId === undefined ? PLAIN : { ...PLAIN, deviceId } });
 
+/** For so long the names are waited for. Somebody has pressed the button and wants to speak. */
+const LOOK = 500;
+
 const idOf = (name: string) => microphones.get().find((one) => one.name === name)?.id;
 
 /** Whether it is connected, as far as the browser tells. */
@@ -78,8 +81,15 @@ export const isThere = (name: string) => idOf(name) !== undefined;
 /**
  * Switches on the microphone with this name, or the one of the system when there is none or it does not begin. To be called in
  * the press itself: after a no WebKit asks the person again only then.
+ *
+ * First the names are asked for, which switches nothing on. In the app they are told right away (`apps/mac/src/microphones.rs`), and in a browser
+ * that is always allowed to listen as well. Only where they are not, the one of the system comes first. For headphones over Bluetooth that is no
+ * small thing: for their microphone they turn to the sound of a call, and the music in them breaks off.
  */
 export async function openMicrophone(name: string): Promise<MediaStream> {
+  if (name !== "" && idOf(name) === undefined) {
+    await Promise.race([lookAround(), new Promise((resolve) => setTimeout(resolve, LOOK))]);
+  }
   const known = idOf(name);
   const stream = await ask(known).catch((error: unknown) => {
     if (known === undefined || isRefusal(error)) throw error;

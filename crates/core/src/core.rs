@@ -27,7 +27,7 @@ use crate::copies;
 use crate::cut;
 use crate::days;
 use crate::drive;
-use crate::ear::Ear;
+use crate::ear::{Ear, Habit};
 use crate::ends::{self, Between, Leaving};
 use crate::falls::{Fall, Hands};
 use crate::folder;
@@ -217,6 +217,7 @@ pub struct Core {
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
     hearing: Mutex<Option<Ear>>,
+    dictates: Mutex<Habit>,
     speakers: Speakers,
     heard: Mutex<skills::Heard>,
     heard_tasks: Mutex<tasks::Heard>,
@@ -514,6 +515,7 @@ impl Core {
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
             hearing: Mutex::default(),
+            dictates: Mutex::default(),
             speakers: Mutex::default(),
             heard: Mutex::default(),
             heard_tasks: Mutex::default(),
@@ -606,6 +608,10 @@ impl Core {
 
     pub(crate) fn hearing(&self) -> MutexGuard<'_, Option<Ear>> {
         self.hearing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn dictates(&self) -> MutexGuard<'_, Habit> {
+        self.dictates.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn speakers(&self) -> &Speakers {

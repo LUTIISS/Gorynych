@@ -3299,6 +3299,8 @@ export const en: Words = {
       speakHint: (key) => `Dictate, ${key}`,
       starting: "Turning the microphone on",
       recording: "Recording",
+      speakNow: "Speak, the words will be here",
+      speakAhead: "Speak on. The model is still loading, the words will catch up",
       writing: "Writing it down",
       loading: "Loading the model, only this first time",
       written: (words) => `Written down: ${words}`,

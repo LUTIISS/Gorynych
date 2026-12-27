@@ -97,7 +97,7 @@ function toTheMac(spoken: Spoken, understood: (draft: Draft) => void, calledOff:
   calledOff.addEventListener("abort", () => void dropSpeech(dictation).catch(() => {}));
   return createSender(
     (piece, signal) => sendSpeech(dictation, piece, spoken, signal),
-    ({ text, loading = false }) => understood({ words: text, isLoading: loading }),
+    (words, { loading = false }) => understood({ words, isLoading: loading }),
     calledOff,
   );
 }

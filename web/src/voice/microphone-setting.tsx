@@ -1,5 +1,5 @@
 import { Mic } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Select } from "@/components/ui/select";
 import { Setting } from "@/settings/parts";
 import { text } from "@/text";
@@ -20,6 +20,10 @@ export function MicrophoneSetting() {
   const [isBusy, setBusy] = useState(false);
   const [refused, setRefused] = useState<Why>();
   const words = text.voice.microphone;
+  // Where they are told without a microphone being on, nobody has to press anything for the names.
+  useEffect(() => {
+    if (canRecord()) void lookAround();
+  }, []);
 
   if (!canRecord()) return null;
 

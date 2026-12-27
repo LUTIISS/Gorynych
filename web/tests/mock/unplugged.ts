@@ -85,6 +85,8 @@ function hush() {
 export interface Unplugged {
   /** What they are called. The first is the one of the system. */
   names?: string[];
+  /** The names are told before any of them was on, as in our app, and in a browser that is always allowed to listen. */
+  areTold?: boolean;
   /** Nothing but zeros comes for so many seconds, as from a real one that is only being switched on. */
   late?: number;
   /** How loud they are, from 0 to 1. */
@@ -111,7 +113,7 @@ export interface Desk {
  * used, and their ids are others at every start. Runs in the page before anything of its own does, so nothing from outside is at
  * hand in here.
  */
-export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 0.2, oneAtATime = false, says }: Unplugged) {
+export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 0.2, oneAtATime = false, says, areTold = false }: Unplugged) {
   const RATE = 48_000;
   /** A context like this knows from the beginning how long it will be. No test speaks for so long. */
   const SECONDS = 60;
@@ -126,7 +128,7 @@ export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 
   }
   const make = (name: string): Microphone => ({ name, deviceId: Math.random().toString(36), volume, isBroken: false });
   let all = names.map(make);
-  let areNamed = false;
+  let areNamed = areTold;
   const heard: { microphone: Microphone; loudness: AudioParam }[] = [];
 
   /** A tone of its own for each number, a quarter of a second long, and a breath behind every fifth. Then only its own hiss. */

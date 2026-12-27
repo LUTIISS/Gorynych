@@ -44,10 +44,9 @@ knew the addresses one by one. The codes to come back with, which are shown only
 project were not among them. The tests press the same in a browser, and that asks nobody. *Now:* a unit in `sheet.rs` knows every place of
 the page that saves something, and when nothing was saved the app says so.
 
-**git had not answered, and that passed for "there is nothing".** With its working copy went a `.env` that was nowhere else. *Now:* `unsure`
-in `worktrees.rs`. An `unwrap_or_default` behind a question about what may be deleted is a mistake. Up to 0.15.1 it stood in two more places:
-an overview that could not be read was replaced by an empty one, with the lines of the person in it, and on a drive that was away all skills
-had been deleted.
+**git had not answered, and that passed for "there is nothing".** With its working copy went a `.env` that was nowhere else. *Now:* `unsure` in
+`worktrees.rs`. An `unwrap_or_default` behind a question about what may be deleted is a mistake. Up to 0.15.1 it stood in two more places: an overview
+that could not be read was replaced by an empty one, with the lines of the person in it, and on a drive that was away all skills had been deleted.
 
 **What was read counted as read before it was kept.** On a full disk the deeds of a chat were gone until the next start of the app: it was not
 read again, and what was found in it had only been in the hands of whoever had failed. *Now:* what is found has its place first
@@ -82,9 +81,8 @@ the page said "failed" without a reason. *Now:* `last_words` in `program.rs` wai
 **Moments are sorted as words.** `.1Z` comes after `.105Z`, so one event in ten stood in the wrong place. *Now:* `now` in `store.rs` always
 writes three digits. Order is `seq` and `rev`, never a time.
 
-**On a slow line the button still meant the folder before.** The person had gone into a folder and pressed “Add”, and the whole home folder
-became a project. *Now:* `ahead` in `web/src/folders/walk.ts`. Look at every button once with a Mac that is slow to answer: `core.hold` does
-that in a test.
+**On a slow line the button still meant the folder before.** The person had gone into a folder and pressed “Add”, and the whole home folder became a
+project. *Now:* `ahead` in `web/src/folders/walk.ts`. Look at every button once with a Mac that is slow to answer: `core.hold` does that in a test.
 
 **A stop that came as the answer ended hit the next one.** The press was on its way, and the program held it for the answer after that, or was
 ended for not hearing. *Now:* `is_answering` in `agent.rs`.
@@ -137,10 +135,9 @@ as an empty file. *Now:* `words_in` in `risk.rs` reads what it can, and never op
 
 ## The page
 
-**An address with a question mark in an answer closed the chat.** `split` with a group gives `undefined` where the group took no part. The
-quick replies took it for a sentence, and one mistake in a small thing beside the chat took everything down. *Now:* TypeScript calls it
-`string[]`, so say `(string | undefined)[]` yourself. `Broken` and `Extra` guard every piece, and `odd-chats.test.ts` draws chats with
-everything that can be odd.
+**An address with a question mark in an answer closed the chat.** `split` with a group gives `undefined` where the group took no part. The quick
+replies took it for a sentence, and one mistake in a small thing beside the chat took everything down. *Now:* TypeScript calls it `string[]`, so say
+`(string | undefined)[]` yourself. `Broken` and `Extra` guard every piece, and `odd-chats.test.ts` draws chats with everything that can be odd.
 
 **The strict rules for a foreign file were written over by our own.** One layer set the header for every answer, so a script in a file of an
 agent could have run as ours. *Now:* `or_insert_with` in `guard.rs`, and a test on the real answer.
@@ -161,9 +158,8 @@ that hangs on `contextmenu` with a finger: `iphone` in the tests.
 effect of its own, "another page: close it", ran at once. So the first preview after every start was gone before it was seen, and the second
 one came. *Now:* it compares with the place before (`web/src/papers/preview.tsx`). Whatever stands in `Once` begins in the middle of something.
 
-**What comes later may lose the first letters.** Command K in the first second opened nothing yet, and the words went into the message.
-*Now:* the field of the search belongs to the first screen (`web/src/search/search-frame.tsx`), and `later` hands its props to what stands there
-meanwhile.
+**What comes later may lose the first letters.** Command K in the first second opened nothing yet, and the words went into the message. *Now:* the
+field of the search belongs to the first screen (`web/src/search/search-frame.tsx`), and `later` hands its props to what stands there meanwhile.
 
 **No motion, and everything came a frame late.** `transition-duration: 0.01ms` for every element gives every element a transition of
 everything, so each change was painted with its old values first, and the start showed a frame without styles. *Now:* `0s` in
@@ -198,52 +194,56 @@ any more is forgotten.
 **An iPhone shows two notices of one name side by side** (WebKit bug 319860), where everybody else puts the second in the place of the first.
 *Now:* one that only adds to the first does not go there (`takes_the_place` in `push.rs`).
 
-**Builds made the phone wait.** macOS runs a VPN in the class "utility", and beside a build in the usual class it waits at every packet.
-`nice` does not change the class. *Now:* `worker` in `program.rs` puts agents and all they start behind the rest. Your own builds want
-`taskpolicy -c utility`.
+**Builds made the phone wait.** macOS runs a VPN in the class "utility", and beside a build in the usual class it waits at every packet. `nice` does
+not change the class. *Now:* `worker` in `program.rs` puts agents and all they start behind the rest. Your own builds want `taskpolicy -c utility`.
 
 ## Speech
 
-**The first words were lost, for three to eight seconds.** With echo cancellation WebKit ties the microphone to all speakers first, and
-gives zeros meanwhile. The page took them for sound. *Now:* `echoCancellation: false`, and a recording begins with the first real sound
-(`recorder.ts`).
+**The first words were lost, for three to eight seconds.** With echo cancellation WebKit ties the microphone to all speakers first, and gives zeros
+meanwhile. The page took them for sound. *Now:* `echoCancellation: false`, and a recording begins with the first real sound (`recorder.ts`).
 
-**A sentence across half a minute was gone.** Without times Whisper goes on by exactly thirty seconds. *Now:* it writes the times, and they
-are taken off afterwards.
+**The music in the headphones broke off for a second** at the first dictation after each start. WebKit names the microphones only after one was used,
+so the page opened the one of the system first, and for the microphone of Bluetooth headphones macOS turns them to the sound of a call. *Now:* the app
+tells its page the names beforehand (`apps/mac/src/microphones.rs`), and `--check` says whether it does.
 
-**No capitals and no full stops.** Whisper goes on in the style of what it is told, and the list of names that it was given had no end.
-*Now:* the list ends with a full stop.
+**Every dictation began with seconds of nothing.** A large model went after one minute, and an agent needs longer for its answer. *Now:* `Habit` in
+`ear.rs`.
+
+**A sentence across half a minute was gone.** Without times Whisper goes on by exactly thirty seconds. *Now:* it writes the times, and they are taken
+off afterwards.
+
+**No capitals and no full stops.** Whisper goes on in the style of what it is told, and the list of names that it was given had no end. *Now:* the
+list ends with a full stop.
 
 **Silence became words**, often the credits of some subtitles. *Now:* Silero finds where somebody speaks, and only that is read.
 
 ## The build and the update
 
-**The signature did not hold after another unpacker.** The zip had the marks of the Finder as files. *Now:* `ditto` without them, and
-`bundle.sh` unpacks it with `unzip` and looks again.
+**The signature did not hold after another unpacker.** The zip had the marks of the Finder as files. *Now:* `ditto` without them, and `bundle.sh`
+unpacks it with `unzip` and looks again.
 
-**The program said on whose Mac it was built.** Rust writes paths into it for its last words. *Now:* they are mapped away, and `bundle.sh`
-stops when the home folder stands anywhere in the bundle.
+**The program said on whose Mac it was built.** Rust writes paths into it for its last words. *Now:* they are mapped away, and `bundle.sh` stops when
+the home folder stands anywhere in the bundle.
 
-**A running program ended when it was built anew.** macOS ends it when its file changes under it. *Now:* take the old file away and lay the
-new one there (`scripts/build.sh`).
+**A running program ended when it was built anew.** macOS ends it when its file changes under it. *Now:* take the old file away and lay the new one
+there (`scripts/build.sh`).
 
-**The window was suddenly not connected.** macOS ends the network process of WebKit when it likes, and a cookie of the session goes with it.
-*Now:* the key of the window is in its User-Agent, new at every start (`guard.rs`).
+**The window was suddenly not connected.** macOS ends the network process of WebKit when it likes, and a cookie of the session goes with it. *Now:*
+the key of the window is in its User-Agent, new at every start (`guard.rs`).
 
 ## Tests
 
-**They found the real release in the net** as soon as there was one, and tried it. *Now:* a test says where to look, and no test knows a
-real address.
+**They found the real release in the net** as soon as there was one, and tried it. *Now:* a test says where to look, and no test knows a real address.
 
-**Four hundred folders were left in the temporary folder.** Tests cannot tell which of them is the last. *Now:* the next ones sweep behind
-those before (`sweep` in the stand-in).
-
+**Four hundred folders were left in the temporary folder.** Tests cannot tell which of them is the last. *Now:* the next ones sweep behind those
+before (`sweep` in the stand-in).
 
 
-**A run over all screens took the whole Mac down**, with 67 GB in the end: the WebKit of Playwright never gives memory back. The window of
-the app does not grow. *Now:* all of them run on GitHub, see [testing.md](testing.md).
+
+**A run over all screens took the whole Mac down**, with 67 GB in the end: the WebKit of Playwright never gives memory back. The window of the app
+does not grow. *Now:* all of them run on GitHub, see [testing.md](testing.md).
 
 **Every `AudioContext` in WebKit opens the speakers.** Somebody sat beside them. *Now:* no page of a test gets a real one (`unplugged.ts`).
 
-**`pnpm dev` could change nothing.** Vite rewrites Host and leaves Origin, and the service took it for a page from elsewhere. *Now:*
-`vite.config.ts` sets both.
+**`pnpm dev` could change nothing.** Vite rewrites Host and leaves Origin, and the service took it for a page from elsewhere. *Now:* `vite.config.ts`
+sets both.

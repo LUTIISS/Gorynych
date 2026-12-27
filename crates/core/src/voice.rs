@@ -196,6 +196,7 @@ impl<'a> Scribe<'a> {
         let words = if words.trim().is_empty() { String::new() } else { format!("{}. ", words.trim()) };
         let writes_russian = language == "auto" && core.writes_russian();
         let name = Uuid::new_v4().to_string();
+        core.begins_to_hear();
         Self { core, name, language, last: None, writes_russian, words, said: Dictation::default() }
     }
 
@@ -226,9 +227,21 @@ impl<'a> Scribe<'a> {
         Ok(true)
     }
 
-    /// What was understood so far.
+    /// Looks at what somebody is saying at this moment, when they go on without a pause. Says whether there was something to see.
+    pub async fn glance(&mut self) -> Result<bool> {
+        let Some((sound, before)) = self.said.glance() else { return Ok(false) };
+        let words = format!("{}{before}", self.words);
+        let likely = likely(self.writes_russian, self.last.as_deref(), &before);
+        // To find out the language takes as long as the glance itself, and it was found out a moment ago.
+        let language = self.last.as_deref().filter(|_| self.language == "auto").unwrap_or(self.language);
+        let seen: Written = self.core.ask_ear(ear::glance(&sound, language, &likely, words.trim())).await?;
+        self.said.glimpse(&seen.said, seen.sure);
+        Ok(true)
+    }
+
+    /// What was understood so far. The end of it may still change.
     pub fn text(&self) -> String {
-        self.said.text()
+        self.said.shown()
     }
 
     pub async fn finish(mut self) -> Result<String> {
@@ -282,9 +295,22 @@ impl Core {
         if let Some(ear) = hearing.as_ref().filter(|ear| ear.is_there() && ear.model() == model) {
             return Ok(ear.clone());
         }
-        let ear = Ear::start(&program, &model, &silence)?;
+        let ear = Ear::start(&program, &model, &silence, self.keeps(&model))?;
         *hearing = Some(ear.clone());
         Ok(ear)
+    }
+
+    fn keeps(&self, model: &Path) -> Duration {
+        let size = std::fs::metadata(model).map_or(0, |file| file.len());
+        self.dictates().keeps(size)
+    }
+
+    /// Somebody has begun to dictate.
+    fn begins_to_hear(&self) {
+        self.dictates().begins();
+        if let Some(ear) = &*self.hearing() {
+            ear.keep(self.keeps(ear.model()));
+        }
     }
 
     /// Asks the program. When it has ended meanwhile, for which there are many reasons, another one gets the same question.

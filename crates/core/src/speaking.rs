@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::Serialize;
@@ -16,13 +16,15 @@ use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::core::Core;
-use crate::dictation::tail;
+use crate::dictation::{RATE, tail};
 use crate::small::larger;
 use crate::voice::{LONGEST, Scribe, check_language};
-use crate::word;
+use crate::{trail, word};
 
 /// How long the next piece is waited for, and how long the text is kept for a page that has not got the answer.
 const PATIENCE: Duration = Duration::from_secs(3 * 60);
+/// So many letters of a text that may still change go to the page. Nobody looks further back while they speak.
+const SHOWN: usize = 2000;
 /// How long the last piece waits for the whole text. After that the page asks again, so it notices soon when its way is broken.
 const ANSWER: Duration = Duration::from_secs(8);
 
@@ -35,6 +37,8 @@ pub struct Piece {
     pub sound: Vec<i16>,
     /// Nothing more comes.
     pub is_last: bool,
+    /// The text that the page has already.
+    pub seen: Option<u32>,
     /// Heard with the first piece.
     pub language: String,
     pub words: String,
@@ -53,9 +57,12 @@ impl Piece {
 pub struct Taken {
     /// So many samples have arrived without a gap.
     pub have: usize,
-    /// The last words that were understood. All of them,
-    pub text: String,
-    /// when nothing more comes.
+    /// What was understood until now, of a long one the end. Missing when the page knows it already (`seen`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Which text that is, counted from the first one.
+    pub version: u32,
+    /// Nothing more comes, and this is all of it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
     /// The model is still on its way into memory.
@@ -82,6 +89,7 @@ struct Inbox {
 #[derive(Clone, Default)]
 struct Said {
     text: String,
+    version: u32,
     /// Nothing more comes of it, and in the second case this is why.
     end: Option<Result<(), String>>,
 }
@@ -123,44 +131,89 @@ impl Speaker {
         }
     }
 
+    /// What somebody sees while they speak.
+    fn shows(&self, text: String) {
+        self.said.send_if_modified(|said| {
+            let is_new = said.text != text;
+            if is_new {
+                (said.text, said.version) = (text, said.version + 1);
+            }
+            is_new
+        });
+    }
+
     /// Writes down what comes, for as long as something does.
     async fn write_along(&self, core: &Core, language: &str, words: &str) -> Result<String> {
         let mut scribe = Scribe::new(core, language, words);
+        let mut rested = Instant::now();
+        let (begun, mut samples) = (Instant::now(), 0);
+        let (mut model, mut first) = (None, None);
         loop {
             let (fresh, is_over) = timeout(PATIENCE, self.next()).await.context("nobody speaks any more")?;
             scribe.hear(&fresh).await?;
+            samples += fresh.len();
+            model.get_or_insert_with(|| begun.elapsed());
             if is_over {
-                return scribe.finish().await;
+                let ended = Instant::now();
+                let text = scribe.finish().await?;
+                tell_how_long(samples, model, first, ended.elapsed());
+                return Ok(text);
             }
+            let mut is_new = false;
             while scribe.read(false).await? {
-                self.said.send_modify(|said| said.text = scribe.text());
+                is_new = true;
+                self.shows(scribe.text());
+            }
+            // Half of the time the graphics card is left to others, however slow it is.
+            let looks = Instant::now();
+            if !is_new && looks >= rested && scribe.glance().await? {
+                rested = Instant::now() + looks.elapsed();
+                self.shows(scribe.text());
+            }
+            if first.is_none() && !scribe.text().is_empty() {
+                first = Some(begun.elapsed());
             }
         }
     }
+}
+
+/// For the report, when somebody says that the words come late (`trail.rs`). Not one of the words is in it.
+fn tell_how_long(samples: usize, model: Option<Duration>, first: Option<Duration>, end: Duration) {
+    let after = |time: Option<Duration>| {
+        time.map_or_else(|| "never".to_owned(), |time| format!("after {} ms", time.as_millis()))
+    };
+    let (seconds, model, first, end) = (samples / RATE, after(model), after(first), end.as_millis());
+    trail::step(
+        "voice",
+        &format!(
+            "{seconds} s of speech, the model {model}, the first words {first}, all of them {end} ms after the last one"
+        ),
+    );
 }
 
 impl Core {
     /// A piece of what somebody is saying. The last one is answered with the whole text, if that does not take too long.
     pub async fn hear_on(self: &Arc<Self>, id: &str, piece: Piece) -> Result<Taken> {
         let Some(speaker) = self.speaker(id, &piece)? else {
-            return Ok(Taken { have: 0, text: String::new(), done: false, loading: false });
+            return Ok(Taken { have: 0, text: None, version: 0, done: false, loading: false });
         };
         let have = speaker.take(&piece)?;
         let mut said = speaker.said.subscribe();
         if piece.is_last && have == piece.at + piece.sound.len() {
             let _ = timeout(ANSWER, said.wait_for(|said| said.end.is_some())).await;
         }
-        let Said { text, end } = said.borrow().clone();
+        let Said { text, version, end } = said.borrow().clone();
         if let Some(Err(problem)) = end {
             // The page may try it once more, and then it begins anew.
             self.hear_no_more(id);
             bail!(problem);
         }
         let done = end.is_some();
-        // Every piece is answered, so an answer must not grow with the dictation.
-        let text = if done { text } else { tail(&text).to_owned() };
+        // Every piece is answered, ten times a second, and most of the time nothing is new.
+        let text = if done { text } else { tail(&text, SHOWN).to_owned() };
+        let text = (done || piece.seen != Some(version)).then_some(text);
         let loading = !self.hearing().as_ref().is_some_and(|ear| ear.is_ready());
-        Ok(Taken { have, text, done, loading })
+        Ok(Taken { have, text, version, done, loading })
     }
 
     /// Nobody wants to have it written down any more.
@@ -192,7 +245,7 @@ impl Core {
             tokio::spawn(async move {
                 let written = speaker.write_along(&core, &language, &words).await;
                 speaker.said.send_modify(|said| {
-                    let end = written.map(|text| said.text = text);
+                    let end = written.map(|text| (said.text, said.version) = (text, said.version + 1));
                     said.end = Some(end.map_err(|problem| format!("{problem:#}")));
                 });
                 drop(speaker);

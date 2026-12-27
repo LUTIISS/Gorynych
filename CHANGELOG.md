@@ -11,6 +11,8 @@ mended, are at its release.
 - **The history of a project, with its branches.** All commits in one picture: which branch is where, which working copy stands at what, and what is not committed yet. And in which chat which agent has made it.
 - **When Gorynych crashes, it says why.** It opens again by itself, tells in plain words what happened, and has a report that is copied with one press. The same command does not bring it down twice.
 - **Through the chats with the arrows.** Press any chat in the list and go up and down. With Option the arrows do it from anywhere.
+- When you dictate, the words appear right in the field, about a second later.
+- The music in your headphones no longer breaks off: only the microphone you have chosen is switched on.
 - The profile shows what you have done on GitHub today and in the year: the green squares.
 - The companion no longer disappears behind the Dock: when the Dock comes out, he rides up on it.
 - A window that is closed in the full screen leads back to the desktop, and not into a black screen.

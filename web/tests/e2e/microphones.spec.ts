@@ -90,6 +90,23 @@ test("the chosen microphone is found by its name, though it has another id at ev
   await page.getByRole("button", { name: "Отмена" }).click();
 });
 
+test("in the app nothing but the chosen microphone is ever switched on, so the music in the headphones goes on", async ({ page, core, isMobile }) => {
+  core.state.settings = { [settingOf(isMobile)]: RAZER };
+  await pretend(page, { names: ["AirPods Pro", BUILT_IN, RAZER], areTold: true });
+  await page.goto(`${core.url}/chat/safari`);
+  await speak(page);
+  await expect(chooser(page)).toHaveAccessibleName(`Микрофон: ${RAZER}`);
+  expect(await microphones(page)).toEqual(["live"]);
+  expect(await listening(page)).toBe(RAZER);
+  await page.getByRole("button", { name: "Отмена" }).click();
+
+  // In the settings all of them are there without a press.
+  await page.goto(`${core.url}/settings/voice`);
+  await page.getByRole("combobox", { name: "Микрофон" }).click();
+  await expect(page.getByRole("option")).toHaveText(["Как в системе", "AirPods Pro", BUILT_IN, RAZER]);
+  expect(await microphones(page)).toEqual([]);
+});
+
 test("a microphone that is not there gives way to the one of the system, and that is said", async ({ page, core, isMobile }) => {
   core.state.settings = { [settingOf(isMobile)]: RAZER };
   await pretend(page, { names: [BUILT_IN] });

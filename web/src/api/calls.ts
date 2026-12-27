@@ -768,10 +768,11 @@ export interface Spoken {
  * A piece of what somebody is saying. `dictation` is any name for all pieces that belong together. The last one is answered when
  * everything is written down, or after 8 seconds.
  */
-export const sendSpeech = (dictation: string, { at, sound, isLast }: Piece, spoken: Spoken, signal: AbortSignal) => {
+export const sendSpeech = (dictation: string, { at, sound, isLast, seen }: Piece, spoken: Spoken, signal: AbortSignal) => {
   const asked = new URLSearchParams({ at: `${at}` });
   if (at === 0) for (const [name, value] of Object.entries(spoken)) asked.set(name, value);
   if (isLast) asked.set("last", "true");
+  if (seen !== undefined) asked.set("seen", `${seen}`);
   // On the Mac itself nothing is won with less.
   const isSmall = !onThisMac();
   if (isSmall) asked.set("small", "true");

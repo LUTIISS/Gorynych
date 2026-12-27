@@ -92,6 +92,7 @@ export function GoOn({ chat, turn }: { chat: Chat; turn: number }) {
       <ChosenFiles files={files} field={voice.id} />
       <MessageBox
         id={voice.id}
+        voice={voice}
         name="message"
         aria-label={text.slate.next}
         placeholder={text.slate.next}

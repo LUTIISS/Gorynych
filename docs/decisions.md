@@ -57,8 +57,7 @@ files and know nothing of commands and of others, and a stash or a commit of our
 **What broke off goes on by itself**, after an update always, after a crash or a restart of the Mac once: whatever it did may be what has
 brought the app down. Whoever has closed the app has been told what breaks off, and finds a button. Agents begin one after another.
 
-**What an agent says on a full disk is kept in memory, what a person does is refused.** Nobody can make an agent say the same again, and a person can press
-again, once they know.
+**What an agent says on a full disk is kept in memory, what a person does is refused.** An agent never says the same again, and a person can press again.
 
 **Copies lie apart from the data**, in the home folder: a program that cleans up behind a deleted app takes the data along. No sign-in, no
 key and no device is in them. What comes back from one never changes what is here.
@@ -168,10 +167,9 @@ and without it he stays. The setting says that it is not always noticed. *Not:* 
 
 ## From outside
 
-**No port is open.** The Mac calls out, and Tailscale Funnel hands over what comes. TLS ends on the Mac, so whoever is in between sees
-sealed bytes. Nothing is installed on the phone, the VPN of the Mac stays as it is, and it is free. *Not:* Cloudflare and ngrok, who take
-the seal off on their side; iroh, which cannot go straight from a browser; a relay of our own, because then there would be a server that we
-answer for.
+**No port is open.** The Mac calls out, and Tailscale Funnel hands over what comes. TLS ends on the Mac, so whoever is in between sees sealed bytes.
+Nothing is installed on the phone, the VPN of the Mac stays as it is, and it is free. *Not:* Cloudflare and ngrok, who take the seal off on their
+side; iroh, which cannot go straight from a browser; a relay of our own, because then there would be a server that we answer for.
 
 **The address has two doors.** A phone with the app of Tailscale comes straight to the Mac, everybody else through the relays. With the
 public door alone the first kind is refused, and nothing says why (`openBothWays`).
@@ -214,37 +212,39 @@ net there. What is left of one name: an old tab asks the next site.
 
 ## Speech
 
-**It is written down on this Mac**, by Whisper, in a program of its own that keeps the model in memory while somebody dictates: reading it
-for every sentence took longer than the sentence. It writes in every pause, each time from the last finished sentence on, so no word is cut
-in two and little is left to wait for at the end. The sound is never written into a file. *Not:* Parakeet, seven times faster, because it
-breaks the English words in Russian speech.
+**It is written down on this Mac**, by Whisper, in a program of its own that keeps the model in memory while somebody dictates: reading it for every
+sentence took longer than the sentence. It writes in every pause, each time from the last finished sentence on, so no word is cut in two and little is
+left to wait for at the end. No sound is written into a file. *Not:* Parakeet, seven times faster: it breaks English words in Russian speech.
 
-**What somebody writes tips the scales of what is heard** (`likely` in `voice.rs`). Whisper guesses the language of every passage, and words that
-it takes for another one come back translated: short Russian with an English word came out in English. So the language of the last messages
-needs fifty times less to be believed than English, which was measured, and still every English phrase was heard as one. *Not:* a language that
-has to be chosen first. Many people mix two of them within an hour.
+**What somebody writes tips the scales of what is heard** (`likely` in `voice.rs`). Whisper guesses the language of every passage, and words that it
+takes for another one come back translated: short Russian with an English word came out in English. So the language of the last messages needs fifty
+times less to be believed than English, which was measured, and still every English phrase was heard as one. *Not:* a language that has to be chosen
+first. Many people mix two of them within an hour.
 
 **A sentence is believed when it was read twice with the same words** (`dictation.rs`). Whisper puts a full stop where there was only a breath.
 
+**Words are seen a second after they were said, in the field itself.** Many people speak for ten seconds without a pause, and whoever sees nothing
+thinks that nothing is heard. So there is a glance in between: one guess instead of five, 0.3 seconds. It is often wrong in the last word. *Not:* its
+words in the message, and a smaller model for it, one more to fetch and to keep.
+
 ## The project
 
-**Programs that pretend, and no mocks inside.** `crates/stand-in` speaks the real protocols over real pipes, so starting, stopping, dying and waiting are
-tested too. The page has a pretended Mac for the same reason.
+**Programs that pretend, and no mocks inside.** `crates/stand-in` speaks the real protocols over real pipes, so starting, stopping, dying and waiting
+are tested too. The page has a pretended Mac for the same reason.
 
-**The signature is our own.** macOS remembers permissions by it, so they stay from version to version. Apple does not know it, and that is
-why a new installation needs one command in the terminal. An update is believed only with the same certificate, a newer number, and a page
-that shows (`apps/mac/src/update.rs`).
+**The signature is our own.** macOS remembers permissions by it, so they stay from version to version. Apple does not know it, and that is why a new
+installation needs one command in the terminal. An update is believed only with the same certificate, a newer number, and a page that shows
+(`apps/mac/src/update.rs`).
 
-**What went wrong is written down so that it can be given to a stranger** (`log.rs`): everything goes through a sieve that knows paths,
-addresses, keys and whatever stands in quotes, and rather takes too much. Of a chat only the beginning of its id is there, which means
-something on this Mac alone.
+**What went wrong is written down so that it can be given to a stranger** (`log.rs`): everything goes through a sieve that knows paths, addresses,
+keys and whatever stands in quotes, and rather takes too much. Of a chat only the beginning of its id is there.
 
-**There is a page for when the page does not open.** `/state` is written by the service itself (`apps/server/src/plain.rs`), without React and without a
-file of the build: the chat that did not open first, then what went wrong, what lives, and every chat as plain text that one can go on with. A mistake
-in one answer once took a whole chat away, and nothing said why. *Not:* parts of the usual page, which may be what is broken.
+**There is a page for when the page does not open.** `/state` is written by the service itself (`apps/server/src/plain.rs`), without React and without
+a file of the build: the chat that did not open first, then what went wrong, what lives, and every chat as plain text that one can go on with. A
+mistake in one answer once took a whole chat away, and nothing said why. *Not:* parts of the usual page, which may be what is broken.
 
-**Nothing personal is in the public repository.** The work goes on in a private one, and the same history is published without it. So a
-commit has another number there: name it by its first line.
+**Nothing personal is in the public repository.** The work goes on in a private one, and the same history is published without it. So a commit has
+another number there: name it by its first line.
 
 **One lead brings the work together.** Several agents work at once, each in a clone, and hand over patches. The lead is the one whom the person has
 given all of it, and nobody else commits, numbers the versions of the tables, or releases: two could take the same number within an hour.

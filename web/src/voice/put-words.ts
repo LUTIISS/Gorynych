@@ -2,6 +2,11 @@ import { flushSync } from "react-dom";
 import { TOUCH } from "@/lib/hooks";
 import { fitted } from "./words";
 
+/** Where words go into a field: to the cursor, or to the end when the person has left it. */
+export function placeIn(field: HTMLTextAreaElement | null, value: string): [from: number, to: number] {
+  return field && document.activeElement === field ? [field.selectionStart, field.selectionEnd] : [value.length, value.length];
+}
+
 /**
  * Puts words into a field as if they were typed, so that one Command+Z takes them out again: where the cursor stands, or at
  * the end when the person has left the field. `write` is for a browser that does not type for a page.
@@ -10,7 +15,7 @@ export function putWords(field: HTMLTextAreaElement, words: string, write: (text
   const { value } = field;
   const focused = document.activeElement;
   const isHere = focused === field;
-  const [from, to] = isHere ? [field.selectionStart, field.selectionEnd] : [value.length, value.length];
+  const [from, to] = placeIn(field, value);
   const [before, after] = [value.slice(0, from), value.slice(to)];
   const text = fitted(before, words, after);
 

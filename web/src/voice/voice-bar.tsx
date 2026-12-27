@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useSlow } from "@/lib/use-slow";
@@ -25,6 +25,7 @@ interface VoiceBarProps {
 export function VoiceBar({ voice, children, className }: VoiceBarProps) {
   const { written, phase: { name } } = voice;
   const isUsual = name === "idle" || name === "silent";
+  const isHasty = useHaste(isUsual);
   useVoiceKeys(voice);
   return (
     <div className="grid grid-cols-1 *:col-start-1">
@@ -34,9 +35,8 @@ export function VoiceBar({ voice, children, className }: VoiceBarProps) {
       {/* Over the row, so that what one presses there stays where it was. */}
       <div className="row-start-1 px-3.5 text-small md:px-4">
         <Mute isListening={name === "starting" || name === "recording"} />
-        {name === "recording" || name === "writing" ? <Understood voice={voice} /> : null}
       </div>
-      <div inert={!isUsual} className={cn(className, "row-start-2", !isUsual && "invisible")}>
+      <div inert={!isUsual || isHasty} className={cn(className, "row-start-2", !isUsual && "invisible")}>
         {children}
       </div>
       {isUsual ? null : (
@@ -48,6 +48,27 @@ export function VoiceBar({ voice, children, className }: VoiceBarProps) {
   );
 }
 
+/** In milliseconds. */
+const HASTE = 400;
+
+/**
+ * Right after a dictation. The button that sends stands where "Готово" was a moment ago, and the words are there at once: the second one of two
+ * hasty presses would send what nobody has read yet.
+ */
+function useHaste(isUsual: boolean): boolean {
+  const [isHasty, setHasty] = useState(false);
+  const before = useRef(isUsual);
+  useLayoutEffect(() => {
+    const isOver = isUsual && !before.current;
+    before.current = isUsual;
+    if (!isOver) return;
+    setHasty(true);
+    const timer = setTimeout(() => setHasty(false), HASTE);
+    return () => clearTimeout(timer);
+  }, [isUsual]);
+  return isHasty;
+}
+
 /** Nothing comes from the microphone. */
 function Mute({ isListening }: { isListening: boolean }) {
   const { name, isMute } = useStore(listening, (now) => now);
@@ -56,22 +77,6 @@ function Mute({ isListening }: { isListening: boolean }) {
     <p role="status" className="text-warning not-empty:pb-2">
       {isListening && isMute ? words.mute(name || words.title) : null}
     </p>
-  );
-}
-
-/**
- * What the Mac has understood so far. When there is more of it than fits, the end is seen. It still changes, so it is not read
- * aloud: the whole text is, when it is there.
- */
-function Understood({ voice: { dictation } }: { voice: Voice }) {
-  const words = useStore(dictation.draft, (now) => now.words);
-  if (words === "") return null;
-  return (
-    <div aria-hidden="true" data-understood className="pb-2">
-      <p className="flex max-h-10 flex-col justify-end overflow-hidden text-soft-foreground">
-        <span>{words}</span>
-      </p>
-    </div>
   );
 }
 

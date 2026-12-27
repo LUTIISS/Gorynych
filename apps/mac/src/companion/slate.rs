@@ -23,6 +23,7 @@ use wry::{
 
 use super::place;
 use super::stage::dress;
+use crate::microphones;
 use crate::sheet::{SAFARI, is_ours, open_in_browser};
 
 /// The page has so much room and takes from it what it needs, from the lower edge up.
@@ -154,6 +155,7 @@ impl Slate {
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
             .with_on_web_content_process_terminate_handler(move || gone(Left::Gone))
             .build(&Inside(NonNull::from(&*view).cast()))?;
+        microphones::name_them(&page);
         let behind = left.clone();
         let queue = NSOperationQueue::mainQueue();
         // SAFETY: a name that the system gives.

@@ -3691,6 +3691,10 @@ const text = {
     speakHint: (key: string) => `Надиктовать, ${key}`,
     starting: "Включаю микрофон",
     recording: "Идёт запись",
+    /** In the empty field, until the first word is there. */
+    speakNow: "Говори, слова появятся здесь",
+    /** The same while the model is still on its way into memory. */
+    speakAhead: "Говори, модель ещё загружается, слова догонят",
     writing: "Распознаю",
     /** It has just been started. After a new version of the app that can take a quarter of a minute. */
     loading: "Загружаю модель, это только в начале",

@@ -67,6 +67,7 @@ export function AnswerField({ answer, autoFocus, onWords, onCollect, onSend, onC
     >
       <MessageBox
         id={voice.id}
+        voice={voice}
         // The first Escape closes the field, and only the next one whatever lies under it.
         data-line
         waits={!autoFocus}

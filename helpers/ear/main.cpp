@@ -10,13 +10,15 @@
 //       How likely somebody speaks, for every 512 samples. Sound under the same name goes on where the last one ended.
 //   {"forget":"a"}                        {}
 //   {"write":"ru","half":true,"likely":{"ru":500,"en":10},"words":"Gorynych","sound":"…"}
-//                                         {"language":"ru","said":[[0.0,2.4," Hello."]]}
+//                                         {"language":"ru","said":[[0.0,2.4," Hello."]],"sure":0.93}
 //       What was said, a sentence or a few at a time, with the seconds from which and to which, roughly. With "auto" the
 //       language is found out, and those that are `likely` need so many times less to be believed. It matters: words that were
 //       taken for another language are not written down, they are translated into it. `words` are names to expect, and what was
 //       said before. Whisper looks at half a minute, however short the sound is. With `half` it looks at fifteen seconds, in
 //       half the time, and hears as well as before, only that it sometimes adds a sentence that nobody has said
 //       (`crates/core/src/dictation.rs`). The sound has to be shorter than thirteen seconds then.
+//       With `glance` it looks only to show something while somebody goes on speaking: at fifteen seconds as well, and with one guess
+//       instead of five. `sure` is how likely the words are, from 0 to 1.
 //
 // {"ready":true} comes by itself, once nobody has to wait for the model and the graphics card any more. The program ends the
 // moment its input closes, whatever it is doing, so it never outlives the app. When something fails it ends as well, and the
@@ -173,15 +175,24 @@ void look(whisper_context * whisper, const whisper_full_params & params) {
     }
 }
 
-json write(whisper_context * whisper, const std::vector<float> & samples, std::string language, bool is_half, const json & likely,
+/// How closely it looks.
+enum class Look { WHOLE, HALF, GLANCE };
+
+json write(whisper_context * whisper, const std::vector<float> & samples, std::string language, Look how, const json & likely,
            const std::string & words) {
     if (whisper_pcm_to_mel(whisper, samples.data(), (int) samples.size(), THREADS) != 0) {
         throw std::runtime_error("the sound cannot be read");
     }
-    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
+    whisper_full_params params =
+        whisper_full_default_params(how == Look::GLANCE ? WHISPER_SAMPLING_GREEDY : WHISPER_SAMPLING_BEAM_SEARCH);
     params.beam_search.beam_size = 5;
+    if (how == Look::GLANCE) {
+        params.greedy.best_of = 1;
+        // What it is not sure of it would say once more, and once more.
+        params.temperature_inc = 0.0f;
+    }
     params.n_threads = THREADS;
-    params.audio_ctx = is_half ? HALF : 0;
+    params.audio_ctx = how == Look::WHOLE ? 0 : HALF;
     if (language == "auto") {
         // This looks at the sound, and the two after it need not do it again.
         params.detect_language = true;
@@ -202,6 +213,8 @@ json write(whisper_context * whisper, const std::vector<float> & samples, std::s
     json said = json::array();
     std::string sentence;
     double from = 0;
+    double sure = 0;
+    int words_there = 0;
     const auto end_at = [&](double to) {
         if (!sentence.empty()) {
             said.push_back(json::array({from, to, sentence}));
@@ -214,6 +227,8 @@ json write(whisper_context * whisper, const std::vector<float> & samples, std::s
             const whisper_token token = whisper_full_get_token_id(whisper, segment, at);
             if (token < whisper_token_eot(whisper)) {
                 sentence += whisper_token_to_str(whisper, token);
+                sure += whisper_full_get_token_p(whisper, segment, at);
+                words_there++;
             } else if (token >= whisper_token_beg(whisper) && is_one_look) {
                 // Among the words are times, in fiftieths of a second from the beginning of the look.
                 end_at((token - whisper_token_beg(whisper)) / 50.0);
@@ -221,7 +236,7 @@ json write(whisper_context * whisper, const std::vector<float> & samples, std::s
         }
     }
     end_at((double) samples.size() / RATE);
-    return {{"language", language}, {"said", said}};
+    return {{"language", language}, {"said", said}, {"sure", words_there > 0 ? std::round(sure / words_there * 100.0) / 100.0 : 0.0}};
 }
 
 }  // namespace
@@ -259,7 +274,7 @@ int main(int argc, char ** argv) {
         while (true) {
             // macOS compiles what the graphics card has to do before its first use. Better now than after the first sentence.
             if (!is_ready && questions.is_empty()) {
-                write(whisper, std::vector<float>(RATE), "en", false, {}, "");
+                write(whisper, std::vector<float>(RATE), "en", Look::WHOLE, {}, "");
                 say({{"ready", true}});
                 is_ready = true;
             }
@@ -270,8 +285,9 @@ int main(int argc, char ** argv) {
                 listener.forget(question["forget"]);
                 say(json::object());
             } else {
-                say(write(whisper, samples_of(question.at("sound")), question.at("write"), question.value("half", false),
-                          question.value("likely", json::array()), question.value("words", "")));
+                const Look how = question.value("glance", false) ? Look::GLANCE : question.value("half", false) ? Look::HALF : Look::WHOLE;
+                say(write(whisper, samples_of(question.at("sound")), question.at("write"), how, question.value("likely", json::array()),
+                          question.value("words", "")));
             }
         }
     } catch (const std::exception & problem) {

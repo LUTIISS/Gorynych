@@ -5,8 +5,10 @@ import { RATE } from "./sound";
 export interface Taken {
   /** So many samples have arrived there without a gap. The next piece begins behind them. */
   have: number;
-  /** What it has written down so far, */
-  text: string;
+  /** What it has written down so far. Missing when that is what the page has already (`Piece.seen`), */
+  text?: string;
+  /** which one of its texts that is, */
+  version: number;
   /** and whether that is all. */
   done?: boolean;
   /** It still reads its model. That takes a second or two, and longer after a new version. */
@@ -19,6 +21,8 @@ export interface Piece {
   sound: Int16Array<ArrayBuffer>;
   /** Nothing more comes. The Mac waits a few seconds with its answer, and mostly has the whole text by then. */
   isLast: boolean;
+  /** The text that is here already. */
+  seen?: number;
 }
 
 export interface Sender {
@@ -51,7 +55,7 @@ const BEGINNINGS = 5;
  */
 export function createSender(
   send: (piece: Piece, calledOff: AbortSignal) => Promise<Taken>,
-  told: (taken: Taken) => void,
+  told: (text: string, taken: Taken) => void,
   gone: AbortSignal,
 ): Sender {
   const said: Int16Array[] = [];
@@ -62,18 +66,22 @@ export function createSender(
   /** Nothing goes by itself any more: the Mac does not want it, or the person has finished. */
   let isHeld = false;
   let most = MOST;
+  let [text, seen]: [string, number | undefined] = ["", undefined];
 
   const next = async (isOver: boolean, calledOff: AbortSignal): Promise<Taken> => {
     const to = Math.min(count, have + most);
-    const piece = { at: have, sound: cut(said, count, have, to), isLast: isOver && to === count };
+    const piece = { at: have, sound: cut(said, count, have, to), isLast: isOver && to === count, seen };
     const begun = Date.now();
     const taken = await send(piece, calledOff).catch((error) => {
       if (Date.now() - begun > SLOW) most = Math.max(SMALLEST, most / 2);
       throw error;
     });
     calledOff.throwIfAborted();
+    // A Mac that has begun anew counts its texts anew as well.
+    if (taken.have < have) seen = undefined;
+    else if (taken.text !== undefined) [text, seen] = [taken.text, taken.version];
     have = taken.have;
-    told(taken);
+    told(text, taken);
     return taken;
   };
 
@@ -110,7 +118,7 @@ export function createSender(
       while (true) {
         const before = have;
         try {
-          const { text, done } = await next(true, calledOff);
+          const { done } = await next(true, calledOff);
           if (done) return text;
           answered = awake = Date.now();
         } catch (error) {

@@ -1807,6 +1807,8 @@ struct Spoken {
     last: bool,
     #[serde(default)]
     small: bool,
+    /// Which text the page has.
+    seen: Option<u32>,
     language: Option<String>,
     words: Option<String>,
 }
@@ -1821,6 +1823,7 @@ async fn hear_on(
         at: spoken.at,
         sound: Piece::samples(&sound, spoken.small)?,
         is_last: spoken.last,
+        seen: spoken.seen,
         language: spoken.language.unwrap_or_else(|| "ru".into()),
         words: spoken.words.unwrap_or_default(),
     };

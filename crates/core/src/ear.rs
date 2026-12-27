@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -24,11 +25,14 @@ pub const PROGRAM: &str = "gorynych-ear";
 /// As `helpers/ear/main.cpp` says it.
 pub const NOT_LOADED: &str = "the model cannot be loaded";
 
-/// Whoever has sent something reads the answer and speaks again, and until then a few minutes pass.
+/// For so long the model stays after the last word of somebody who tries it once,
 const KEPT: Duration = Duration::from_secs(5 * 60);
-/// A model that takes two gigabytes of memory is in everybody's way.
-const LARGE_IS_KEPT: Duration = Duration::from_secs(60);
-const LARGE: u64 = 1_000_000_000;
+/// and for so long with whoever does it all day. An agent works for a quarter of an hour, and then the next words must not wait until two gigabytes
+/// have been read again: on a Mac that is busy that has taken seven seconds, each time.
+const HABIT: Duration = Duration::from_secs(40 * 60);
+/// One that takes more than this part of the memory of this Mac is in everybody's way, and goes much sooner.
+const PART: u64 = 12;
+const SOONER: u32 = 5;
 /// For one answer. The very first takes longest: macOS compiles what the graphics card has to do.
 const PATIENCE: Duration = Duration::from_secs(180);
 /// It ends as soon as it is told to. Only a Mac that is very busy needs longer than a moment for that.
@@ -42,6 +46,35 @@ pub struct Ear {
     questions: mpsc::UnboundedSender<(Value, Answer)>,
     is_ready: watch::Receiver<bool>,
     model: PathBuf,
+    kept: Arc<Mutex<Duration>>,
+}
+
+/// When somebody has dictated last, and whether they do it again and again.
+#[derive(Default)]
+pub struct Habit {
+    last: Option<Instant>,
+    is_one: bool,
+}
+
+impl Habit {
+    /// Somebody begins to dictate.
+    pub fn begins(&mut self) {
+        self.is_one = self.last.is_some_and(|last| last.elapsed() < HABIT);
+        self.last = Some(Instant::now());
+    }
+
+    /// For how long a model of this size stays when nobody needs it.
+    pub fn keeps(&self, size: u64) -> Duration {
+        let kept = if self.is_one { HABIT } else { KEPT };
+        if size > memory_of_the_mac() / PART { kept / SOONER } else { kept }
+    }
+}
+
+fn memory_of_the_mac() -> u64 {
+    // SAFETY: `sysconf` only reads.
+    let [pages, size] = [libc::_SC_PHYS_PAGES, libc::_SC_PAGESIZE].map(|what| unsafe { libc::sysconf(what) });
+    // One that does not say counts as a small one.
+    u64::try_from(pages).unwrap_or(0) * u64::try_from(size).unwrap_or(0)
 }
 
 /// The program is gone, and these were its last words. Another one may do better.
@@ -58,22 +91,20 @@ pub struct Heard {
 pub struct Written {
     pub language: String,
     pub said: Vec<Sentence>,
+    /// How likely the words are, from 0 to 1.
+    pub sure: f64,
 }
 
 impl Ear {
-    pub fn start(program: &Path, model: &Path, silence: &Path) -> Result<Self> {
-        let size = std::fs::metadata(model).map_or(0, |file| file.len());
-        Self::start_for(program, model, silence, if size > LARGE { LARGE_IS_KEPT } else { KEPT })
-    }
-
-    fn start_for(program: &Path, model: &Path, silence: &Path, kept: Duration) -> Result<Self> {
+    pub fn start(program: &Path, model: &Path, silence: &Path, kept: Duration) -> Result<Self> {
         let mut run = program::command(program);
         run.arg(model).arg(silence);
         let program = Program::start(run)?;
         let (questions, asked) = mpsc::unbounded_channel();
         let (ready, is_ready) = watch::channel(false);
-        tokio::spawn(pass_on(program, asked, ready, kept));
-        Ok(Self { questions, is_ready, model: model.to_owned() })
+        let kept = Arc::new(Mutex::new(kept));
+        tokio::spawn(pass_on(program, asked, ready, kept.clone()));
+        Ok(Self { questions, is_ready, model: model.to_owned(), kept })
     }
 
     pub fn is_there(&self) -> bool {
@@ -82,6 +113,11 @@ impl Ear {
 
     pub fn model(&self) -> &Path {
         &self.model
+    }
+
+    /// Counts from the next question on.
+    pub fn keep(&self, kept: Duration) {
+        *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = kept;
     }
 
     /// The model is in memory, and the next answer takes no longer than any other.
@@ -119,6 +155,11 @@ pub fn write(sound: &[i16], language: &str, half: bool, likely: &Value, words: &
     json!({ "write": language, "half": half, "likely": likely, "words": words, "sound": in_base64(sound) })
 }
 
+/// The same for a glance at something that goes on: half a look, and one guess instead of five.
+pub fn glance(sound: &[i16], language: &str, likely: &Value, words: &str) -> Value {
+    json!({ "write": language, "glance": true, "likely": likely, "words": words, "sound": in_base64(sound) })
+}
+
 fn in_base64(sound: &[i16]) -> String {
     BASE64.encode(sound.iter().flat_map(|sample| sample.to_le_bytes()).collect::<Vec<u8>>())
 }
@@ -128,7 +169,7 @@ async fn pass_on(
     mut program: Program,
     mut asked: mpsc::UnboundedReceiver<(Value, Answer)>,
     ready: watch::Sender<bool>,
-    kept: Duration,
+    kept: Arc<Mutex<Duration>>,
 ) {
     let mut waiting: VecDeque<Answer> = VecDeque::new();
     let mut is_wanted = true;
@@ -138,6 +179,7 @@ async fn pass_on(
         if waiting.is_empty() && !is_wanted {
             return program.close(ENDING).await;
         }
+        let kept = *kept.lock().unwrap_or_else(PoisonError::into_inner);
         let patience = if waiting.is_empty() && *ready.borrow() { kept } else { PATIENCE };
         tokio::select! {
             question = asked.recv(), if is_wanted => match question {
@@ -205,6 +247,22 @@ mod tests {
         true
     }
 
+    #[test]
+    fn a_model_stays_longer_with_whoever_dictates_again_and_again_and_a_large_one_goes_sooner() {
+        let gigabyte = 1 << 30;
+        assert!(memory_of_the_mac() > gigabyte);
+        let (small, large) = (gigabyte / 100, memory_of_the_mac());
+        let mut habit = Habit::default();
+        habit.begins();
+        assert_eq!((habit.keeps(small), habit.keeps(large)), (KEPT, KEPT / SOONER));
+        habit.begins();
+        assert_eq!((habit.keeps(small), habit.keeps(large)), (HABIT, HABIT / SOONER));
+        // The next day.
+        habit.last = Instant::now().checked_sub(HABIT * 2);
+        habit.begins();
+        assert_eq!(habit.keeps(small), KEPT);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn it_ends_when_nobody_speaks_for_a_while_and_not_before() {
         let program = gorynych_stand_in::install().join(PROGRAM);
@@ -212,7 +270,7 @@ mod tests {
         let kept = Duration::from_millis(800);
         let (folder, ear) = loop {
             let folder = tempfile::tempdir().unwrap();
-            let ear = Ear::start_for(&program, &folder.path().join("model"), &silence, kept).unwrap();
+            let ear = Ear::start(&program, &folder.path().join("model"), &silence, kept).unwrap();
             if ear.clone().get_ready().await.is_ok() && keeps_asking(&ear, kept).await {
                 break (folder, ear);
             }
@@ -235,7 +293,7 @@ mod tests {
         let script =
             "echo '{\"ready\":true}'\nread question\nexec >&-\nsleep 0.5\necho 'the graphics card is gone' >&2\n";
         std::fs::write(&dies, script).unwrap();
-        let ear = Ear::start(Path::new("/bin/sh"), &dies, &dies).unwrap();
+        let ear = Ear::start(Path::new("/bin/sh"), &dies, &dies, KEPT).unwrap();
         let early = ear.ask::<Heard>(listen("a", &[0; 512]));
         let late = async {
             tokio::time::sleep(Duration::from_millis(250)).await;
@@ -256,7 +314,7 @@ mod tests {
         let said = async |script: &str| {
             let model = folder.path().join("model");
             std::fs::write(&model, script).unwrap();
-            let ear = Ear::start(Path::new("/bin/sh"), &model, &model).unwrap();
+            let ear = Ear::start(Path::new("/bin/sh"), &model, &model, KEPT).unwrap();
             ear.ask::<Heard>(listen("a", &[0; 512])).await.err().unwrap().0
         };
         assert_eq!(said("echo '8 dyld start + 6652' >&2\nkill -ABRT $$\n").await, "the model cannot be loaded");
@@ -270,7 +328,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("ear-slow"), "200").unwrap();
         let (model, silence) = (folder.path().join("model"), program.with_file_name("ggml-silero-v5.1.2.bin"));
-        let ear = Ear::start(&program, &model, &silence).unwrap();
+        let ear = Ear::start(&program, &model, &silence, KEPT).unwrap();
         let (answer, answered) = oneshot::channel();
         ear.questions.send((write(&gorynych_stand_in::sound::word(7), "en", true, &json!({}), ""), answer)).unwrap();
         // The model has changed, and the core has let this one go.

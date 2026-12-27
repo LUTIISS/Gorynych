@@ -318,22 +318,23 @@ test("silence is no mistake", async ({ page, core }) => {
   await expect(words).toHaveCount(0);
 });
 
-test("the words appear while one speaks, and the bar stays where it was", async ({ page, core }) => {
+test("the words appear in the field while one speaks, and the bar stays where it was", async ({ page, core }) => {
   const understood = page.locator("[data-understood]");
   for (const path of ["/new", "/chat/safari"]) {
     core.ears.along = () => "";
     await page.goto(core.url + path);
     await speak(page);
     await expect(understood).toHaveCount(0);
+    await expect(page.getByText("Говори, слова появятся здесь")).toBeVisible();
     const before = await boxOf(finishButton(page));
     core.ears.along = () => "Открой страницу настроек.";
     await expect(understood).toHaveText("Открой страницу настроек.");
     core.ears.along = () => "Открой страницу настроек, убери лишние кнопки и проверь, что на телефоне ничего не съезжает. ".repeat(4) + "Потом";
     await expect(understood).toContainText("Потом");
     // The newest words are seen, however many there are, and nothing that one presses has moved.
-    const [words, frame] = [await boxOf(understood.locator("span")), await boxOf(understood.locator("p"))];
-    expect(words.y + words.height, path).toBeCloseTo(frame.y + frame.height, 0);
-    expect(frame.height, path).toBeLessThan(words.height);
+    const [field, last] = [await boxOf(page.locator("textarea").first()), await boxOf(page.locator("[data-cursor]"))];
+    expect(last.y, path).toBeGreaterThan(field.y);
+    expect(last.y + last.height, path).toBeLessThanOrEqual(field.y + field.height);
     const after = await boxOf(finishButton(page));
     expect([after.x, after.y].map(Math.round), path).toEqual([before.x, before.y].map(Math.round));
 
@@ -345,6 +346,23 @@ test("the words appear while one speaks, and the bar stays where it was", async 
   core.ears.along = () => "";
   await speak(page);
   await expect(understood).toHaveCount(0);
+});
+
+test("what is said stands at the cursor before it is written there, and what was typed can go on being typed", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "a phone has no cursor while one speaks");
+  await page.goto(`${core.url}/chat/safari`);
+  await messageBox(page).fill("Сначала. Потом.");
+  for (let step = 0; step < " Потом.".length; step += 1) await page.keyboard.press("ArrowLeft");
+  core.ears.along = () => "Проверь вход";
+  await speak(page);
+  const whole = page.locator("[data-understood]").locator("..");
+  await expect(whole).toHaveText(/^Сначала\. Проверь вход\s*Потом\.[\s\u200b]*$/);
+  await expect(messageBox(page)).toHaveValue("Сначала. Потом.");
+  await page.keyboard.type(" Да.");
+  await expect(whole).toHaveText(/^Сначала\. Да\. Проверь вход\s*Потом\.[\s\u200b]*$/);
+  await finishButton(page).click();
+  await expect(messageBox(page)).toHaveValue("Сначала. Да. Проверь, пожалуйста, вход. Потом.");
+  await expect(page.locator("[data-understood]")).toHaveCount(0);
 });
 
 test("a way that breaks while one speaks, and a Mac that begins anew, cost nobody a word", async ({ page, core }) => {

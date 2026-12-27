@@ -13,7 +13,7 @@ const NO_WAY = new Problem("no_connection", "Нет связи с Mac.");
 function desk(bit = BIT) {
   const pieces: Piece[] = [];
   let got: number[] = [];
-  const told: Taken[] = [];
+  const told: string[] = [];
   const gone = new AbortController();
   let answers: ((error?: unknown) => void)[] = [];
   let isSlow = false;
@@ -29,10 +29,12 @@ function desk(bit = BIT) {
         if (error) return reject(error);
         take(piece);
         const isAll = piece.isLast && got.length === piece.at + piece.sound.length;
-        resolve({ have: got.length, text: `${got.length}`, done: (isAll && !isSlow) || undefined });
+        // It says a text once, as the real one does.
+        const text = piece.seen === got.length ? undefined : `${got.length}`;
+        resolve({ have: got.length, text, version: got.length, done: (isAll && !isSlow) || undefined });
       });
     });
-  const sender = createSender(send, (taken) => told.push(taken), gone.signal);
+  const sender = createSender(send, (text) => told.push(text), gone.signal);
   let said = 0;
   const rest = () => vi.advanceTimersByTimeAsync(0);
   return {
@@ -81,7 +83,7 @@ describe("what is said on its way to the Mac", () => {
     d.say(20);
     expect(d.waiting()).toBe(1);
     await d.answer();
-    expect(d.told.map(({ text }) => text)).toEqual([`${3 * BIT}`]);
+    expect(d.told).toEqual([`${3 * BIT}`]);
     expect(d.pieces.at(-1)).toMatchObject({ at: 3 * BIT, isLast: false });
     expect(d.pieces.at(-1)!.sound).toHaveLength(20 * BIT);
     d.say(1);
@@ -230,6 +232,27 @@ describe("what is said on its way to the Mac", () => {
     await d.rest();
     await d.answer();
     expect(await text).toBe(`${30 * BIT}`);
+  });
+
+  it("says which text it has, so that the Mac need not send it again, and knows it all the same", async () => {
+    const d = desk();
+    d.say(3);
+    await d.answer();
+    expect(d.pieces.map(({ seen }) => seen)).toEqual([undefined]);
+    // The Mac has understood nothing new.
+    d.slow(true);
+    const text = d.sender.finish(none());
+    await d.rest();
+    expect(d.pieces.at(-1)!.seen).toBe(3 * BIT);
+    await d.answer();
+    expect(d.told).toEqual([`${3 * BIT}`, `${3 * BIT}`]);
+    // One that has begun anew counts from the beginning, and has to say everything once more.
+    d.forget();
+    d.slow(false);
+    await d.answer();
+    await d.answer();
+    expect(d.pieces.at(-1)!.seen).toBeUndefined();
+    expect(await text).toBe(`${3 * BIT}`);
   });
 
   it("is not given up because the phone was put away meanwhile", async () => {

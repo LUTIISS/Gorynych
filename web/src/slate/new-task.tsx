@@ -142,6 +142,7 @@ export function NewTask({ turn }: { turn: number }) {
       <ChosenFiles files={files} field={voice.id} />
       <MessageBox
         id={voice.id}
+        voice={voice}
         name="message"
         aria-label={text.slate.task}
         placeholder={text.slate.task}

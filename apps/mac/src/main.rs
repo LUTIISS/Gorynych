@@ -19,6 +19,8 @@ mod login;
 #[cfg(target_os = "macos")]
 mod menus;
 #[cfg(target_os = "macos")]
+mod microphones;
+#[cfg(target_os = "macos")]
 mod notices;
 #[cfg(target_os = "macos")]
 mod owner;

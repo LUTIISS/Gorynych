@@ -22,6 +22,8 @@ use wry::{
     NewWindowResponse, PermissionKind, PermissionResponse, WebView, WebViewBuilder, WebViewBuilderExtDarwin as _,
 };
 
+use crate::microphones;
+
 /// The page reads this to tell a Mac from a phone. The key of the window comes after it.
 pub const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
@@ -153,6 +155,7 @@ impl Sheet {
             builder = builder.with_ipc_handler(move |said| say(Said::Report(said.body().clone())));
         }
         let page = builder.build(&window)?;
+        microphones::name_them(&page);
         Ok(Self { page, window, path: without_place(kind.path).to_owned(), size: 1.0 })
     }
 
@@ -300,6 +303,10 @@ const ASK: &str = r#"
             said.shows = document.getElementById("root")?.innerText.replace(/\s+/g, " ").trim().slice(0, 300);
             said.works = said.connected && said.secure && !said.waits && !!said.shows;
         }
+        // Only a list: nothing is switched on by it (`microphones.rs`).
+        const devices = await Promise.resolve(navigator.mediaDevices?.enumerateDevices()).catch(() => []);
+        const heard = (devices ?? []).filter(({ kind }) => kind === "audioinput");
+        said.microphones = heard.length === 0 ? "none" : heard.every(({ label }) => label !== "") ? "named" : "not named";
         window.ipc.postMessage(JSON.stringify(said));
     })()"#;
 

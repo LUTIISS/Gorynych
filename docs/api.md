@@ -571,7 +571,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `PATCH /api/settings` | `{ name: value }` | `{}`; changes what is named, `null` forgets it. Everybody hears `settings` |
 | `POST /api/voice/model` | | `Voice`; begins to fetch the model, 574 MB. How far it is comes as `voice` |
 | `POST /api/voice/ready` | | `{}`, once the model is in memory: a second or two, the very first time up to 15. Sent when the person begins to speak, so that the words come soon after the last one |
-| `POST /api/voice/:id?at=SAMPLE` | sound | `{ have, text, done?, loading? }`; a piece of what somebody is saying, see "Speech" |
+| `POST /api/voice/:id?at=SAMPLE` | sound | `{ have, text?, version, done?, loading? }`; a piece of what somebody is saying, see "Speech" |
 | `DELETE /api/voice/:id` | | `{}`; nobody wants to have it written down any more |
 | `POST /api/voice?language=ru&words=NAMES` | a WAV file | `{ text }`; a recording as a whole, up to half an hour. A page that was opened before the app was renewed still sends that |
 | `POST /api/devices/link?here=true` | | `{ url, expiresAt, letters?, lettersUntil?, guest? }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac. `letters` stand for a link to the public address, see "The entrance". `guest`: they bring an hour, as long as nobody says otherwise. So it is from afar, and on the Mac they bring somebody who stays |
@@ -1261,10 +1261,13 @@ be said, up to 600 characters. Half an hour is the most.
 
 `have` is how many samples have arrived without a gap: the next piece begins there. What comes twice is not taken twice, and
 behind a gap nothing is. A dictation that is not known, because the app was started anew or nothing came for three minutes, has
-`have: 0`, and the page sends all of it once more, so it keeps everything until it has the text. `text` is the end of what was
-understood so far, and may still change. The last piece waits up to 8 seconds for the whole text, which comes with `done`; if it
-is not there by then the page asks again with an empty piece. Silence gives an empty text. `loading` says that the model is
-still being read.
+`have: 0`, and the page sends all of it once more, so it keeps everything until it has the text. `text` is what was understood so
+far, of a long one the last 2000 letters, and its end may still change. It has a `version`, and with `seen=VERSION` on the next piece it
+only comes when it is another one. The last piece waits up to 8 seconds for the whole text, which comes with `done`; if it is not there
+by then the page asks again with an empty piece. Silence gives an empty text. `loading` says that the model is still being read.
+
+The page shows that text in the field while somebody speaks, at the place where it will be written (`web/src/thread/message-box.tsx`). It
+becomes a part of the message only with `done`.
 
 `Voice` is `{ ready, borrowed?, fetched?, problem?, size }`. `ready` says whether that works. Without it the model has to be
 fetched first. When Echo, another app, has one, that is used where it lies, and `borrowed` says so: ours needs a third of the
@@ -1273,17 +1276,21 @@ A browser gives the microphone only to `https` and to `localhost`, which `goryny
 
 A program inside the app (`helpers/ear`) keeps the model in memory, because reading it took longer than writing down a
 sentence. It begins with the first word that somebody says, serves everybody who dictates at that moment, and ends when nobody
-has spoken for five minutes: it holds 750 MB until then. With the model of Echo it is two gigabytes, and one minute. It has no
-port and no file, and ends with the app. When it ends too early, the core starts another one and asks once more.
+has spoken for five minutes. For whoever dictates again within forty minutes it stays forty: an agent works for a quarter of an hour, and
+the next words must not wait for the model each time. It holds 750 MB until then, with the model of Echo two gigabytes. A model that takes
+more than a twelfth of the memory of this Mac goes five times sooner. The program has no port and no file, and ends with the app. When it
+ends too early, the core starts another one and asks once more.
 
 In every pause Whisper reads what was said since the last finished sentence, together with the end of the text before it. A
 sentence is written down for good when it was read twice with the same words and others follow. A long silence is left out
-before Whisper hears it, and a quiet voice is raised (`crates/core/src/dictation.rs`).
+before Whisper hears it, and a quiet voice is raised (`crates/core/src/dictation.rs`). While somebody goes on without a pause it has a
+glance at what has come since the last one, about once a second. That is only shown, and counts for nothing.
 
 The page asks for the microphone without echo cancellation: with it WebKit ties the microphone and all speakers of the Mac
 together, which takes seconds. Which microphone the person wants is kept by its name, an id lives as long as a page:
 `voiceMicrophone`, and `voiceMicrophoneIphone` or `voiceMicrophoneIpad` for what is connected to a phone or a tablet. Without
-the setting, and when there is no such microphone, it is the one of the system.
+the setting, and when there is no such microphone, it is the one of the system. In the app the page knows the names before any microphone was
+on (`apps/mac/src/microphones.rs`), so nothing but the chosen one is ever opened.
 
 ## Notices
 

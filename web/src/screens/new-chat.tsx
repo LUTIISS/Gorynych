@@ -363,6 +363,7 @@ function Form() {
             <MessageBox
               {...slash.field}
               id={voice.id}
+              voice={voice}
               name="message"
               aria-label={text.newChat.placeholder}
               placeholder={text.newChat.placeholder}

@@ -12,34 +12,39 @@ export interface Heard {
 /** What a page is told about a piece of what somebody says. */
 export interface Taken {
   have: number;
-  text: string;
+  /** Missing when the page has it already. */
+  text?: string;
+  version: number;
   done?: boolean;
   loading?: boolean;
 }
 
 /** Takes pieces as the real core does: what comes twice is not taken twice, and behind a gap nothing is. */
 export class Ears {
-  private readonly dictations = new Map<string, { sound: number[]; language: string | null; words: string | null }>();
+  private readonly dictations = new Map<string, { sound: number[]; language: string | null; words: string | null; text: string; version: number }>();
 
   /** `heard` is asked once, when everything is there. */
   take(id: string, bytes: Buffer, asked: URLSearchParams, heard: (one: Heard) => string): Taken {
     const at = Number(asked.get("at"));
     if (at === 0 && !this.dictations.has(id)) {
-      this.dictations.set(id, { sound: [], language: asked.get("language"), words: asked.get("words") });
+      this.dictations.set(id, { sound: [], language: asked.get("language"), words: asked.get("words"), text: "", version: 0 });
     }
     const dictation = this.dictations.get(id);
-    if (!dictation) return { have: 0, text: "" };
+    if (!dictation) return { have: 0, version: 0 };
     const { sound, language, words } = dictation;
     const piece = asked.get("small") === "true" ? larger(bytes) : Array.from({ length: bytes.length / 2 }, (_, place) => bytes.readInt16LE(place * 2));
     if (at <= sound.length) for (const sample of piece.slice(sound.length - at)) sound.push(sample);
     const have = sound.length;
     if (asked.get("last") !== "true" || have < at + piece.length) {
-      return { have, text: this.along(have / 16_000), loading: this.isLoading || undefined };
+      const text = this.along(have / 16_000);
+      if (text !== dictation.text) Object.assign(dictation, { text, version: dictation.version + 1 });
+      const { version } = dictation;
+      return { have, text: asked.get("seen") === `${version}` ? undefined : text, version, loading: this.isLoading || undefined };
     }
     const first = sound.findIndex((sample) => sample !== 0);
     const peak = sound.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0) / 0x8000;
     const silence = (first < 0 ? have : first) / 16_000;
-    return { have, text: heard({ seconds: have / 16_000, peak, silence, language, words }), done: true };
+    return { have, text: heard({ seconds: have / 16_000, peak, silence, language, words }), version: dictation.version + 1, done: true };
   }
 
   /** What is understood after so many seconds, while one still speaks. */
