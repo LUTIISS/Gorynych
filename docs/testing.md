@@ -120,7 +120,8 @@ be started by hand for any branch: `gh workflow run Tests --ref BRANCH`, with `-
 **The firewall of a real Mac.** `.github/workflows/lock.yml` runs `scripts/lock/try.sh` whenever the lock changes, and every Monday: a tunnel that falls
 (`scripts/lock/tunnel.py`), then curl, Safari, Chrome, ping and the network of macOS itself (`scripts/lock/visit.swift`) that want to go to Anthropic
 and OpenAI, and `tcpdump` at the interface, which may not see one packet. Then somebody else empties the firewall, switches it off or writes its file
-anew. It never runs on a Mac that somebody has. To look at something there, send a script along: `gh workflow run Lock -f instead="$(base64 < look.sh)"`.
+anew. After that `crates/core/tests/fall.rs` lets the VPN fall a dozen times while two agents talk without a break, and says how many milliseconds
+the pause has needed. None of it ever runs on a Mac that somebody has. To look at something there, send a script along: `gh workflow run Lock -f instead="$(base64 < look.sh)"`.
 
 **What changes elsewhere** is looked at every Monday, because nobody here pushes anything when it does: `.github/workflows/weekly.yml` with
 `scripts/weekly.ts`. It fetches the newest programs of the agents for the tests that start them, and asks what is known by now against our

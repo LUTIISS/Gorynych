@@ -70,6 +70,16 @@ fn main() {
         home
     };
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    // Says something to this address all the time, as long as it is not held: for tests/fall.rs of the core.
+    if let Ok(to) = std::env::var("STAND_IN_TALKS") {
+        std::thread::spawn(move || {
+            let out = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+            loop {
+                let _ = out.send_to(b"x", &to);
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        });
+    }
     if name == "codex" && home("CODEX_HOME").join("starts").exists() {
         let starts = std::fs::OpenOptions::new().append(true).open(home("CODEX_HOME").join("starts"));
         writeln!(starts.unwrap(), "x").unwrap();

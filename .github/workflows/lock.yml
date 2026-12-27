@@ -5,7 +5,7 @@ name: Lock
 on:
   push:
     branches: [main]
-    paths: ["crates/core/src/lock.sh", "scripts/lock/**", ".github/workflows/lock.yml"]
+    paths: ["crates/core/src/lock.sh", "crates/core/src/cut.rs", "crates/core/src/tunnel.rs", "crates/core/tests/fall.rs", "scripts/lock/**", ".github/workflows/lock.yml"]
   schedule:
     - cron: "40 5 * * 1"
   workflow_dispatch:
@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# GitHub has few Macs, and only the newest lock is worth one.
+concurrency:
+  group: lock-${{ github.event_name }}
+  cancel-in-progress: true
+
 jobs:
   lock:
     if: github.repository == 'LUTIISS/Gorynych'
@@ -24,13 +29,18 @@ jobs:
       matrix:
         macos: ${{ fromJSON(inputs.instead && '["macos-26"]' || '["macos-26", "macos-15"]') }}
     runs-on: ${{ matrix.macos }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - if: ${{ !inputs.instead }}
         run: scripts/lock/try.sh
+      # How much the pause of the agents lets go past a VPN that falls (crates/core/tests/fall.rs).
+      - if: ${{ !inputs.instead }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: ${{ !inputs.instead }}
+        run: cargo test -p gorynych-core --test fall -- --ignored --nocapture
       - if: ${{ inputs.instead }}
         run: base64 -d <<< "$INSTEAD" > "$RUNNER_TEMP/instead.sh" && bash "$RUNNER_TEMP/instead.sh"
         env:
