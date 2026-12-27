@@ -6,8 +6,10 @@
 //! Whatever has a name in `risk/acts.rs` is a reason to ask, but for everyday work: what leaves this Mac stands in one list and not in two.
 //! Commands that are asked about, and everyday ones that are not, are listed in `tests/commands`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
 
 use crate::model::Mode;
 use crate::orders;
@@ -290,6 +292,10 @@ struct Place<'a> {
     written: HashMap<PathBuf, String>,
     /// How many scripts stand around this one.
     depth: usize,
+    /// How many lines stand around this one: a word may be a line of its own, as in `eval`.
+    lines: usize,
+    /// How many lines have been read for this command, wherever they stand.
+    work: Rc<Cell<usize>>,
     /// Of the project. The working copies beside it have the same one.
     repository: Option<PathBuf>,
     /// `None` after a way that only the shell knows, like `cd "$X"`.
@@ -353,6 +359,8 @@ impl<'a> Place<'a> {
             branch: None,
             written: HashMap::new(),
             depth: 0,
+            lines: 0,
+            work: Rc::default(),
             // Somebody may keep the whole home folder in git. That does not make it one project.
             repository: repository_of(project).filter(|git| !git.parent().is_some_and(|top| home.starts_with(top))),
             here: Some(project.to_owned()),
@@ -370,7 +378,9 @@ impl<'a> Place<'a> {
         for part in parts(word) {
             let known = match part {
                 Part::Text(text) => vec![text.to_owned()],
-                Part::Name { name, whole } => self.value(name).unwrap_or_else(|| vec![whole.to_owned()]),
+                Part::Name { name, whole, otherwise } => {
+                    self.value(name).or_else(|| Some(self.told(otherwise?))).unwrap_or_else(|| vec![whole.to_owned()])
+                }
             };
             let more = told.iter().flat_map(|start| known.iter().map(move |end| format!("{start}{end}")));
             told = more.take(MOST_WORDS).collect();
@@ -1184,13 +1194,13 @@ fn base(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
-/// Of a program. Homebrew lays the tools of GNU beside those of macOS: `gsed`, `gfind`.
+/// Of a program. Homebrew lays the tools of GNU beside those of macOS: `gsed`, `gfind`. In `${X/a/b}` nothing is a path.
 fn name_of(program: &str) -> &str {
     const OF_GNU: &[&str] = &[
         "awk", "chmod", "chown", "cp", "dd", "env", "find", "install", "ln", "make", "mkdir", "mv", "nice", "nohup",
         "rm", "rmdir", "sed", "shred", "stdbuf", "tar", "tee", "timeout", "touch", "truncate", "unlink", "xargs",
     ];
-    let name = base(program);
+    let name = if program.ends_with('}') && program.contains("${") { program } else { base(program) };
     name.strip_prefix('g').filter(|own| OF_GNU.contains(own)).unwrap_or(name)
 }
 
@@ -1262,6 +1272,8 @@ enum Part<'a> {
     Name {
         name: &'a str,
         whole: &'a str,
+        /// `${name:-this}`
+        otherwise: Option<&'a str>,
     },
 }
 
@@ -1278,9 +1290,14 @@ fn parts(word: &str) -> impl Iterator<Item = Part<'_>> {
             return Some(Part::Text(text));
         };
         let in_brackets = after.strip_prefix('{').and_then(|inside| inside.split_once('}'));
+        let mut otherwise = None;
         let (name, length) = if let Some((inside, _)) = in_brackets {
+            let ends = inside.find(|letter| !is_letter(letter)).unwrap_or(inside.len());
+            let (name, sign) = inside.split_at(ends);
+            otherwise = [":-", ":=", "-", "="].iter().find_map(|begins| sign.strip_prefix(begins));
             // `${X:?}` ends the command when there is no `X`. Everything else in the brackets changes what it says.
-            (inside.split_once(":?").map_or(inside, |(name, _)| name), inside.len() + 2)
+            let is_name = sign.is_empty() || sign.starts_with(":?") || otherwise.is_some();
+            (if is_name { name } else { inside }, inside.len() + 2)
         } else if after.starts_with(is_letter) {
             let length = after.find(|letter| !is_letter(letter)).unwrap_or(after.len());
             (&after[..length], length)
@@ -1292,7 +1309,7 @@ fn parts(word: &str) -> impl Iterator<Item = Part<'_>> {
         };
         let (whole, more) = rest.split_at(1 + length);
         rest = more;
-        Some(Part::Name { name, whole })
+        Some(Part::Name { name, whole, otherwise })
     })
 }
 
@@ -1310,6 +1327,126 @@ mod tests {
     /// Every one of them is a command somebody has written, several lines long at times.
     fn commands(list: &'static str) -> impl Iterator<Item = &'static str> {
         list.trim().split("\n===\n")
+    }
+
+    /// On 2026-12-27 `${DOCKER:-docker compose} up -d` ended the app again and again: the word was read as a line, and out of that came the same word.
+    #[test]
+    fn a_line_that_stands_in_itself_is_asked_about_and_ends_nobody() {
+        let line = "eval ".repeat(3_000);
+        let twice = r#"X='eval "$X"; eval "$X"; eval "$X"'; eval "$X""#;
+        for command in [
+            r#"X='eval "$X"'; eval "$X""#,
+            "${X/a b/c} up",
+            "x${X/a b/c} up",
+            r#""x${X/a b/c}y" -c z"#,
+            twice,
+            line.as_str(),
+        ] {
+            let begun = std::time::Instant::now();
+            assert!(risky(command), "{command}");
+            assert!(begun.elapsed().as_secs() < 5, "{command}: {:?}", begun.elapsed());
+        }
+        assert!(!risky("${DOCKER:-docker compose} up -d") && !risky("DOCKER=podman; ${DOCKER:-docker compose} ps"));
+        assert!(risky("${SHIP:-git push} origin main") && risky("DOCKER='git push'; ${DOCKER:-docker compose} up"));
+    }
+
+    /// Whatever an agent may write: pieces of commands put together by chance. It has to come to an end, on a stack that is no larger than the one it has
+    /// in the app.
+    #[test]
+    fn no_command_ends_the_app() {
+        const PIECES: &[&str] = &[
+            "docker",
+            "compose",
+            "up",
+            "-d",
+            "git",
+            "push",
+            "eval",
+            "sh",
+            "-c",
+            "bash",
+            "env",
+            "-S",
+            "xargs",
+            "find",
+            ".",
+            "-exec",
+            ";",
+            "&&",
+            "||",
+            "|",
+            "&",
+            "\n",
+            "(",
+            ")",
+            "{",
+            "}",
+            "((",
+            "))",
+            "[[",
+            "]]",
+            "$(",
+            "`",
+            "\"",
+            "'",
+            "\\",
+            "$X",
+            "${X}",
+            "${X:-a b}",
+            "${X:-$Y}",
+            "${X/a b/c}",
+            "${X[@]}",
+            "$'a b'",
+            "X=",
+            "X='$X'",
+            "Y='eval \"$X\"'",
+            "<<EOF",
+            "EOF",
+            "<(",
+            ">",
+            "<<<",
+            "a b",
+            "'a b'",
+            "\"$X $Y\"",
+            "watch",
+            "trap",
+            "npx",
+            "npm",
+            "run",
+            "make",
+            "python3",
+            "-m",
+            "timeout",
+            "5",
+            "ssh",
+            "host",
+            "--",
+            "{a,b}",
+            "#",
+            "x${X/a b/c}",
+            "for",
+            "in",
+            "do",
+            "done",
+            "xargs -I{}",
+        ];
+        let work = || {
+            let mut dice = 27_u64;
+            let mut next = |most: usize| {
+                // As good as chance, and the same each time.
+                dice ^= dice << 13;
+                dice ^= dice >> 7;
+                dice ^= dice << 17;
+                (dice % most as u64) as usize
+            };
+            for _ in 0..20_000 {
+                let pieces: Vec<&str> = (0..=next(14)).map(|_| PIECES[next(PIECES.len())]).collect();
+                let command = pieces.join(if next(4) == 0 { "" } else { " " });
+                risky(&command);
+            }
+        };
+        let thread = std::thread::Builder::new().stack_size(2 * 1024 * 1024).spawn(work).unwrap();
+        thread.join().unwrap();
     }
 
     #[test]
