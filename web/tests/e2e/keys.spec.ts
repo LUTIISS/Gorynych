@@ -37,6 +37,39 @@ test("the keys lead from chat to chat, first to those that wait", async ({ page,
   await expect(page.getByText("Больше никто не ждёт.")).toBeVisible();
 });
 
+test("after a press in the list the arrows alone lead through the chats, and Option takes them there from the field", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  await expect(messageBox(page)).toBeFocused();
+  // Before anybody has touched the list an arrow does not leave the chat.
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(150);
+  await expect(heading(page)).toHaveText(/Загрузка видео/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("complementary").getByRole("link", { name: /Подложка вкладки/ }).click();
+  await expect(heading(page)).toHaveText(/Подложка вкладки/);
+  await page.keyboard.press("ArrowDown");
+  await expect(heading(page)).toHaveText(/Загрузка видео/);
+  await page.keyboard.press("ArrowDown");
+  await expect(heading(page)).toHaveText(/Уведомление после/);
+  await page.keyboard.press("ArrowUp");
+  await expect(heading(page)).toHaveText(/Загрузка видео/);
+
+  // Whoever writes has the arrows for the words, and with Option as well.
+  await messageBox(page).fill("Раз\nдва");
+  for (const keys of ["ArrowUp", "Alt+ArrowUp"]) await page.keyboard.press(keys);
+  await page.waitForTimeout(150);
+  await expect(heading(page)).toHaveText(/Загрузка видео/);
+  await messageBox(page).fill("");
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(heading(page)).toHaveText(/Подложка вкладки/);
+  // At the first one the list has its end.
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(heading(page)).toHaveText(/Порядок лимитов/);
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.waitForTimeout(150);
+  await expect(heading(page)).toHaveText(/Порядок лимитов/);
+});
+
 test("whoever waits is answered with the keys, one after the other, and then one writes on", async ({ page, core }) => {
   // Both wait in one chat, Codex for longer.
   core.actor("order", 0).ask({ tool: "Команда", title: "pnpm add sharp", detail: "pnpm add sharp" });

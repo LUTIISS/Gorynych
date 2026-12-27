@@ -239,6 +239,7 @@ export const en: Words = {
 
       keys: "Shortcuts",
       keysLead: "Choose a shortcut, then press the new keys. Escape leaves everything as it was.",
+      keysWalk: (option) => `The arrows up and down lead through the chats as well: press any chat in the sidebar and go on. With ${option} they do it from anywhere.`,
       keysPress: "Press the keys",
       keysOf: (name, keys) => `${name}: ${keys}. Change`,
       keysUsual: "Reset to defaults",

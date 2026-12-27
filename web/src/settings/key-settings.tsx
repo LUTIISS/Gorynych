@@ -3,7 +3,7 @@ import { type KeyboardEvent, useState } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { type Combo, comboOf, type Refused, refusal, type ShortcutId, shortcuts, showCombo } from "@/lib/keys";
+import { type Combo, comboOf, isMac, type Refused, refusal, type ShortcutId, shortcuts, showCombo } from "@/lib/keys";
 import { inApp } from "@/lib/windows";
 import { settingsAddress } from "@/settings/map";
 import { Card } from "@/settings/parts";
@@ -34,6 +34,7 @@ export function KeySettings() {
           />
         ))}
       </ul>
+      <p className="text-small text-muted-foreground">{text.setup.keysWalk(isMac ? "Option" : "Alt")}</p>
       {changed ? (
         <Button className="self-start" onClick={forgetKeys}>
           {text.setup.keysUsual}

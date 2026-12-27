@@ -13,17 +13,17 @@ const arranged = () => {
   return arrange(data.get().chats, everyProject(data.get()), setting("pinned", list), [], newsNow(), apartNow());
 };
 
-/** The one after `from` in a round, or the first when `from` is not among them. */
-function step(chats: Chat[], from: string | undefined, by: 1 | -1): Chat | undefined {
+/** The one after `from`, in a round or up to the end, or the first when `from` is not among them. */
+function step(chats: Chat[], from: string | undefined, by: 1 | -1, isRound = true): Chat | undefined {
   const others = chats.filter(({ id }) => id !== from);
   if (others.length === 0) return undefined;
   const place = chats.findIndex(({ id }) => id === from);
   if (place === -1) return by === 1 ? chats[0] : chats.at(-1);
-  return chats[(place + by + chats.length) % chats.length];
+  return isRound ? chats[(place + by + chats.length) % chats.length] : chats[place + by];
 }
 
 /** Through the chats in the order and in the number in which the sidebar shows them. */
-export function neighbour(open: string | undefined, by: 1 | -1): Chat | undefined {
+export function neighbour(open: string | undefined, by: 1 | -1, isRound = true): Chat | undefined {
   const { needsMe, meanwhile, kept, byClock, groups } = arranged();
   const folded = setting("folded", list);
   const important = (chat: Chat) => chat.id === open || statusOf(chat, reading.get()) !== "quiet";
@@ -31,7 +31,7 @@ export function neighbour(open: string | undefined, by: 1 | -1): Chat | undefine
     if (folded.includes(projectId)) return [];
     return unfolded.get().has(projectId) ? chats : shownOf(chats, important);
   });
-  return step([...needsMe, ...meanwhile, ...kept, ...(folded.includes(CLOCK) ? [] : byClock), ...seen], open, by);
+  return step([...needsMe, ...meanwhile, ...kept, ...(folded.includes(CLOCK) ? [] : byClock), ...seen], open, by, isRound);
 }
 
 /** First those that wait for an answer, then those with something the person has not seen, wherever they are folded away. */

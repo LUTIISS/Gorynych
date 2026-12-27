@@ -21,6 +21,7 @@ import { useData } from "@/state/data";
 import { here, projectAt } from "@/state/here";
 import { keepList } from "@/state/lists";
 import { showNotice } from "@/state/notice";
+import { useWalkKeys } from "./walk-keys";
 import { useShortcut } from "@/state/shortcuts";
 import { collapsed } from "@/state/sidebar";
 import { useStore } from "@/state/store";
@@ -118,10 +119,12 @@ function BrokenSidebar({ trouble, onAgain }: { trouble: Trouble; onAgain(): void
 function Keyboard({ onSidebar }: { onSidebar: (() => void) | undefined }) {
   const [, navigate] = useLocation();
   const [, open] = useRoute("/chat/:id");
-  const walk = (by: 1 | -1) => () => {
-    const chat = neighbour(open?.id, by);
+  const go = (by: 1 | -1, isRound: boolean) => {
+    const chat = neighbour(open?.id, by, isRound);
     if (chat) navigate(chatAddress(chat.id));
   };
+  const walk = (by: 1 | -1) => () => go(by, true);
+  useWalkKeys((by) => go(by, false));
   useShortcut("needs-me", () => {
     if (nextAskHere.get()?.()) return;
     const chat = nextNeeding(open?.id);

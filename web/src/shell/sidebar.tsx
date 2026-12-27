@@ -262,7 +262,7 @@ function Chats({ chats, now, view, waitingHead }: ChatsProps) {
           ) : undefined
         }
       />
-      <nav ref={view} aria-label={text.nav.chats} className="scroller quiet-scrollbar fade-below min-h-24 flex-1 px-2.5 pb-8">
+      <nav ref={view} data-chats aria-label={text.nav.chats} className="scroller quiet-scrollbar fade-below min-h-24 flex-1 px-2.5 pb-8">
         {nothing || empty ? (
           <p role="status" className="px-2 py-1.5 text-small text-muted-foreground">
             {empty ? text.chats.sidebarEmpty : text.chats.filterNothing}
