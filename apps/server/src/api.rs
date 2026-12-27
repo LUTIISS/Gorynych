@@ -227,6 +227,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/app/restart", post(restart))
         .route("/log/reveal", post(reveal_log))
         .route("/health/report", get(report))
+        .route("/falls", get(falls))
+        .route("/falls/seen", post(have_seen_the_falls))
+        .route("/falls/explain", post(explain_the_fall))
         .route("/app/microphone", post(allow_microphone))
         .route("/app/print", post(print))
         .route("/app/slate", post(from_the_slate))
@@ -1862,11 +1865,44 @@ async fn reveal_log(State(server): Shared, Extension(visitor): Extension<Visitor
     Ok(done())
 }
 
+#[derive(Deserialize)]
+struct Wanted {
+    /// The fall it is about.
+    fall: Option<String>,
+    /// With the command at which it was. That one is a word of the chat, so only when the person says so.
+    #[serde(default)]
+    whole: bool,
+}
+
 /// The same as on the page for when this one does not open.
-async fn report(State(server): Shared) -> Answer<Value> {
+async fn report(State(server): Shared, Query(wanted): Query<Wanted>) -> Answer<Value> {
     let way = plain::step(&server.outside());
-    let write = move || server.core.report(Some((&server.core.health(), &server.core.disk())), way);
+    let falls = server.core.falls()?;
+    let fall = wanted.fall.and_then(|at| falls.into_iter().find(|fall| fall.at == at));
+    let write = move || {
+        let rest = server.core.report(Some((&server.core.health(), &server.core.disk())), way);
+        fall.map_or(rest.clone(), |fall| format!("{}\n\n{rest}", fall.in_short(wanted.whole)))
+    };
     Ok(Json(json!({ "report": tokio::task::spawn_blocking(write).await? })))
+}
+
+async fn falls(State(server): Shared) -> Answer<Value> {
+    Ok(Json(json!({ "falls": server.core.falls()? })))
+}
+
+async fn have_seen_the_falls(State(server): Shared) -> Answer<Value> {
+    server.core.have_seen_the_falls()?;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct WhichFall {
+    at: String,
+}
+
+/// A model is asked, and only because the person has pressed.
+async fn explain_the_fall(State(server): Shared, Json(WhichFall { at }): Json<WhichFall>) -> Answer<Value> {
+    Ok(Json(json!({ "explained": server.core.explain_the_fall(&at).await? })))
 }
 
 /// A page in a window of the app has no printer. It shows what is to be printed, and nothing else, for as long as that takes.

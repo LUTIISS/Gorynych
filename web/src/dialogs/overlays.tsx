@@ -35,6 +35,7 @@ const BroughtDialog = later(() => import("@/later/chat").then((file) => file.Bro
 const ProfileTakeDialog = later(() => import("@/later/places").then((file) => file.ProfileTakeDialog));
 const ProfileSaveDialog = later(() => import("@/later/places").then((file) => file.ProfileSaveDialog));
 const FilesBackDialog = later(() => import("@/later/chat").then((file) => file.FilesBackDialog));
+const FallDialog = later(() => import("@/later/places").then((file) => file.FallDialog));
 const TaskDrawer = later(() => import("@/later/places").then((file) => file.TaskDrawer));
 
 /** All dialogs that have an address. Any page can open them, for example a new chat opens the sign-in. */
@@ -66,6 +67,7 @@ export function Overlays() {
   const boundsOf = useSubject(name === "bounds", overlay.subject);
   const broughtTo = useSubject(name === "brought", overlay.subject);
   const filesOf = useSubject(name === "files-back", overlay.subject);
+  const fall = useSubject(name === "fall", overlay.subject);
   const is = (one: OverlayName) => name === one;
   // These are opened from anywhere, without an address.
   const isPointed = useStore(pointed, (now) => now !== null);
@@ -108,6 +110,9 @@ export function Overlays() {
       </Once>
       <Once when={is("files-back")}>
         <FilesBackDialog open={is("files-back")} chatId={chat?.id} seq={Number(filesOf)} onClose={close} />
+      </Once>
+      <Once when={is("fall")}>
+        <FallDialog open={is("fall")} at={fall} onClose={close} />
       </Once>
       <Once when={is("picture")}>
         <PictureViewer

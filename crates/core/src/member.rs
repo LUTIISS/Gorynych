@@ -450,6 +450,7 @@ impl Work {
                 core.show_tool(&id, self.tools.values().next().cloned());
             }
             Out::Ask { id: ask, tool, title, detail, questions, need } => {
+                let (need, _in_hand) = core.take_in_hand(&id, need);
                 core.end_block(&id);
                 let is_it = |shown: &&LiveTool| shown.name == tool && shown.title == title;
                 let waits = self.tools.values().find(is_it).map(|shown| shown.id.clone());
@@ -483,6 +484,7 @@ impl Work {
             // The boundaries speak here, and for a key also the mode: nobody else asks about that one. What the mode has to say about
             // everything else comes when the program really asks.
             Out::Before { id: ask, tool, title, detail, need } => {
+                let (need, _in_hand) = core.take_in_hand(&id, need);
                 let (acts, bounds) = (self.acts(&need), core.bounds_now(&id));
                 if !bounds.beyond(&acts).is_empty() || risk::opens_a_secret(&need) && !self.may(&need) {
                     return self.heard(Out::Ask { id: ask, tool, title, detail, questions: None, need });

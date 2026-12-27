@@ -101,7 +101,7 @@ days. The chat goes on all the same: the agent is told what stands in it.
 | Somebody quits the app | All there, a half-written answer to its last word | It asks first when somebody is at work. The answer breaks off, with a button to go on. What waits in the line goes on after it |
 | It is updated | All there | Pause for a moment and go on by themselves |
 | The Mac restarts or loses its power | All there, but for the words of the last two seconds | Go on by themselves when the app is opened within an hour of the sign-in |
-| The app crashes | The same. It does not come back by itself | A program that is still writing for nobody is ended before its conversation goes on |
+| The app crashes | The same. It does not come back by itself. Opened again, it says why in plain words and has a report to copy | A program that is still writing for nobody is ended before its conversation goes on. A command at which it has crashed is asked about from then on |
 | The Mac sleeps | All there | While one writes, the Mac does not fall asleep by itself. A closed lid wins |
 | There is no net | Can be read as always | Fail with a reason, and a button to try again |
 | A virus scanner or a program of an employer opens the line to another Mac | They stay in the list, and what was read last can be read | Nothing goes over that line until the address is excluded there. Two Macs notice it when both have 0.15.2 or newer. A page in a browser cannot: there the one who looks after that computer can read along |

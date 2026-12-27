@@ -10,6 +10,7 @@ import { waiting } from "@/lib/chats";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { later } from "@/lib/later";
 import { chatAddress, openChatWindow } from "@/lib/windows";
+import { FallLine } from "@/falls/fall-line";
 import { NetLine } from "@/net/net-line";
 import { useSwitchNet } from "@/net/switch";
 import { callListBack, useRoomForPaper } from "@/papers/here";
@@ -58,6 +59,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="fixed inset-x-0 top-app-top isolate flex h-app ps-safe-left pe-safe-right">
         <div className="flex min-w-0 flex-1 flex-col">
           <NetLine />
+          <FallLine />
           <main className="flex min-h-0 flex-1 flex-col">{children}</main>
         </div>
         <BesideChat />
@@ -82,6 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col pe-safe-right">
         <GuestLine />
         <NetLine />
+        <FallLine />
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
         {wide || inside ? null : <TabBar />}
       </div>

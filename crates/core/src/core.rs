@@ -28,6 +28,7 @@ use crate::cut;
 use crate::drive;
 use crate::ear::Ear;
 use crate::ends::{self, Between, Leaving};
+use crate::falls::{Fall, Hands};
 use crate::folder;
 use crate::gate;
 use crate::health::{DoingNow, Looked};
@@ -200,6 +201,7 @@ pub struct Core {
     running: Arc<AtomicUsize>,
     pub(crate) agents: Agents,
     pub(crate) looks_for_left: AtomicBool,
+    pub(crate) hands: Hands,
     /// Whoever takes up an answer that has broken off, before anything that waits in their queue, and after what.
     going_on: Mutex<HashMap<String, Between>>,
     leaving: Mutex<Leaving>,
@@ -293,6 +295,8 @@ pub(crate) struct Inner {
     pub room: Option<Room>,
     /// Nobody here goes to the net.
     pub cut: Option<Cut>,
+    /// The last one that the person has to hear of (falls.rs).
+    pub fall: Option<Fall>,
     /// By what the VPN is known without which nobody may go out, and whether it is there.
     pub sign: Option<Likeness>,
     pub vpn_is_there: bool,
@@ -469,6 +473,7 @@ impl Core {
             left: Vec::new(),
             room: None,
             cut: None,
+            fall: None,
             sign: None,
             vpn_is_there: true,
             goes_without: false,
@@ -482,6 +487,7 @@ impl Core {
             inner: Mutex::new(inner),
             listeners,
             accounts,
+            hands: Hands::new(&data),
             data,
             patience,
             once: Mutex::new(()),
@@ -533,6 +539,7 @@ impl Core {
         });
         core.begin_to_ask()?;
         core.cut_as_before()?;
+        core.learn_from_the_falls()?;
         core.watch_as_before()?;
         core.recover()?;
         Ok(core)
@@ -2556,6 +2563,7 @@ impl Inner {
             bringing: self.bringing.clone(),
             left: self.left.clone(),
             room: self.room.clone(),
+            fall: self.fall.clone(),
             net: self.net(),
         })
     }

@@ -26,7 +26,8 @@ export type OverlayName =
   | "new-skill"
   | "task"
   | "deed"
-  | "files-back";
+  | "files-back"
+  | "fall";
 
 interface Overlay {
   name: OverlayName | null;

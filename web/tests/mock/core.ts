@@ -57,6 +57,7 @@ import { MacShelf } from "./there.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
+import { Falls } from "./falls.ts";
 import { HowItIs } from "./health.ts";
 import { action, type Language, speak, spoken, translated, word } from "./language.ts";
 import { EntranceOfTheMac } from "./entrance.ts";
@@ -176,6 +177,7 @@ export class MockCore {
   readonly entrance = new EntranceOfTheMac(this);
   readonly guard = new Guard(() => this.devices, (token) => this.entrance.guestOf(token));
   readonly itself = new HowItIs(() => this.state);
+  readonly falls = new Falls(() => this.state, (push) => this.push(push));
   /** How long the answer to a face is on its way. The cookie from before is dead from the moment the face has come. */
   slowness = 60;
   /** The first language of this Mac that the app has. */
@@ -962,7 +964,7 @@ export class MockCore {
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
     const ofTheEntrance = what === "entrance" ? this.entrance.answer(`${method} ${path}`, body, fromOutside) : undefined;
     if (ofTheEntrance) return ofTheEntrance;
-    for (const part of [this.there, this.trusts, this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.itself]) {
+    for (const part of [this.there, this.trusts, this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.falls, this.itself]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }

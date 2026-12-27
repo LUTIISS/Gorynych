@@ -636,6 +636,9 @@ pub struct State {
     /// Only when there is something to say about it.
     #[serde(skip_serializing_if = "Net::is_usual")]
     pub net: Net,
+    /// The app itself has fallen, and the person has not looked at it yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fall: Option<crate::falls::Fall>,
 }
 
 /// Whether everybody who works here may go to the net (cut.rs), and what the person has made that depend on.
@@ -796,6 +799,10 @@ pub enum Push {
     },
     Net {
         net: Net,
+    },
+    /// `null`: it has been looked at.
+    Fall {
+        fall: Option<Box<crate::falls::Fall>>,
     },
     ChatGone {
         id: String,

@@ -1,6 +1,7 @@
 //! What macOS knows of a run that has ended all of a sudden. When a whole process falls, nothing of it is left that could write anything
 //! down. macOS writes a report then, into a folder where nobody looks. What says why it was goes from there into the log (`log.rs`):
-//! which signal, in which thread, and at which places of the code. Those are names of functions, and nothing that the person has.
+//! which signal, in which thread, and at which places of the code. Those are names of functions, and nothing that the person has. The person
+//! hears of it from `falls.rs`.
 //!
 //! The report comes a while after the fall, and the app may be open again before that. So it is looked for more than once.
 
@@ -10,25 +11,36 @@ use std::time::{Duration, SystemTime};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::falls::FallKind;
 use crate::log::{self, Speaker};
 
 /// macOS is done with it by then, also on a Mac that is very busy.
-const LOOKS: [Duration; 4] =
-    [Duration::ZERO, Duration::from_secs(20), Duration::from_secs(90), Duration::from_secs(5 * 60)];
+const LOOKS: [Duration; 6] = [
+    Duration::ZERO,
+    Duration::from_secs(3),
+    Duration::from_secs(7),
+    Duration::from_secs(20),
+    Duration::from_secs(90),
+    Duration::from_secs(5 * 60),
+];
 /// Where the fall was, and how it came to that.
 const DEEP: usize = 30;
 
 #[derive(PartialEq, Debug)]
-struct Fall {
+pub(crate) struct Report {
     /// The number that macOS gives to each.
     id: String,
+    /// The app itself, and none of its helpers.
+    is_the_app: bool,
+    pub version: String,
+    pub kind: FallKind,
     what: String,
-    trace: String,
+    pub trace: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Report {
+struct Written {
     #[serde(default)]
     exception: Value,
     #[serde(default)]
@@ -68,7 +80,7 @@ struct Image {
     name: Option<String>,
 }
 
-impl Report {
+impl Written {
     /// `libobjc.A.dylib objc_msgSend + 32`, or how far it is in, where nobody has kept the name.
     fn place(&self, frame: &Frame) -> String {
         let image = frame.image_index.and_then(|at| self.used_images.get(at)?.name.clone());
@@ -83,6 +95,24 @@ impl Report {
     fn places(&self, frames: &[Frame]) -> Vec<String> {
         frames.iter().take(DEEP).map(|frame| format!("  {}", self.place(frame))).collect()
     }
+
+    fn kind(&self) -> FallKind {
+        let fell = self.threads.get(self.faulting_thread);
+        let has = |name: &str| fell.is_some_and(|fell| fell.frames.iter().any(|frame| frame.is_in(name)));
+        let says = |of: &Value, words: &str| of.to_string().contains(words);
+        // Rust sees that a stack is full, says so and ends the process: in this place.
+        if has("stack_overflow") || says(&self.asi, "stack") && says(&self.asi, "overflow") {
+            return FallKind::Endless;
+        }
+        let is_memory = says(&self.exception, "EXC_RESOURCE") || says(&self.termination, "JETSAM");
+        if is_memory { FallKind::Memory } else { FallKind::Mistake }
+    }
+}
+
+impl Frame {
+    fn is_in(&self, name: &str) -> bool {
+        self.symbol.as_ref().is_some_and(|symbol| symbol.contains(name))
+    }
 }
 
 fn word<'a>(of: &'a Value, name: &str) -> Option<&'a str> {
@@ -90,10 +120,10 @@ fn word<'a>(of: &'a Value, name: &str) -> Option<&'a str> {
 }
 
 /// Two pieces of JSON, one below the other: what it is about, and all the rest.
-fn read(said: &str) -> Option<Fall> {
+fn read(said: &str) -> Option<Report> {
     let (head, body) = said.split_once('\n')?;
     let head: Value = serde_json::from_str(head).ok()?;
-    let report: Report = serde_json::from_str(body).ok()?;
+    let report: Written = serde_json::from_str(body).ok()?;
     let id = word(&head, "incident_id")?.to_owned();
     let signs = [
         word(&report.exception, "type"),
@@ -109,7 +139,9 @@ fn read(said: &str) -> Option<Fall> {
     }
     let fell = report.threads.get(report.faulting_thread);
     let thread = fell.map(|thread| thread.name.clone().or(thread.queue.clone()).unwrap_or_else(|| "a thread".into()));
-    let mut trace = vec![format!("version {}, {id}", word(&head, "app_version").unwrap_or("unknown"))];
+    let version = word(&head, "app_version").unwrap_or("unknown").to_owned();
+    let is_the_app = word(&head, "app_name") == Some("Gorynych");
+    let mut trace = vec![format!("version {version}, {id}")];
     for (library, words) in report.asi.as_object().into_iter().flatten() {
         let words = words.as_array().into_iter().flatten().filter_map(Value::as_str);
         // They may name what the person has.
@@ -123,7 +155,7 @@ fn read(said: &str) -> Option<Fall> {
         trace.push(format!("fell in {thread}"));
         trace.extend(report.places(&fell.frames));
     }
-    Some(Fall { id, what: what.join(", "), trace: trace.join("\n") })
+    Some(Report { id, is_the_app, version, kind: report.kind(), what: what.join(", "), trace: trace.join("\n") })
 }
 
 /// Those of ours that have come since then, the oldest first.
@@ -141,8 +173,8 @@ fn reports(folder: &Path, since: SystemTime) -> Vec<PathBuf> {
     found.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Tells of every fall since the last sign of life, once. In a thread of its own, because nobody has to wait for that.
-pub(crate) fn tell(since: SystemTime) {
+/// Tells of every fall since the last sign of life, once. In a thread of its own, because nobody has to wait for that. `then` gets that of the app.
+pub(crate) fn tell(since: SystemTime, then: impl Fn(Report) + Send + 'static) {
     // The log is none of a test, and whoever has no log has nobody to tell it to.
     if log::folder().is_none() {
         return;
@@ -151,16 +183,16 @@ pub(crate) fn tell(since: SystemTime) {
     std::thread::spawn(move || {
         for wait in LOOKS {
             std::thread::sleep(wait);
-            if tell_of(&folder, since) {
-                return;
+            if let Some(reports) = tell_of(&folder, since) {
+                return reports.into_iter().filter(|report| report.is_the_app).for_each(then);
             }
         }
     });
 }
 
-/// Whether there was any.
-fn tell_of(folder: &Path, since: SystemTime) -> bool {
-    let falls: Vec<Fall> = reports(folder, since)
+/// Those that have come since then, if that is any.
+fn tell_of(folder: &Path, since: SystemTime) -> Option<Vec<Report>> {
+    let falls: Vec<Report> = reports(folder, since)
         .iter()
         .filter_map(|path| read(&String::from_utf8_lossy(&std::fs::read(path).ok()?)))
         .collect();
@@ -170,7 +202,7 @@ fn tell_of(folder: &Path, since: SystemTime) -> bool {
             log::fell(&fall.what, &fall.trace);
         }
     }
-    !falls.is_empty()
+    (!falls.is_empty()).then_some(falls)
 }
 
 #[cfg(test)]
@@ -183,8 +215,9 @@ mod tests {
 
     #[test]
     fn a_report_of_macos_says_why_it_fell_and_where_and_nothing_of_the_person() {
-        let Fall { id, what, trace } = read(REPORT).unwrap();
+        let Report { id, is_the_app, version, kind, what, trace } = read(REPORT).unwrap();
         assert_eq!((id.as_str(), what.as_str()), ("7E0CB3DF-A453", "EXC_CRASH, SIGABRT, Abort trap: 6"));
+        assert_eq!((is_the_app, version.as_str(), kind), (true, "0.15.2", FallKind::Mistake));
         for line in [
             "version 0.15.2, 7E0CB3DF-A453",
             "libsystem_c.dylib: abort() called",
@@ -194,6 +227,17 @@ mod tests {
             assert!(trace.contains(line), "{line}\nin\n{trace}");
         }
         assert!(!trace.contains("anna") && !trace.contains("secret"), "{trace}");
+    }
+
+    #[test]
+    fn it_is_told_apart_whether_it_went_in_circles_or_macos_needed_the_memory() {
+        // As the names stand in the reports of 2026-12-27.
+        let endless =
+            REPORT.replace("__pthread_kill", "_RNvNtNtNtCsh_3std3sys3pal14stack_overflow3imp14signal_handler");
+        assert_eq!(read(&endless).unwrap().kind, FallKind::Endless);
+        let memory = REPORT.replace(r#""namespace":"SIGNAL""#, r#""namespace":"JETSAM""#);
+        assert_eq!(read(&memory).unwrap().kind, FallKind::Memory);
+        assert!(!read(&REPORT.replace(r#""app_name":"Gorynych""#, r#""app_name":"gorynych-ear""#)).unwrap().is_the_app);
     }
 
     #[test]

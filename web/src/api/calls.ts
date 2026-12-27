@@ -27,6 +27,7 @@ import type {
   Extent,
   Face,
   FaceQuestion,
+  Fall,
   FilesBefore,
   FilesReturned,
   FilesWish,
@@ -124,7 +125,14 @@ export const handFace = (face: Face) => request("POST", "/api/face/done", { body
 export const readHealth = () => request<Health>("GET", "/api/health");
 export const readDisk = () => request<Disk>("GET", "/api/health/disk");
 export const readTroubles = () => request<Mishap[]>("GET", "/api/health/troubles");
-export const readReport = () => request<{ report: string }>("GET", "/api/health/report");
+/** `fall`: with what is known of that one before everything else, and `whole` with the command at which it was. */
+export const readReport = (fall?: string, whole = false) =>
+  request<{ report: string }>("GET", `/api/health/report${fall ? `?fall=${id(fall)}&whole=${whole}` : ""}`);
+
+export const readFalls = () => request<{ falls: Fall[] }>("GET", "/api/falls");
+export const haveSeenFalls = () => request("POST", "/api/falls/seen");
+/** The lightest model reads what is known and says it in plain words. */
+export const explainFall = (at: string) => request<{ explained: string }>("POST", "/api/falls/explain", { body: { at }, timeout: LONG });
 
 /** `memory`: the programs that only wait. `disk`: what comes back by itself. */
 export const free = (what: "memory" | "disk") => request("POST", "/api/health/free", { body: { what } });

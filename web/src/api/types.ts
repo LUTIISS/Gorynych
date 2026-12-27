@@ -1106,6 +1106,8 @@ export interface State {
   room?: Room;
   /** Only when there is something to say about it. */
   net?: Net;
+  /** The app itself has fallen, and nobody has looked at it yet. */
+  fall?: Fall;
 }
 
 /** Whether everybody who works on this Mac may go to the net, and what the person has made that depend on. */
@@ -1271,6 +1273,32 @@ export interface Disk {
   spare: number;
 }
 
+/** It went in circles until its stack was full, macOS needed the memory, a mistake in the code, or nobody has written down why. */
+export type FallKind = "endless" | "memory" | "mistake" | "unknown";
+
+/** One end of the app itself all of a sudden, as far as anything is known of it. */
+export interface Fall {
+  /** The last sign of life before it. No two have the same. */
+  at: string;
+  version: string;
+  kind: FallKind;
+  /** The how-manieth within an hour. */
+  times: number;
+  /** What macOS has written down of it. It comes a while after the fall, if at all. */
+  trace?: string;
+  hand?: LookedThrough;
+  /** What a model has made of it for the person. */
+  explained?: string;
+  seen: boolean;
+}
+
+/** The command of an agent that was being looked through at that moment. */
+export interface LookedThrough {
+  words: string;
+  memberId: string;
+  chatId?: string;
+}
+
 /** `GET /api/health/troubles`: one line for all the times that it was the same, within a week. */
 export interface Mishap {
   /** The last time. */
@@ -1319,6 +1347,8 @@ export type Push =
   /** All of them, after a change. */
   | { type: "bounds"; bounds: BoundsOfAll }
   | { type: "net"; net: Net }
+  /** `null`: it has been looked at. */
+  | { type: "fall"; fall: Fall | null }
   /** What its folders bring is something else now, or was answered. */
   | { type: "trust"; projectId: string }
   | { type: "login"; login: Login }

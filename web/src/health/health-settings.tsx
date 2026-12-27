@@ -15,6 +15,7 @@ import { cn } from "@/lib/cn";
 import { useNow, useWhileSeen } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { accountName, shortName } from "@/lib/names";
+import { useOverlay } from "@/lib/overlay";
 import { memoryText, sizeText } from "@/lib/size";
 import { clock, moment, span } from "@/lib/time";
 import { useOutside } from "@/outside/use-outside";
@@ -444,6 +445,7 @@ const FIRST = 5;
 function Troubles({ troubles }: { troubles: Mishap[] }) {
   const now = useNow();
   const who = useWho();
+  const overlay = useOverlay();
   const [all, setAll] = useState(false);
   const shown = all ? troubles : troubles.slice(0, FIRST);
   return (
@@ -465,6 +467,11 @@ function Troubles({ troubles }: { troubles: Mishap[] }) {
                     <ChatLink chatId={chatId} className={TO_CHAT}>
                       {title}
                     </ChatLink>
+                  ) : null}
+                  {problem === undefined ? (
+                    <button type="button" onClick={() => overlay.open("fall", at)} className={TO_CHAT}>
+                      {text.falls.why}
+                    </button>
                   ) : null}
                 </p>
               </li>
